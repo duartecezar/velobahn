@@ -11,7 +11,7 @@ export interface LatLon {
 /** Error body returned by every API route with a non-2xx status. */
 export interface ApiError {
   error: {
-    code: "bad_request" | "upstream_error" | "upstream_timeout" | "not_found" | "internal";
+    code: "bad_request" | "rate_limited" | "upstream_error" | "upstream_timeout" | "not_found" | "internal";
     message: string;
   };
 }
