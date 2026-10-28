@@ -1,0 +1,381 @@
+import "server-only";
+
+import type {
+  GeocodeResponse,
+  Itinerary,
+  LatLon,
+  Leg,
+  LegPlace,
+  Place,
+  PlaceKind,
+  PlanRequest,
+  PlanResponse,
+} from "@/lib/contract";
+import { decodePolyline } from "@/lib/server/polyline";
+
+const TRANSITOUS_BASE_URL = "https://api.transitous.org";
+const APP = {
+  name: "bike-project",
+  version: "0.1.0",
+  contact: "duartecezar51@gmail.com",
+} as const;
+const USER_AGENT = `${APP.name}/${APP.version} (contact: ${APP.contact})`;
+const TIMEOUT_MS = 30_000;
+const MAX_CACHE_ENTRIES = 500;
+const PLAN_TTL_MS = 5 * 60 * 1_000;
+const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;
+const PLAN_DAILY_LIMIT = 200;
+const GEOCODE_DAILY_LIMIT = 1_000;
+const BERLIN_CENTRE: LatLon = { lat: 52.52, lon: 13.405 };
+
+export type TransitousErrorCode = "rate_limited" | "upstream_error" | "upstream_timeout";
+
+export class TransitousError extends Error {
+  constructor(
+    public readonly code: TransitousErrorCode,
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = "TransitousError";
+  }
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const cache = new Map<string, CacheEntry<unknown>>();
+
+interface DailyCounter {
+  day: string;
+  count: number;
+}
+
+const counters: Record<"plan" | "geocode", DailyCounter> = {
+  plan: { day: "", count: 0 },
+  geocode: { day: "", count: 0 },
+};
+
+function getCached<T>(key: string): T | undefined {
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  // Refresh insertion order so frequently used entries survive the size cap.
+  cache.delete(key);
+  cache.set(key, entry);
+  return entry.value as T;
+}
+
+function setCached<T>(key: string, value: T, ttlMs: number): void {
+  cache.delete(key);
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    cache.delete(oldestKey);
+  }
+}
+
+function countCall(kind: "plan" | "geocode", limit: number): number {
+  const today = new Date().toISOString().slice(0, 10);
+  const counter = counters[kind];
+  if (counter.day !== today) {
+    counter.day = today;
+    counter.count = 0;
+  }
+  if (counter.count >= limit) {
+    throw new TransitousError("rate_limited", "Daily upstream request limit reached", 429);
+  }
+  counter.count += 1;
+  return counter.count;
+}
+
+async function fetchJson(path: string, kind: "plan" | "geocode", limit: number): Promise<unknown> {
+  const callNumber = countCall(kind, limit);
+  console.info(`[transitous] ${kind} call #${callNumber} today (cache miss)`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${TRANSITOUS_BASE_URL}${path}`, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new TransitousError("upstream_timeout", "Transitous did not respond in time", 504);
+    }
+    throw new TransitousError("upstream_error", "Could not reach Transitous", 502);
+  }
+
+  if (!response.ok) {
+    throw new TransitousError("upstream_error", `Transitous returned HTTP ${response.status}`, 502);
+  }
+
+  try {
+    return await response.json();
+  } catch {
+    throw new TransitousError("upstream_error", "Transitous returned an invalid response", 502);
+  }
+}
+
+interface MotisArea {
+  name?: unknown;
+}
+
+interface MotisMatch {
+  type?: unknown;
+  name?: unknown;
+  id?: unknown;
+  lat?: unknown;
+  lon?: unknown;
+  street?: unknown;
+  houseNumber?: unknown;
+  zip?: unknown;
+  areas?: unknown;
+}
+
+function placeKind(type: string): PlaceKind {
+  if (type === "ADDRESS") return "address";
+  if (type === "STOP") return "stop";
+  return "place";
+}
+
+function mapMatch(match: MotisMatch): Place | null {
+  if (
+    typeof match.type !== "string" ||
+    typeof match.id !== "string" ||
+    typeof match.name !== "string" ||
+    typeof match.lat !== "number" ||
+    typeof match.lon !== "number"
+  ) {
+    return null;
+  }
+
+  const kind = placeKind(match.type);
+  const addressName = [match.street, match.houseNumber]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join(" ");
+  const areas = Array.isArray(match.areas)
+    ? match.areas
+        .map((area: MotisArea) => area.name)
+        .filter((name): name is string => typeof name === "string" && name.length > 0)
+        .slice(0, 2)
+    : [];
+  const detail = [typeof match.zip === "string" ? match.zip : undefined, ...areas]
+    .filter((part): part is string => Boolean(part))
+    .join(" ");
+
+  return {
+    id: match.id,
+    kind,
+    name: kind === "address" && addressName ? addressName : match.name,
+    ...(detail ? { detail } : {}),
+    lat: match.lat,
+    lon: match.lon,
+  };
+}
+
+function rounded(value: number, decimals: number): string {
+  return value.toFixed(decimals);
+}
+
+export async function geocode(text: string, near?: LatLon): Promise<GeocodeResponse> {
+  const normalizedText = text.trim().toLowerCase();
+  if (normalizedText.length < 3) return { places: [] };
+
+  const bias = near ?? BERLIN_CENTRE;
+  const key = `geocode:${normalizedText}:${rounded(bias.lat, 2)},${rounded(bias.lon, 2)}`;
+  const cached = getCached<GeocodeResponse>(key);
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    text: text.trim(),
+    place: `${bias.lat},${bias.lon}`,
+    type: "ADDRESS,STOP,PLACE",
+    numResults: "8",
+    language: "en",
+  });
+  const raw = await fetchJson(`/api/v1/geocode?${params}`, "geocode", GEOCODE_DAILY_LIMIT);
+  if (!Array.isArray(raw)) {
+    throw new TransitousError("upstream_error", "Transitous returned an invalid geocode response", 502);
+  }
+  const response: GeocodeResponse = {
+    places: raw.map((match) => mapMatch(match as MotisMatch)).filter((place): place is Place => place !== null),
+  };
+  setCached(key, response, GEOCODE_TTL_MS);
+  return response;
+}
+
+interface MotisPlace {
+  name?: unknown;
+  lat?: unknown;
+  lon?: unknown;
+  stopId?: unknown;
+}
+
+interface MotisGeometry {
+  points?: unknown;
+  precision?: unknown;
+}
+
+interface MotisLeg {
+  mode?: unknown;
+  from?: unknown;
+  to?: unknown;
+  startTime?: unknown;
+  endTime?: unknown;
+  duration?: unknown;
+  distance?: unknown;
+  legGeometry?: unknown;
+  routeShortName?: unknown;
+  displayName?: unknown;
+  headsign?: unknown;
+  routeColor?: unknown;
+  agencyName?: unknown;
+  realTime?: unknown;
+}
+
+interface MotisItinerary {
+  startTime?: unknown;
+  endTime?: unknown;
+  duration?: unknown;
+  transfers?: unknown;
+  legs?: unknown;
+}
+
+interface MotisPlan {
+  itineraries?: unknown;
+  direct?: unknown;
+}
+
+function mapLegPlace(value: unknown): LegPlace {
+  const place = value as MotisPlace;
+  if (typeof place?.name !== "string" || typeof place.lat !== "number" || typeof place.lon !== "number") {
+    throw new Error("Invalid MOTIS leg place");
+  }
+  return {
+    name: place.name,
+    lat: place.lat,
+    lon: place.lon,
+    ...(typeof place.stopId === "string" ? { stopId: place.stopId } : {}),
+  };
+}
+
+function mapLeg(value: unknown): Leg {
+  const leg = value as MotisLeg;
+  if (
+    typeof leg.mode !== "string" ||
+    typeof leg.startTime !== "string" ||
+    typeof leg.endTime !== "string" ||
+    typeof leg.duration !== "number" ||
+    typeof leg.realTime !== "boolean"
+  ) {
+    throw new Error("Invalid MOTIS leg");
+  }
+  const geometry = leg.legGeometry as MotisGeometry;
+  if (typeof geometry?.points !== "string" || typeof geometry.precision !== "number") {
+    throw new Error("Invalid MOTIS leg geometry");
+  }
+
+  const mode = leg.mode === "BIKE" ? "BIKE" : leg.mode === "WALK" ? "WALK" : "TRANSIT";
+  const lineName =
+    typeof leg.routeShortName === "string" && leg.routeShortName
+      ? leg.routeShortName
+      : typeof leg.displayName === "string" && leg.displayName
+        ? leg.displayName
+        : undefined;
+
+  return {
+    mode,
+    ...(mode === "TRANSIT" ? { transitMode: leg.mode } : {}),
+    ...(mode === "TRANSIT" && lineName ? { lineName } : {}),
+    ...(mode === "TRANSIT" && typeof leg.headsign === "string" ? { headsign: leg.headsign } : {}),
+    ...(mode === "TRANSIT" && typeof leg.routeColor === "string" && leg.routeColor
+      ? { color: `#${leg.routeColor.replace(/^#/, "")}` }
+      : {}),
+    ...(mode === "TRANSIT" && typeof leg.agencyName === "string" ? { agencyName: leg.agencyName } : {}),
+    from: mapLegPlace(leg.from),
+    to: mapLegPlace(leg.to),
+    startTime: leg.startTime,
+    endTime: leg.endTime,
+    durationSec: leg.duration,
+    ...(typeof leg.distance === "number" ? { distanceM: leg.distance } : {}),
+    geometry: decodePolyline(geometry.points, geometry.precision),
+    realTime: leg.realTime,
+  };
+}
+
+function mapItinerary(value: unknown): Itinerary {
+  const itinerary = value as MotisItinerary;
+  if (
+    typeof itinerary.startTime !== "string" ||
+    typeof itinerary.endTime !== "string" ||
+    typeof itinerary.duration !== "number" ||
+    typeof itinerary.transfers !== "number" ||
+    !Array.isArray(itinerary.legs)
+  ) {
+    throw new Error("Invalid MOTIS itinerary");
+  }
+  return {
+    startTime: itinerary.startTime,
+    endTime: itinerary.endTime,
+    durationSec: itinerary.duration,
+    transfers: itinerary.transfers,
+    legs: itinerary.legs.map(mapLeg),
+  };
+}
+
+function minuteIso(date = new Date()): string {
+  date.setUTCSeconds(0, 0);
+  return date.toISOString();
+}
+
+export async function plan(request: PlanRequest): Promise<PlanResponse> {
+  const time = request.time ?? minuteIso();
+  const normalized = [
+    rounded(request.from.lat, 6),
+    rounded(request.from.lon, 6),
+    rounded(request.to.lat, 6),
+    rounded(request.to.lon, 6),
+    time,
+    request.arriveBy === true ? "true" : "false",
+  ].join(":");
+  const key = `plan:${normalized}`;
+  const cached = getCached<PlanResponse>(key);
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    fromPlace: `${request.from.lat},${request.from.lon}`,
+    toPlace: `${request.to.lat},${request.to.lon}`,
+    requireBikeTransport: "true",
+    preTransitModes: "BIKE",
+    postTransitModes: "BIKE",
+    directModes: "BIKE",
+    cyclingSpeed: "4.72",
+    maxPreTransitTime: "1800",
+    maxPostTransitTime: "1800",
+    time,
+    arriveBy: request.arriveBy === true ? "true" : "false",
+    transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
+  });
+  const raw = (await fetchJson(`/api/v6/plan?${params}`, "plan", PLAN_DAILY_LIMIT)) as MotisPlan;
+  const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
+  const direct = Array.isArray(raw?.direct) ? raw.direct : [];
+
+  try {
+    const response: PlanResponse = {
+      itineraries: [...transit, ...direct]
+        .map(mapItinerary)
+        .sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime)),
+    };
+    setCached(key, response, PLAN_TTL_MS);
+    return response;
+  } catch {
+    throw new TransitousError("upstream_error", "Transitous returned an invalid plan response", 502);
+  }
+}
