@@ -125,6 +125,8 @@ async function fetchJson(path: string, kind: "plan" | "geocode", limit: number):
 
 interface MotisArea {
   name?: unknown;
+  adminLevel?: unknown;
+  default?: unknown;
 }
 
 interface MotisMatch {
@@ -160,18 +162,21 @@ function mapMatch(match: MotisMatch): Place | null {
   const addressName = [match.street, match.houseNumber]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join(" ");
-  const areas = Array.isArray(match.areas)
-    ? match.areas
-        .map((area: MotisArea) => area.name)
-        .filter((name): name is string => typeof name === "string" && name.length > 0)
-        .slice(0, 2)
-    : [];
-  const detail = [typeof match.zip === "string" ? match.zip : undefined, ...areas]
-    .filter((part): part is string => Boolean(part))
-    .join(" ");
+  // e.g. "Moabit, 10557 Berlin": the most local area, then zip + the area MOTIS marks as default (the city).
+  const areas = (Array.isArray(match.areas) ? (match.areas as MotisArea[]) : []).filter(
+    (area): area is { name: string; adminLevel: number; default?: unknown } =>
+      typeof area.name === "string" && area.name.length > 0 && typeof area.adminLevel === "number",
+  );
+  const city = areas.find((area) => area.default === true);
+  const local = areas
+    .filter((area) => area.adminLevel > (city?.adminLevel ?? 2) && area.name !== city?.name)
+    .sort((a, b) => b.adminLevel - a.adminLevel)[0];
+  const cityPart = [typeof match.zip === "string" ? match.zip : undefined, city?.name].filter(Boolean).join(" ");
+  const detail = [local?.name, cityPart].filter(Boolean).join(", ");
 
   return {
-    id: match.id,
+    // Address matches come back with an empty id.
+    id: match.id || `${kind}:${match.lat.toFixed(6)},${match.lon.toFixed(6)}`,
     kind,
     name: kind === "address" && addressName ? addressName : match.name,
     ...(detail ? { detail } : {}),
@@ -205,7 +210,11 @@ export async function geocode(text: string, near?: LatLon): Promise<GeocodeRespo
     throw new TransitousError("upstream_error", "Transitous returned an invalid geocode response", 502);
   }
   const response: GeocodeResponse = {
-    places: raw.map((match) => mapMatch(match as MotisMatch)).filter((place): place is Place => place !== null),
+    // MOTIS returns one match per building entrance, so the same address can appear several times.
+    places: raw
+      .map((match) => mapMatch(match as MotisMatch))
+      .filter((place): place is Place => place !== null)
+      .filter((place, i, all) => all.findIndex((p) => p.name === place.name && p.detail === place.detail) === i),
   };
   setCached(key, response, GEOCODE_TTL_MS);
   return response;

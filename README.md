@@ -4,10 +4,24 @@
 
 ## Status
 
-Design phase complete (2026-10-28). No application code yet; next step is v0.1.
+v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, and bike → train → bike routes from Transitous drawn on a map.
+
+## Running locally
+
+```sh
+npm install        # also copies the MapLibre worker into public/
+npm run dev        # http://localhost:3000
+```
+
+- `NEXT_PUBLIC_MOCK_API=1 npm run dev` serves fake data, so UI work makes no Transitous calls.
+- Only the server talks to Transitous (`lib/server/transitous.ts`). It caches responses and stops at 200 `/plan` calls per day per server process, far below Transitous' 720/day "heavy use" line.
 
 ## Repository layout
 
+- `app/` - Next.js pages and the API routes `app/api/geocode` and `app/api/plan`.
+- `components/` - the planner UI and the MapLibre map.
+- `lib/contract.ts` - request/response types shared by the UI and the API routes.
+- `lib/server/` - server-only Transitous client.
 - `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.
 - `docs/` - design decisions and project documentation (English).
   - `docs/decisions.md` - every design decision, its reasoning, sources and open risks.

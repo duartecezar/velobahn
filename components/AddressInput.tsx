@@ -157,11 +157,9 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
                 role="option"
                 aria-selected={i === active}
                 className={i === active ? "active" : undefined}
-                // mousedown fires before the input's blur, so the click isn't lost.
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(s);
-                }}
+                // Keep focus in the input so its blur doesn't close the list before the click lands.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(s)}
               >
                 {s.badge && <span className="badge">{s.badge}</span>}
                 <span className="name">{s.place.name}</span>

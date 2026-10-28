@@ -10,6 +10,13 @@ import { ItineraryList } from "./ItineraryList";
 import { RouteMap } from "./RouteMap";
 import { TimeControl, type TimeMode } from "./TimeControl";
 
+// MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
+function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itinerary[] {
+  const rename = <T extends { name: string }>(p: T): T =>
+    p.name === "START" ? { ...p, name: from.name } : p.name === "END" ? { ...p, name: to.name } : p;
+  return itineraries.map((it) => ({ ...it, legs: it.legs.map((l) => ({ ...l, from: rename(l.from), to: rename(l.to) })) }));
+}
+
 type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "done"; itineraries: Itinerary[] };
 
 export function Planner() {
@@ -69,7 +76,7 @@ export function Planner() {
     try {
       const res = await plan(req, controller.signal);
       setSelected(0);
-      setStatus({ kind: "done", itineraries: res.itineraries });
+      setStatus({ kind: "done", itineraries: withPlaceNames(res.itineraries, from, to) });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setStatus({ kind: "error", message: (err as Error).message });
