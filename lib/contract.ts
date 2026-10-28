@@ -1,0 +1,134 @@
+// Shared contract between the frontend and our own API routes.
+// The browser only ever talks to /api/geocode and /api/plan; only the server
+// talks to Transitous (docs/decisions.md T1). Both sides import from here, so
+// change this file first and then both ends.
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+/** Error body returned by every API route with a non-2xx status. */
+export interface ApiError {
+  error: {
+    code: "bad_request" | "upstream_error" | "upstream_timeout" | "not_found" | "internal";
+    message: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/geocode?q=<text>[&near=<lat>,<lon>]
+// ---------------------------------------------------------------------------
+
+export interface GeocodeRequest {
+  /** What the user typed. The server ignores queries shorter than 3 characters. */
+  q: string;
+  /** Bias results towards this point (e.g. the map centre). */
+  near?: LatLon;
+}
+
+export type PlaceKind = "address" | "stop" | "place";
+
+export interface Place extends LatLon {
+  id: string;
+  kind: PlaceKind;
+  /** Short name, e.g. "Alexanderplatz" or "Invalidenstraße 1". */
+  name: string;
+  /** Extra context for the suggestion list, e.g. "10115 Berlin, Mitte". */
+  detail?: string;
+}
+
+export interface GeocodeResponse {
+  places: Place[];
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/plan?from=<lat>,<lon>&to=<lat>,<lon>[&time=<ISO>][&arriveBy=true]
+// ---------------------------------------------------------------------------
+
+export interface PlanRequest {
+  from: LatLon;
+  to: LatLon;
+  /** ISO 8601 date-time. Omitted means "leave now". */
+  time?: string;
+  /** If true, `time` is the latest arrival time instead of the departure time. */
+  arriveBy?: boolean;
+}
+
+/** How the rider moves on a leg. WALK means pushing the bike (transfers). */
+export type LegMode = "BIKE" | "WALK" | "TRANSIT";
+
+/** MOTIS transit mode names, passed through as-is (e.g. "SUBURBAN", "REGIONAL_RAIL", "BUS"). */
+export type TransitMode = string;
+
+export interface LegPlace extends LatLon {
+  name: string;
+  /** Present for stops/stations. */
+  stopId?: string;
+}
+
+export interface Leg {
+  mode: LegMode;
+  /** Only for TRANSIT legs. */
+  transitMode?: TransitMode;
+  /** Line name shown to the user, e.g. "S7", "RE1". Only for TRANSIT legs. */
+  lineName?: string;
+  /** Direction, e.g. "Potsdam Hbf". Only for TRANSIT legs. */
+  headsign?: string;
+  /** Line colour as "#rrggbb" when the feed provides one. */
+  color?: string;
+  agencyName?: string;
+  from: LegPlace;
+  to: LegPlace;
+  /** ISO 8601 date-times. */
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  distanceM?: number;
+  /** Decoded path as [lon, lat] pairs (GeoJSON order), ready for MapLibre. */
+  geometry: [number, number][];
+  /** True if times include real-time data. */
+  realTime: boolean;
+}
+
+export interface Itinerary {
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  transfers: number;
+  legs: Leg[];
+}
+
+export interface PlanResponse {
+  /** Sorted by arrival time (earliest first). May be empty. */
+  itineraries: Itinerary[];
+}
+
+// ---------------------------------------------------------------------------
+// Query-string helpers, so both ends encode requests the same way.
+// ---------------------------------------------------------------------------
+
+export function formatLatLon(p: LatLon): string {
+  return `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+}
+
+export function parseLatLon(value: string | null): LatLon | null {
+  if (!value) return null;
+  const [lat, lon] = value.split(",").map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
+export function geocodeQuery(req: GeocodeRequest): string {
+  const params = new URLSearchParams({ q: req.q });
+  if (req.near) params.set("near", formatLatLon(req.near));
+  return params.toString();
+}
+
+export function planQuery(req: PlanRequest): string {
+  const params = new URLSearchParams({ from: formatLatLon(req.from), to: formatLatLon(req.to) });
+  if (req.time) params.set("time", req.time);
+  if (req.arriveBy) params.set("arriveBy", "true");
+  return params.toString();
+}

@@ -3,3 +3,8 @@ node_modules/
 .env
 .env.*
 docs/outreach/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
