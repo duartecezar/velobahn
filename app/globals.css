@@ -1,3 +1,27 @@
+:root {
+  --bg: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --border: #d1d5db;
+  --surface: #f3f4f6;
+  --accent: #16a34a;
+  --accent-fg: #ffffff;
+  --error: #b91c1c;
+  --focus: #2563eb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111827;
+    --fg: #f3f4f6;
+    --muted: #9ca3af;
+    --border: #374151;
+    --surface: #1f2937;
+    --error: #f87171;
+    --focus: #60a5fa;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -6,5 +30,406 @@ html,
 body {
   margin: 0;
   height: 100%;
+  background: var(--bg);
+  color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 13px;
+}
+
+/* Layout: side panel + map on wide screens, panel above map on phones. */
+.app {
+  display: grid;
+  grid-template-columns: 400px 1fr;
+  height: 100dvh;
+}
+
+.panel {
+  overflow-y: auto;
+  padding: 16px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.map {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 55dvh;
+    height: auto;
+  }
+  .panel {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    overflow: visible;
+  }
+}
+
+header h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+header p {
+  margin: 4px 0 0;
+}
+
+/* Form */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+}
+
+.address label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.address-field {
+  position: relative;
+}
+
+.address input,
+.time input {
+  width: 100%;
+  padding: 10px 34px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.address .clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: none;
+  font-size: 18px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.suggestions li {
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.suggestions li.active {
+  background: var(--surface);
+}
+
+.suggestions .detail {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.suggestions .status {
+  color: var(--muted);
+  cursor: default;
+}
+
+.suggestions .error {
+  color: var(--error);
+}
+
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.save-as {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  text-decoration: underline;
+  cursor: pointer;
+  color: inherit;
+}
+
+.swap {
+  align-self: flex-end;
+  margin: -6px 0 -14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.time {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.time input {
+  padding-right: 12px;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.segmented button {
+  flex: 1;
+  padding: 8px 4px;
+  border: none;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--border);
+}
+
+.segmented button.on {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.primary {
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.commute {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pill {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+/* Results */
+.error {
+  color: var(--error);
+}
+
+.itineraries,
+.legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.itineraries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.itinerary {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.itinerary.selected {
+  border-color: var(--fg);
+}
+
+.itinerary-head {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 12px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+
+.total {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.times {
+  justify-self: end;
+}
+
+.live {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.chips,
+.summary {
+  grid-column: 1 / -1;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip {
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: #ffffff;
+}
+
+.chip-bike {
+  background: #16a34a;
+}
+
+.chip-walk {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px dashed var(--muted);
+}
+
+.legs {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px 12px;
+}
+
+.leg {
+  display: grid;
+  grid-template-columns: 6px 1fr;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.leg-bar {
+  border-radius: 3px;
+  min-height: 100%;
+}
+
+.leg-bar.end {
+  background: var(--fg);
+  height: 10px;
+  min-height: 0;
+  margin-top: 5px;
+}
+
+.leg-time {
+  font-size: 13px;
+}
+
+.leg-what {
+  font-weight: 600;
+  margin: 2px 0;
+}
+
+.leg-what .muted {
+  font-weight: 400;
+}
+
+.saved div + div {
+  margin-top: 2px;
+}
+
+footer {
+  margin-top: auto;
+}
+
+/* The map's attribution box is always light; don't inherit the dark-mode text colour. */
+.maplibregl-ctrl-attrib {
+  color: #333333;
 }

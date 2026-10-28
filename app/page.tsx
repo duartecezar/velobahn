@@ -1,3 +1,5 @@
+import { Planner } from "@/components/Planner";
+
 export default function Home() {
-  return <main>Bike Project v0.1</main>;
+  return <Planner />;
 }
