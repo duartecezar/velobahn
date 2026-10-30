@@ -27,6 +27,11 @@ const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;
 const PLAN_DAILY_LIMIT = 200;
 const GEOCODE_DAILY_LIMIT = 1_000;
 const BERLIN_CENTRE: LatLon = { lat: 52.52, lon: 13.405 };
+// Rough bounding box of Berlin + Brandenburg (the VBB area, docs/decisions.md P8).
+const VBB_MIN = "51.35,11.26";
+const VBB_MAX = "53.56,14.77";
+// The default bias (1) still ranked a "Hauptstraße" 60 km away first; 5 puts nearby matches first.
+const PLACE_BIAS = "5";
 
 export type TransitousErrorCode = "rate_limited" | "upstream_error" | "upstream_timeout";
 
@@ -201,6 +206,9 @@ export async function geocode(text: string, near?: LatLon): Promise<GeocodeRespo
   const params = new URLSearchParams({
     text: text.trim(),
     place: `${bias.lat},${bias.lon}`,
+    placeBias: PLACE_BIAS,
+    min: VBB_MIN,
+    max: VBB_MAX,
     type: "ADDRESS,STOP,PLACE",
     numResults: "8",
     language: "en",

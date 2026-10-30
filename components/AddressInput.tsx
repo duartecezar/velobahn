@@ -38,9 +38,13 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
   const [active, setActive] = useState(-1);
   // Skip the lookup when the text changed because a suggestion was picked.
   const typedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
+  // Follow outside changes (swap, Home → Work, clear). When the value was dropped
+  // because the user is editing the text, keep what they typed.
   useEffect(() => {
-    setText(value?.name ?? "");
+    if (value) setText(value.name);
+    else if (!typedRef.current) setText("");
   }, [value]);
 
   useEffect(() => {
@@ -115,6 +119,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
       <label htmlFor={inputId}>{label}</label>
       <div className="address-field">
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           role="combobox"
@@ -144,9 +149,10 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
               setText("");
               setResults([]);
               onChange(null);
+              inputRef.current?.focus();
             }}
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         )}
         {open && (suggestions.length > 0 || loading || error) && (

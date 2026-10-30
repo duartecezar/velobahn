@@ -132,23 +132,38 @@ header p {
 .address input,
 .time input {
   width: 100%;
-  padding: 10px 34px 10px 12px;
+  padding: 10px 44px 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
 }
 
+/* 44px touch target around a 24px visible circle. */
 .address .clear {
   position: absolute;
-  right: 6px;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
   border: none;
   background: none;
-  font-size: 18px;
-  color: var(--muted);
+  padding: 0;
   cursor: pointer;
-  padding: 4px 8px;
+}
+
+.address .clear span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--muted);
+  color: var(--bg);
+  font-size: 17px;
+  line-height: 1;
 }
 
 .suggestions {

@@ -136,7 +136,7 @@ export function Planner() {
             }}
             saved={saved}
             onSave={saveAs}
-            near={center}
+            near={to ?? center}
           />
           <button type="button" className="swap" onClick={swap} aria-label="Swap start and destination" title="Swap">
             ⇅
@@ -151,7 +151,7 @@ export function Planner() {
             }}
             saved={saved}
             onSave={saveAs}
-            near={center}
+            near={from ?? center}
           />
           <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
           <button type="submit" className="primary" disabled={!from || !to || status.kind === "loading"}>
