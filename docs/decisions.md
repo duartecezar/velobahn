@@ -1,0 +1,629 @@
+# Design decisions
+
+> **Project:** Bike Project (working title; no final name yet)
+> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14).
+> **Owner:** Duarte Cezar
+> **Language:** English, as the repository convention says. The interview itself was held in Portuguese.
+
+## How to read this document
+
+This file records every decision from the design interview ("grilling" session) of 2026-10-28. For each one it gives the reason, what changed along the way, and what is still open. It also keeps checked facts apart from unchecked ones:
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Checked against a primary source (operator, vendor or project page) on 2026-10-28. |
+| 🔎 | From background research: secondary sources or a research agent's reading. Not re-checked against the primary source. |
+| ⚠️ | Assumption, estimate or general knowledge. Check it before relying on it. |
+
+Inputs to the interview:
+
+1. The owner's own description of the problem. It was dictated, and a few words were speech-to-text errors that had to be interpreted (see [Interpretation notes](#interpretation-notes)).
+2. A summary of an earlier conversation the owner had with ChatGPT (the "BikeTime" summary). Its proposals were treated as input, not as decisions, and several were changed (see [Decision history](#12-decision-history)).
+3. Two background research passes plus direct source checks made during the interview.
+
+**Nothing in this document is legal advice.** Points that touch law (ticket rules, scraping, cookies, Impressum, licences) are marked as such. The owner or a professional should check them before any public launch.
+
+---
+
+## 1. Summary
+
+The project is a web app, with native apps later, that plans door-to-door routes in Berlin and Brandenburg **where you take your own bike with you the whole way**: ride → train → ride.
+
+What it does:
+
+- Uses only transit that allows bikes, and respects each operator's rules.
+- Avoids stations whose elevators are out of service.
+- Warns about the bike ticket.
+- Shows three alternatives side by side: Fastest, Least cycling and Most cycling.
+
+**Phase 1** is a private personal prototype that costs €0/month:
+
+- **App:** TypeScript + Next.js + MapLibre on Vercel's free plan.
+- **Routes:** Transitous, a free public instance of the open-source routing engine MOTIS.
+- **Elevator status:** DB FaSta.
+
+**Phase 2** happens only if the project is opened to the public or becomes a SaaS. It moves to a self-hosted MOTIS and paid hosting.
+
+## 2. The problem
+
+The owner rides an e-bike (Pedelec) in Berlin. Depending on the workplace, combining it with the S-Bahn, U-Bahn or regional trains is faster than taking the bus. Taking a bike on Berlin transit is allowed, with a bike ticket and when there is space ✅.
+
+Problems with current tools:
+
+- **Google Maps** (the owner's experience) offers either a bike route or a transit route. It does not plan "ride to a station, take the train with the bike, ride again". Its mixed suggestions can include legs that make no sense when you have a bike with you, such as a taxi.
+- **No combined app** 🔎: no app was found that puts together your own bike on every leg, live elevator status, operator-specific vehicle rules and the escalator ban.
+- **Existing apps** 🔎:
+  - DB Navigator has a "bike carriage possible" option but is train-focused.
+  - VBB Fahrinfo has a bike setting. Separately, it has barrier-free routing that avoids broken elevators (since 2020, and for regional stations since 2026-08-19). No evidence was found that the two can be combined.
+  - BVG Fahrinfo has barrier-free levels. A bike filter is unverified.
+  - Citymapper: no evidence that it supports taking your own bike on transit.
+  - Komoot only plans bike routes ⚠️.
+  - The Transitous web UI was not checked.
+- **Elevators** matter because a heavy e-bike cannot reasonably be carried up stairs. S-Bahn Berlin forbids bikes on escalators ✅. BVG does not mention escalators ⚠️.
+
+The owner's original idea, translated and paraphrased:
+
+- Choose the vehicle (bike, e-bike, e-scooter), and merge choices that follow the same rules into one option.
+- Choose the kind of route:
+  - "cycle as little as possible, even if it takes longer";
+  - "no preference / a balance";
+  - "I don't mind cycling; use transit only where it is really worth it";
+  - "get there as fast as possible".
+- Prefer stations with elevators, using the official live status, so routes change when an elevator or a line is out of service.
+
+## 3. Goals and non-goals
+
+**Goals (Phase 1)**
+
+- A tool the owner actually uses for commuting, and that works properly from the first version.
+- A learning project for a developer with basic experience, built with AI assistants (Claude Code, Codex).
+- Something to show in job interviews (internship / Werkstudent) by demoing the running app and explaining the architecture, **without publishing the code**.
+- The option of a SaaS later. It is not a focus now; the owner thinks the market may be small.
+
+**Non-goals (Phase 1)**
+
+- Any kind of revenue (affiliate links, ads, subscriptions).
+- A public launch.
+- User accounts.
+- Native apps.
+- Areas outside the VBB.
+
+**Constraints:** no deadline ("the sooner the better"), a budget of €0/month in Phase 1, and no required technology. No time estimate was agreed. The ChatGPT summary suggested 6–12 months for a roadmap that built everything from scratch, and that roadmap was replaced (see §10).
+
+## 4. Product decisions
+
+### P1: The vehicle travels with you the whole trip
+
+Every leg of every route must work with the vehicle. There are no taxi, car or "leave the bike behind" legs. Transfers on foot are fine: you push the bike.
+
+- Later: Bike+Ride, where you park the bike at a station and continue without it.
+
+### P2: Vehicle categories are defined by rules, not by names
+
+Rules are stored as **data per vehicle × operator** (BVG, S-Bahn Berlin, regional trains), not written into the code. That way, adding a category, an operator or a city is a data change. Each category shows a short line about what it includes, such as "same rules as…".
+
+**v1** has one category, **Bicycle**, with two sub-types: normal bike and e-bike (Pedelec, assistance up to 25 km/h). Both follow the same transit rules ✅:
+
+- the BVG FAQ allows Pedelecs at any time of day;
+- the S-Bahn allows bikes with electric assistance.
+
+The sub-types differ only in default speed (P5) and default elevator mode (P6).
+
+**Later:**
+
+- E-scooter: banned in all BVG vehicles and stations since 2024-05-01, allowed on the S-Bahn under conditions (see §7).
+- Folding bike: free when fully folded on BVG ✅.
+- Cargo bike: excluded on the S-Bahn ✅.
+- S-Pedelec: legally a moped, and probably excluded 🔎.
+
+The owner said folding vs. non-folding does not matter for v1.
+
+### P3: Three route profiles, shown side by side
+
+One search returns up to three alternatives, each with a label:
+
+| Profile | Intent |
+|---|---|
+| **Fastest** | Shortest door-to-door time. Shown first by default. |
+| **Least cycling** | Use as much transit as possible; arriving later is acceptable. |
+| **Most cycling** | Use transit only where it saves a lot of time. This can be a bike-only route. |
+
+Each card shows the total time, the distance and time cycled, the number of transfers, and the trade-off against the others (for example "+8 min cycling, arrives 3 min earlier, 1 transfer fewer"). A "default profile" setting decides which card comes first.
+
+- "Balanced" was dropped as a separate profile because it overlaps with Fastest.
+- "Fewer transfers" is not a profile. The transfer count is on every card instead.
+- Either can be added later if it is missed.
+- **Finding (2026-10-30, live test ✅):** one standard search does not always contain a "least cycling" route. On the owner's commute home, the owner's usual route (a short ride to a nearby S-Bahn station, then the Ring) never came back, even with `maxPreTransitTime=360`. So "Least cycling" will probably need its own request with lower `maxPreTransitTime`/`maxPostTransitTime`: about 2 `/plan` calls per search instead of 1.
+- ⚠️ **Not decided yet:** how each profile maps to engine parameters, and the exact thresholds. How much later may "Least cycling" arrive? How much time must transit save for "Most cycling" to use it? The first values will be guesses, tuned with the acceptance test (§10).
+
+### P4: Time options
+
+"Leave now" (the default), "Leave at …" and "Arrive by …". The engine supports this with `arriveBy` ✅. This is in v0.1.
+
+### P5: Riding speed
+
+- **Defaults:** **17 km/h for an e-bike** and **13 km/h for a normal bike**. Both can be changed in settings.
+- **Why these numbers:**
+  - Pedelec assistance stops at 25 km/h 🔎 (§1 Abs. 3 StVG).
+  - Real city averages, including traffic lights, are much lower. Berlin cyclists average about 13.3 km/h 🔎, and Pedelecs ride about 2 km/h faster than bikes 🔎.
+  - The owner first proposed 20 km/h. That was lowered so the app does not promise times the rider cannot make, and miss the train as a result.
+- The app tells users that times are estimates based on an average speed.
+- **Later, off by default:** "Learn my speed". ⚠️ A web app can only measure speed using the device's location (GPS). A "speedometer without location" does not exist, so the app must not claim it. The agreed wording:
+
+  > "We use GPS only while you ride with the app open, and only on your device, to work out your average speed. No position is sent or stored, only the final number (for example 18 km/h)."
+
+  Known limits:
+  - A web app cannot measure in the background ⚠️.
+  - Stops lower the average, which is realistic.
+
+### P6: Elevators
+
+| Mode | Behaviour | Default for |
+|---|---|---|
+| **Required** | Never route through a station without a working elevator. | e-bike (later also e-scooter and other heavy vehicles) |
+| **Preferred** | Avoid such stations, but accept one if it saves a lot of time, with a warning ("⚠️ stairs at X"). | — |
+| **Doesn't matter** | Ignore elevators. The app shows a visible notice that no elevator preference is set. | normal bike |
+
+- **When status is checked:** at search time. While the map is open, every station with an out-of-service elevator gets an icon (🛗❌), not only the stations on the route. The icons refresh about every 5 minutes, wherever data exists.
+- **No clean route:** if every alternative passes a broken elevator, the app shows the best one with a red warning instead of showing nothing.
+- **Data:**
+  - S-Bahn and regional stations come from DB FaSta (live, automatic) ✅.
+  - U-Bahn has no public BVG API. Until access is solved, v1 shows "has elevator, live status unavailable" (§8 R1, §9).
+- **Later:** alert and re-route during the trip if an elevator breaks.
+
+### P7: Bike ticket
+
+A setting, "My bike ticket", with three options: **AB**, **ABC** or **none**. The setting is about the *bike* ticket: the Deutschlandticket does not include a bike ✅.
+
+- **AB:** the app warns only when the route enters zone C ("you need an extension ticket").
+- **ABC:** no warning inside the VBB area.
+- **None:** every transit leg shows "🎫 Bike ticket required (zone AB). Travelling without one can lead to a fine", with a link to buy on the VBB site.
+
+The warning appears when the user selects or starts a route. v1 has no push notification at boarding: the basic trip mode (v0.2) shows boarding prompts on screen only. v1 also shows no exact prices, because fares change (usually in January ⚠️).
+
+**Zone detection** needs a stop → zone mapping. No official dataset exists 🔎. The options are:
+
+- the open-source `derhuerst/vbb-fare-zones` (Berlin A/B/C only, age unknown) 🔎;
+- a geometric approximation: A is inside the Ringbahn, B runs to the city boundary, and C is the surrounding area including Potsdam 🔎.
+
+Some passes include a bike: the Schülerticket, the Azubi monthly pass, and the Berlin and Potsdam semester tickets. The Deutschland Semester Ticket and the Berlin-Ticket S do not ✅. v1 does not model these passes.
+
+### P8: Area
+
+Berlin + Brandenburg (the VBB area), including regional trains (RE/RB). Other regions can be added later as data.
+
+Regular buses drop out automatically, because BVG allows bikes only on night buses N1–N9 ✅. ⚠️ **This must be tested:** it relies on the timetable data marking day buses as not allowing bikes.
+
+### P9: Language
+
+English only in v1. German, Spanish and Portuguese come later, if the app goes public.
+
+### P10: No login in v1
+
+The app works fully without an account. "Home", "Work" and all settings are stored on the device, in browser storage. They are lost if the user changes phone or clears the browser's data.
+
+- The owner's first idea was to require an account to save addresses. That changed for two reasons:
+  - requiring a sign-up for this is exactly the kind of friction that drives people away;
+  - storing home addresses on a server is sensitive personal data under the GDPR, and needs a database, password reset and more.
+- **Phase 2:** an optional account to sync places across devices. It would use a managed sign-in service (Supabase Auth is one example ⚠️), never a home-made login.
+
+### P11: Analytics are cookieless and aggregated
+
+There are no cookies, so no consent banner is needed ⚠️ (general understanding of German/EU rules, not legal advice). The tool will be a cookieless analytics service with a free tier, such as Plausible, Umami or Vercel Analytics, chosen during implementation.
+
+- **Collect** (aggregated, never linked to a person):
+  - number of searches and of routes selected;
+  - chosen profile;
+  - normal bike vs. e-bike;
+  - elevator mode;
+  - how often the elevator filter changed the route;
+  - stations that appear most often in routes;
+  - errors and searches with no result.
+- **Never collect:**
+  - exact origin or destination addresses or coordinates;
+  - anything that links a search to a person.
+
+### P12: Feedback
+
+v1 has a "Report a problem" link, which opens a form or a GitHub issue. Reports from users come later: first "elevator broken", later crowding. Delays and weather come from APIs, so they don't need user reports.
+
+### P13: Platform
+
+Web first, installable on the phone as a PWA by v1.0. Native iOS, Android and Mac apps come only after the web version works and the design is settled.
+
+### P14: Name and visual identity
+
+Deferred. The owner wants a name that is easy to remember and interesting, and plans to ask for name ideas later. Candidates from the ChatGPT conversation, none chosen: BikeTime ("The fastest way isn't always one way"), RideLink, BikeHop, VeloLink, CycleSync, BikeTransit and RideFlow. For the logo idea, see the [Interpretation notes](#interpretation-notes).
+
+## 5. Technical decisions
+
+### T1: Routing engine. Transitous now, self-hosted MOTIS later, own algorithm only as a study
+
+**What the two are.** MOTIS is an open-source multimodal routing engine under the MIT licence ✅. Transitous is a free public server, run by volunteers, that runs MOTIS with European data, including the VBB timetables and real-time feed 🔎. Both expose the same API. Moving from Transitous to a self-hosted MOTIS is therefore mostly a change of base URL ⚠️; it is the same software, but versions and configuration can differ.
+
+**Why this order.** The owner's criterion was "free, good, and no maintenance". No option is maintenance-free, because timetables change every week. The order is:
+
+1. Public free engine (Transitous).
+2. Self-hosted MOTIS with automated data updates.
+3. Our own algorithm (RAPTOR), later, as a learning and portfolio exercise compared against MOTIS. It is not the app's foundation.
+
+**API features we will use** ✅:
+
+- `/api/v6/plan` with:
+  - `requireBikeTransport`: every transit trip used must allow bikes;
+  - `arriveBy`;
+  - `maxPreTransitTime` / `maxPostTransitTime`: the default is 900 s, and Transitous allows up to 7200 s;
+  - `cyclingSpeed`, in m/s 🔎.
+- `/api/v1/geocode` for address autocomplete, which is enabled on Transitous.
+
+There is no elevator parameter in the API ✅, and Transitous runs with `elevators: false` ✅.
+
+**Live test** 🔎, by the research agent, with one query from Mitte to Potsdam: the result was bike → S7/RE1 → bike, with `bikesAllowed=true`, real-time data, and the VBB timetables as source. Transfers came back as walking legs, i.e. pushing the bike.
+
+**Transitous usage policy** ✅:
+
+- The project must be open source. "Light prototype testing" before publishing is fine.
+- No commercial use.
+- A visible link to their Sources page, plus OpenStreetMap attribution.
+- More than 720 `/plan` requests per 24 h counts as heavy use, which you must coordinate with them first.
+- Send a User-Agent (or Referer in browsers) and contact details.
+- The service is best-effort, and they may cut off any user at any time.
+
+⚠️ **What this means for us.** Phase 1 keeps the code private and relies on the "light prototype testing" allowance. That is only acceptable for a small personal prototype. We must switch to a self-hosted MOTIS before anyone besides the owner uses the app, or as soon as the prototype is no longer "light". Recommended: ask the Transitous team (on their Matrix channel) to confirm that private personal prototype use is fine.
+
+⚠️ **Request budget.** If each search runs up to three `/plan` queries (one per profile), 720 requests is about 240 searches per day. That is plenty for one person.
+
+**Rejected: Google Maps** (Directions/Routes API) ⚠️ (from general knowledge, not re-checked):
+
+- It does not combine own-bike legs with transit legs, which is the very gap this project fills.
+- It has no per-trip bike-carriage data and no elevator data.
+- It is paid beyond a free quota, and its terms restrict how results are displayed and cached.
+
+The owner had suggested it only as a source of timetables, and it isn't needed for that either: Transitous already uses the official VBB timetables.
+
+**Rejected for now: writing our own engine.** For a beginner it would take months to become reliable, and the app would not be usable in the meantime.
+
+### T2: Stack. TypeScript everywhere
+
+TypeScript + Next.js (React) + MapLibre GL, deployed on Vercel.
+
+**Why:**
+
+- One language for the interface and the server code, so a beginner has half as much to learn and set up.
+- A map interface needs JavaScript anyway.
+- It is very widely used and well supported by AI assistants.
+- Next.js server routes keep API keys (for example FaSta's) off the user's device.
+- The same code can later become mobile apps through Capacitor or Expo ⚠️.
+
+**How it changed.** The ChatGPT summary proposed:
+
+- frontend: React + TypeScript;
+- backend: Python + FastAPI;
+- database: PostgreSQL + PostGIS;
+- bike routing: GraphHopper, Valhalla or OpenRouteService;
+- GTFS / GTFS-RT;
+- our own Dijkstra / A* / RAPTOR.
+
+The owner first wanted everything in Python, then left the choice to Claude. Python-only interface frameworks (Streamlit, NiceGUI, Reflex) were rejected because they cannot become mobile apps.
+
+**Other technical defaults:**
+
+- **No database in v1**, because nothing needs to be stored on a server. PostgreSQL/PostGIS comes only with data of our own: Phase 2 accounts or user reports.
+- **Map tiles: OpenFreeMap.** It is free for commercial and non-commercial use, needs no key and sets no cookies. OpenMapTiles and OpenStreetMap attribution is required ✅. The official OpenStreetMap tile servers are not meant for app traffic ⚠️.
+- **Secrets** (API keys) live only in environment variables on Vercel, never in the repository. `.env*` is already in `.gitignore`.
+
+### T3: Elevator filtering happens in our app
+
+Transitous ignores elevators, so the app does it:
+
+1. Request alternatives from Transitous.
+2. Find the stations where the rider boards, gets off or transfers.
+3. Check the elevator status there: FaSta now, U-Bahn later.
+4. Drop the route, move it down the list, or show a warning, depending on the elevator mode (P6).
+
+⚠️ **Open design details.** These were not discussed in the interview and will be decided in v0.5:
+
+- How to know whether a station needs an elevator at all. Tram stops are at street level and some stations have ramps. Candidate sources are GTFS `wheelchair_boarding` and OpenStreetMap tags such as `ramp:bicycle` 🔎.
+- Stations with several elevators: which one serves your platform?
+- What to do when there are too few alternatives to choose from.
+
+A self-hosted MOTIS can read FaSta elevator status directly 🔎 (`elevators:` in its config). That is one reason for Phase 2.
+
+### T4: Data sources
+
+| Need | Source | Status and terms |
+|---|---|---|
+| Routes (bike + transit, real-time) and address search | Transitous (`api.transitous.org`) | ✅ free, non-commercial, best-effort |
+| Elevator status for S-Bahn and regional stations | DB FaSta (DB API Marketplace) | ✅ free "Free4All" plan, CC BY 4.0, 60 calls/s, registration and subscription required, DB InfraGO stations only |
+| Elevator status for the U-Bahn (BVG) | brokenlifts.org (SOZIALHELDEN e.V. together with the VBB; data from BVG, DB InfraGO and VBB) | ✅ 602 elevators, updated every 15 min, but no API, licence or terms published, so we will email them (§9) |
+| Maybe the same data, machine-readable | accessibility.cloud (`/equipment-infos`, field `isWorking`) | ✅ free token for non-commercial use; ⚠️ unknown whether it includes the BVG Berlin elevators |
+| Fallback for the U-Bahn | BVG disruption page, filtered to elevators | 🔎 built with JavaScript, no documented JSON, fragile |
+| Disruption texts (works, line closures) | `v6.vbb.transport.rest` (a community wrapper around the VBB journey planner, HAFAS), `remarks` field | 🔎 no key, 100 requests/min, no service guarantee |
+| Timetables and real-time data | VBB GTFS / GTFS-RT (used inside Transitous) | 🔎 the real-time feed has trip updates only, no alerts; rate limit drops from 60 to 7 requests/min on 2026-11-02; "limited" coverage noted since 2026-06-04 |
+| Map tiles | OpenFreeMap | ✅ free, attribution required |
+| Fare zones | `derhuerst/vbb-fare-zones` or a geometric approximation | 🔎 no official dataset |
+| Analytics | a cookieless tool with a free tier | ⚠️ chosen during implementation |
+
+**Rejected: X/Twitter.** The @SBahnBerlin account is active 🔎, but:
+
+- the X API has no free tier for new developers and charges per post read 🔎;
+- the posts are mostly about train disruptions, which already come through the timetable and disruption APIs.
+
+### T5: Hosting and cost
+
+**Phase 1: €0/month.**
+
+- Vercel Hobby (free), Transitous, FaSta and OpenFreeMap.
+- Address: `<name>.vercel.app`.
+- Every deployment, and every change, gets its own link that opens on the phone. No domain is needed for testing.
+
+**The Vercel limit.** Vercel Hobby is for non-commercial personal use only ✅. Any payment, ads, or a site whose main purpose is affiliate links counts as commercial. Donations do not. Phase 2 therefore needs the Pro plan; its price was not checked ⚠️ (about US$20 per member per month, from memory).
+
+**Phase 2 estimates:**
+
+- A self-hosted MOTIS on a rented server, for example Hetzner CX33 (8 GB) at €8.49/month or CX43 (16 GB) at €15.99/month, excluding VAT 🔎 (secondary source).
+- How much memory MOTIS needs for Berlin–Brandenburg is not published. 8–16 GB is an estimate ⚠️.
+- Data updates run as a scheduled job: download the VBB timetables and the OpenStreetMap extract, re-import, restart 🔎.
+
+## 6. Code, licence and phases
+
+- **Repository: private.** It already exists as `github.com/duartecezar/bike-project` and is private ✅. In interviews, the owner shows the running app and explains the architecture. Anyone who asks can be given access individually.
+- **Why not open source.** The owner does not want someone to copy the project and sell it. A caveat was raised in the interview: **no licence protects an idea**. Anyone may build the same concept from scratch. A licence only protects the code.
+- **How this changed.**
+  - MIT was recommended first, for the portfolio.
+  - Then AGPL-3.0, which protects against closed copies while staying open source and compatible with Transitous.
+  - Finally a private repository and two phases, once the owner described the project as a possible personal SaaS.
+- **Domain.** **duartecezar.com** stays the owner's personal portfolio site, to be built separately and outside this project. It will describe the project with screenshots and link to the app, but not to the code. The app lives on its own address: `*.vercel.app` now, its own domain once it has a name. Selling the app later then never affects the personal site. Avoid `app.duartecezar.com` for the app, because users would have to move to a new address after a sale.
+
+### Phase 1: personal prototype (now)
+
+Private repository. Only the owner, and anyone the owner invites, uses the app. Transitous, Vercel Hobby, no accounts, no revenue.
+
+### Phase 2: public launch / SaaS (only if decided)
+
+Before anyone besides the owner uses it:
+
+1. **Self-hosted MOTIS.** Transitous forbids commercial and closed-source use.
+2. **Vercel Pro** or another host. Hobby is non-commercial only.
+3. **Optional user accounts** (managed sign-in) to sync places across devices.
+4. **Privacy policy (Datenschutzerklärung) and Impressum** ⚠️. Public websites in Germany generally need both. Not legal advice.
+5. **Licence and revenue.** Commercial licence terms for the code; then, if wanted, research VBB/DB affiliate programmes. Whether these programmes exist was not checked.
+6. **Data licences.** Re-check every data licence for commercial use. accessibility.cloud is free only for non-commercial use ✅. FaSta is CC BY 4.0 ✅, which normally allows commercial use with attribution, but its service terms must be read ⚠️.
+7. **Translations:** German, Spanish, Portuguese.
+
+## 7. Transit rules reference (as of 2026-10-28)
+
+| Vehicle | BVG U-Bahn and tram | BVG bus | S-Bahn Berlin | Regional trains (RE/RB) |
+|---|---|---|---|---|
+| Bicycle | ✅ allowed; max. 2 per car at the marked spaces and doors, if there is room | ✅ night buses N1–N9 only, if there is room | ✅ allowed, if there is room | 🔎 allowed under the VBB tariff |
+| Pedelec (≤25 km/h) | ✅ allowed at any time (BVG FAQ) | ⚠️ treated as a bicycle | ✅ allowed ("bikes with an electric assist motor") | 🔎 |
+| Folding bike, fully folded | ✅ hand luggage, free | ⚠️ hand luggage, free (same BVG rule) | 🔎 hand luggage | 🔎 |
+| Cargo bike, trailer, more than 2 wheels | ⚠️ not stated | ⚠️ not stated | ✅ excluded | ⚠️ not checked |
+| S-Pedelec (45 km/h) | ⚠️ not stated | ⚠️ not stated | ⚠️ probably excluded: motorised vehicles are excluded except bikes with electric assistance | 🔎 DB excludes fast e-bikes (secondary source) |
+| E-scooter (E-Tretroller) | ✅ banned in all BVG vehicles and stations since 2024-05-01, "for now", with no end date. E-bikes and e-wheelchairs are explicitly not affected. 🔎 Folding does not help. | ✅ banned | ✅ allowed if unfolded and under 500 W; counts as a bicycle and needs a bike ticket. 🔎 Fully folded counts as hand luggage. | 🔎 probably as on the S-Bahn |
+
+**Tickets**
+
+- Each bike needs its own bike ticket, and a bike ticket is only valid together with a valid VBB ticket ✅.
+- The Deutschlandticket does not include bikes ✅. On regional trains outside the VBB area you need the Deutschlandtarif bike day ticket ✅.
+- Prices, "from": single €2.70, short trip €1.90, 24 hours €5.90, monthly €14.60 ✅ (S-Bahn page). ABC €3.30 and whole VBB area €4.60 🔎. Prices usually change in January ⚠️.
+
+**Riding with the bike**
+
+- Prams and wheelchairs always have priority. Nobody is entitled to carriage, and staff decide. If the train is full, wait for the next one ✅.
+- No rush-hour ban was found. BVG allows bikes "around the clock" ✅. The S-Bahn page sets no time restriction, only "if there is room" ✅.
+- S-Bahn: bikes on escalators are forbidden ✅, and batteries must not be removed or charged on board ✅.
+- BVG does not mention escalators ⚠️. The app assumes they are forbidden.
+
+## 8. Risks and open questions
+
+- **R1: Live elevator status for the U-Bahn.** This is the biggest technical unknown. BVG has no public API. brokenlifts.org shows the data but publishes no API or licence. Plan: email first, fall back to the BVG page (§9).
+- **R2: Depending on Transitous.**
+  - It is best-effort and can cut us off.
+  - It ignores elevators.
+  - Closed-source use is allowed only as "light prototype testing".
+  - Plan: ask the Transitous team to confirm; move to a self-hosted MOTIS before any public use.
+- **R3: Timetable data quality.**
+  - How accurately the VBB data marks which trips allow bikes was not checked 🔎. A routing-engine setting (`default_bikes_allowed`) also affects this.
+  - The VBB real-time feed has had limited coverage since 2026-06-04 and gets a stricter rate limit on 2026-11-02 🔎.
+  - Test: day-time bus legs must never appear in results.
+- **R4: Elevator logic.** Which stations need an elevator, and which elevator serves which platform (T3).
+- **R5: Profile thresholds** are not set yet (P3).
+- **R6: Speeds** are averages. They will be tuned with the acceptance test (P5, §10).
+- **R7: Capacity.** There is no data on free bike spaces. The app cannot promise that the rider will get on; staff decide, and prams and wheelchairs go first.
+- **R8: Fare zones.** No official stop → zone dataset exists. The open dataset's age is unknown, and the geometric rule is an approximation.
+- **R9: Community services without a service guarantee:** Transitous and `v6.vbb.transport.rest`.
+- **R10: Legal points (not legal advice).**
+  - Scraping 🔎: occasional extraction of factual status data is generally tolerated in Germany. Systematic copying of substantial parts of a database (§87b UrhG), circumventing technical barriers, or overloading a server is risky.
+  - Cookies, Impressum and data licences (§6, Phase 2).
+- **R11: Not discussed in the interview, to decide when relevant:**
+  - accessibility of the app itself;
+  - light/dark theme;
+  - error messages when an API is down;
+  - automated tests;
+  - offline behaviour;
+  - how walking transfers with the bike are shown ("push the bike").
+
+## 9. Elevator data outreach (U-Bahn)
+
+- **The email.** An email to SOZIALHELDEN e.V. asks three things:
+  - whether there is machine-readable access to the elevator data shown on brokenlifts.org (BVG + S-Bahn);
+  - the licence and attribution terms;
+  - any restrictions from BVG as the data provider.
+
+  Draft: `docs/outreach/sozialhelden-email.md`, in German with a Portuguese translation. It is **kept local and not committed** (`docs/outreach/` is git-ignored), because it is a one-off message, not project documentation. The owner reviews and sends it.
+- **What the email promises.** The implementation must respect these commitments. If the sent version differs, update this list:
+  - request the data at most once every 15 minutes;
+  - keep a copy on our side, so their systems are not queried for each route search;
+  - show a visible attribution in the app, for example "Elevator data: brokenlifts.org / SOZIALHELDEN e. V.";
+  - contact them again before any public or commercial use;
+  - tell them about data errors we notice.
+- **Status:** not sent yet. Record the send date here once it is sent.
+- **Contacts** ✅:
+  - `info@sozialhelden.de`, from their Impressum;
+  - the contact form at `brokenlifts.org/contact`, which invites cooperation proposals;
+  - `developers@sozialhelden.de`, listed in the accessibility.cloud API docs for NGO and commercial inquiries.
+- **Meanwhile:** v1 shows "live status unavailable" for U-Bahn stations.
+- **If there is no reply after about 3 weeks:** the app reads the BVG elevator-outage page at most once every 15 minutes, keeps a copy on the server, and serves every user from that copy. This is light, non-commercial use of factual data. It breaks if the page changes. ⚠️ Not legal advice.
+- **Optional, in parallel:** the owner signs up for a free accessibility.cloud token to check whether BVG elevators are already available through `/equipment-infos`.
+
+## 10. Roadmap
+
+The multimodal route (bike → train → bike) works from v0.1, because the routing engine is ready-made. In the ChatGPT roadmap it only arrived in v0.5.
+
+| Version | Delivers | Usable by the owner? |
+|---|---|---|
+| **v0.1** | Address search with autocomplete; Home/Work; leave now / leave at / arrive by; bike → train → bike routes from Transitous, **drawn on a map**; Transitous and OpenStreetMap attribution and a User-Agent with contact details | ✅ |
+| **v0.2** | Basic trip mode (owner request, 2026-10-30): "Start trip" follows the rider with GPS on the device, turn-by-turn prompts on bike legs, "take S85 towards …" / "get off at … at 08:20" on transit legs, an off-route warning, the screen kept on | ✅ |
+| **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
+| **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
+| **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
+| **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
+
+**After v1.0**, not ordered: U-Bahn live elevator status, "Learn my speed" (opt-in), trip mode extras (re-routing when off route or when an elevator breaks, spoken prompts, heading-up map), elevation profile and road-type breakdown (§14), reports from users (elevator first, then crowding), e-scooter and other categories, Bike+Ride, our own RAPTOR as a study, native apps, other regions, translations.
+
+### Acceptance test: "it works"
+
+The owner picks **3 real commute routes**. On each real trip, they note the time the app predicted and the actual time in a simple spreadsheet. **v1 passes if the difference stays within ±5 minutes.** If it doesn't, we tune the speeds and the profile penalties. The three routes are chosen when v1 is ready.
+
+## 11. Next actions
+
+| # | Action | Who |
+|---|---|---|
+| 1 | Review the email draft, check the address, send it, and note the date. Check again after ~3 weeks. | Owner |
+| 2 | Recommended: ask the Transitous team (Matrix) whether private personal prototype use is OK. Claude can draft the message. | Owner (Claude drafts) |
+| 3 | Create a Vercel account (Hobby) before v0.1 is deployed. | Owner (Claude cannot create accounts) |
+| 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner |
+| 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner |
+| 6 | Pick the 3 real routes for the acceptance test. | Owner |
+| 7 | Start v0.1 when the owner says go. | Claude + owner |
+
+## 12. Decision history
+
+| Topic | Started as | Ended as | Why |
+|---|---|---|---|
+| Routing engine | ChatGPT: own Dijkstra / A* / RAPTOR. Owner: maybe Google Maps for transit | Transitous → self-hosted MOTIS; own RAPTOR later as a study | No option is maintenance-free. It must work from the first version. Google cannot combine bike + transit. |
+| Stack | ChatGPT: React/TS + Python/FastAPI + PostgreSQL. Owner: "all Python" | TypeScript everywhere (Next.js, MapLibre, Vercel) | One language for a beginner; mobile apps later |
+| Roadmap | ChatGPT: build from scratch, multimodal at v0.5, 6–12 months | Multimodal + map at v0.1 | Ready-made engine. Owner wanted a map in the first version for visual feedback. |
+| Area | Berlin only (Claude's first proposal) | VBB: Berlin + Brandenburg + regional trains | Owner's choice |
+| Profiles | Four options (owner) | Three profiles side by side, with trade-offs; transfer count on every card | Overlap between "balanced", "best" and "fastest" |
+| E-bike speed | 20 km/h (owner), 22 km/h (Claude's first proposal) | 17 km/h | Real Berlin averages are much lower |
+| Normal-bike speed | 15 km/h | 13 km/h | Berlin average about 13.3 km/h |
+| Speedometer | "Measure speed without using location" | Later, opt-in, honest "GPS on your device only" text | Speed cannot be measured without location |
+| Ticket warning | Notification at every boarding | Warning when selecting/starting a route | No in-trip mode in v1 |
+| Trip mode | After v1.0 | Basic version in v0.2; profiles move to v0.3 | Owner, after first real use (2026-10-30): wants to start the route and follow it on the phone |
+| Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
+| Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
+| Purpose | Portfolio (ChatGPT summary) | Personal tool / possible SaaS, demoed in interviews without code | Owner clarified |
+| Login | Account required to save addresses (owner) | No login in v1; optional sync account in Phase 2 | Friction; home addresses are sensitive data |
+| Analytics | Nothing collected (Claude's first proposal) | Cookieless, aggregated metrics (P11) | Owner wants useful, ethical metrics |
+| Cookies | Open question from the owner | No cookies | A banner would drive people away; aggregated data is enough |
+| Affiliate links | Owner asked about VBB affiliate links | Not now | Commercial use breaks Transitous and Vercel Hobby rules |
+
+## 13. Interview trace
+
+The first round used the numbers Q1–Q4, and the second round started again at Q1, so the first round's questions are listed as R1-Qn.
+
+| Question | Topic | Outcome |
+|---|---|---|
+| R1-Q1 | What is the idea | Bike + transit route planner for Berlin, described in detail |
+| R1-Q2 | Who has the problem | The owner, commuting by e-bike |
+| R1-Q3 | Goal | All of them: learning, portfolio, personal tool, possible product |
+| R1-Q4 | Deadline / constraints | None; as soon as possible; must work properly from the first version; interface details later |
+| Q1 | Vehicle comes along the whole trip | Yes. Bike+Ride later (P1) |
+| Q2 | Categories defined by rules | Yes. Folding not special in v1; ticket notice wanted (P2, P7) |
+| Q3 | Choose profile first or show side by side | Side by side, with trade-offs (P3) |
+| Q4 | Three profiles | Yes (P3) |
+| Q5 | Elevator modes | Yes. Required for e-bike/heavy vehicles, Doesn't matter + notice for normal bikes; checked at search time (P6) |
+| Q6 | Routing engine | Asked three times. Transitous now, self-hosted MOTIS later, own RAPTOR as a study (T1) |
+| Q7 | Platform | Web first, native apps later (P13) |
+| Q8 | Technical experience | Basic; will use Claude and Codex; wants easy, popular, stable technology |
+| Q9 | Area | VBB including regional trains (P8) |
+| Q10 | Language | English now; German, Spanish, Portuguese later (P9) |
+| Q11 | Name / logo | Later (P14) |
+| Q12 | Stack | Left to Claude: TypeScript + Next.js + MapLibre + Vercel (T2) |
+| Q13 | Speed | 17 / 13 km/h, editable; speedometer later, opt-in (P5) |
+| Q14 | v1 scope | Accepted (§10) |
+| Q15 | U-Bahn elevator data | Email + fallback; X/Twitter dropped (§9, T4) |
+| Q16 | Bike ticket | AB / ABC / none; warning when selecting the route; VBB link (P7) |
+| Q17 | "Fewer transfers" profile | No; transfer count on each card. Confirmed through the final summary |
+| Q18 | Elevator status timing | At search time, plus icons on the map about every 5 min (P6) |
+| Q19 | Reports from users | Later; "Report a problem" link in v1. Confirmed through the final summary (P12) |
+| Q20 | Monetisation | Non-commercial for now (§3, §6) |
+| Q21 | Licence / repository | Private repository, two phases; demo in interviews (§6) |
+| Q22 | Roadmap | Engine first; map already in v0.1 (§10) |
+| Q23 | Cost | €0/month in Phase 1 (T5) |
+| Q24 | Acceptance test | 3 real routes, ±5 min. Confirmed through the final summary (§10) |
+| Q25 | Domain | duartecezar.com = personal showcase; app on its own address (§6) |
+| Q26 | Time options | Leave now / at / arrive by (P4) |
+| Q27 | Login | No login in v1, stored on the device; optional account in Phase 2 (P10) |
+| Q28 | Analytics / cookies | Cookieless and aggregated; no cookies (P11) |
+
+## 14. First real use (2026-10-30)
+
+The owner used v0.1 on their own commute (home → work and back, both in Berlin) and compared it with Google Maps and with what they actually ride. Personal addresses and the exact stations are kept out of the repository on purpose.
+
+**Route choices.** Checked with live `/plan` calls on 2026-10-30, weekday 08:00 and 17:30 ✅:
+
+- **Home → work.** All options took **27 min**, with different S-Bahn routes and transfer stations; the app picked a different one from the owner's. MOTIS returns the earliest arrivals and has no reason to prefer one of several equal options, so the station it picks among ties is close to arbitrary. The owner's route is probably just as fast. The planned profiles (v0.3) and showing the cycling minutes per option are the answer, not a bug fix.
+- **Work → home.** The owner rides a few minutes to a nearby S-Bahn station and takes the Ring. The app suggested longer rides to other stations instead. A search starting at the owner's station did find the trains, but **it sent the rider off one station early with a 13-min ride home instead of at the usual station with about 6 min** (the outward trip uses the usual station). That makes the owner's route look ~2 min slower than it is, so it gets dropped. ⚠️ Not yet explained. Candidates: one-way streets in the bike routing on the way home, or how the bike reaches the street from the platforms in OpenStreetMap. To investigate before tuning profiles; the owner has the exact stations.
+- **Least cycling** probably needs its own `/plan` request (see P3).
+
+**Fixed the same day (v0.1):** typing a space after picking an address wiped the field; the clear (×) button was easy to miss; address search returned streets far away (Kiel, Rostock, London). Search is now limited to a Berlin + Brandenburg box and ranks nearby results first (`placeBias=5` ✅: with the default of 1, the first "Hauptstraße" was 60 km away). Each address field is biased towards the other address.
+
+**Trip mode moved to v0.2.** The owner wants to start a route and follow it on the phone. Notes:
+
+- Transitous returns turn-by-turn `steps` for bike legs ✅, but every one of them says `CONTINUE` (883 of 883 in one response) ✅, so the app works out left/right itself from the route's shape. ⚠️ Check on real rides.
+- Location is used only on the device and never sent or stored, matching the wording in P5. Browsers only allow GPS on HTTPS pages (Vercel is HTTPS) and only while the page is open ⚠️.
+- No re-routing yet: a new route costs a `/plan` call, so it must be a deliberate button, not automatic.
+
+**Future features asked for (not scheduled):**
+
+- **Elevation profile.** Transitous returns `elevationUp`/`elevationDown` per street segment ✅. The sums look noisy: 72 m of climb over 2.4 km in flat central Berlin. They need smoothing or another source before they are shown.
+- **Road-type breakdown** (Google-style: separated bike lane / painted bike lane / shared with pedestrians / major road / minor road, as percentages). Transitous gives the OpenStreetMap way ID of every segment ✅ but not its tags. Options ⚠️: look the tags up from OpenStreetMap (Overpass API, rate-limited) or our own extract; or use a bike router that reports road types, such as BRouter or GraphHopper, for the bike legs. Medium effort; decide after v1.0.
+
+## Interpretation notes
+
+The owner dictated most messages. Some words were interpreted:
+
+- "Span", "Sban", "S Bank" → **S-Bahn**; "Urban" → **U-Bahn**; "Tran" → **tram**; "Belém" → **Berlin**.
+- In the list of route types, "I don't want to get there as fast as possible. Make the best possible route" was read as the **fastest** profile; the "don't" looked like a dictation slip. This was confirmed indirectly when the owner accepted the three profiles.
+- "Patinete elétrico" (e-scooter, E-Tretroller) and "scooter elétrica" (possibly an electric moped) were both mentioned. Electric mopeds are motorised vehicles and are not expected to be allowed on transit ⚠️. Only the e-scooter is planned as a later category.
+- **Unresolved:** the owner mentioned using "a face de papacubo" as the logo. Its meaning was not clarified, and the idea is parked with the name decision.
+- **Unresolved:** "preferably not light" was probably a wish for a dark theme. Not confirmed.
+
+## Sources
+
+Checked on 2026-10-28 unless marked 🔎 (taken from research, not re-opened).
+
+- Transitous usage policy: https://transitous.org/api/
+- Transitous MOTIS configuration (elevators off, geocoding on, 7200 s limit): https://github.com/public-transport/transitous/blob/main/configs/motis/config.yml
+- MOTIS repository (MIT licence): https://github.com/motis-project/motis
+- MOTIS API specification: https://github.com/motis-project/motis/blob/master/openapi.yaml
+- Vercel fair use and Hobby commercial-use rules: https://vercel.com/docs/limits/fair-use-guidelines
+- OpenFreeMap: https://openfreemap.org/
+- BVG e-scooter ban: https://www.bvg.de/de/service-und-kontakt/e-tretroller-verbot
+- BVG bikes: https://www.bvg.de/de/fahrrad
+- BVG bike FAQ: https://www.bvg.de/de/fahrrad/fahrrad-faq
+- S-Bahn Berlin bike rules and prices: https://sbahn.berlin/tickets/alle-tickets/fahrradmitnahme/
+- VBB, Deutschlandticket and bikes: https://www.vbb.de/abonnements/deutschlandticket/wissenswertes-rund-um-mitnahme-1-klasse-und-mehr/
+- DB FaSta API: https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta
+- brokenlifts.org: https://brokenlifts.org/ and https://brokenlifts.org/contact
+- SOZIALHELDEN Impressum: https://sozialhelden.de/impressum/
+- accessibility.cloud API docs: https://github.com/sozialhelden/accessibility-cloud/blob/master/app/docs/json-api.md
+- 🔎 VBB elevator information: https://www.vbb.de/barrierefrei-unterwegs/aufzuege/
+- 🔎 VBB GTFS-RT: https://production.gtfsrt.vbb.de
+- 🔎 VBB datasets: https://unternehmen.vbb.de/en/digital-services/datasets/
+- 🔎 VBB GTFS validation report (bikes_allowed fields): https://files.mobilitydatabase.org/mdb-782/mdb-782-202610240029/report_8.0.1.json
+- 🔎 v6.vbb.transport.rest: https://v6.vbb.transport.rest/api.html
+- 🔎 Transitous feeds for Germany: https://github.com/public-transport/transitous/blob/main/feeds/de.json
+- 🔎 MOTIS setup (elevators from FaSta / SIRI-FM): https://github.com/motis-project/motis/blob/master/docs/setup.md
+- 🔎 OpenTripPlanner routing modes and request parameters: https://docs.opentripplanner.org/en/latest/RoutingModes/ and https://docs.opentripplanner.org/en/latest/RouteRequest/
+- 🔎 VBB fare zones dataset: https://github.com/derhuerst/vbb-fare-zones
+- 🔎 BVG tariff zones: https://www.bvg.de/en/tickets-tariffs/tariff-zones-and-information
+- 🔎 X API pricing: https://docs.x.com/x-api/getting-started/pricing
+- 🔎 Hetzner prices after the June 2026 change (secondary): https://northflank.com/blog/hetzner-cloud-server-price-increases
+- 🔎 Berlin cycling speeds (secondary): https://pedelec-elektro-fahrrad.de/news/deutscher-fahrrad-index-in-dieser-stadt-fahren-rad-fans-am-schnellsten-weitesten-und-laengsten/598248
+- 🔎 Pedelec naturalistic cycling study: https://swov.nl/en/publicatie/pedelec-naturalistic-cycling-study
+- 🔎 E-scooters on transit (secondary): https://www.drohnen.de/91698/e-scooter-in-bus-und-bahn/
+- 🔎 Scraping law overview (secondary): https://www.wbs.legal/urheberrecht/ist-screen-scraping-legal-39848/

@@ -2,3 +2,11 @@
 node_modules/
 .env
 .env.*
+docs/outreach/
+docs/private/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+public/maplibre-gl-worker.mjs
