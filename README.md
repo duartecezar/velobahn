@@ -20,7 +20,7 @@ npm run dev        # http://localhost:3000
 ## Deploying (Vercel)
 
 - Import the GitHub repository in Vercel; the Next.js defaults work as they are. No environment variables are needed.
-- `vercel.json` runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
+- `vercel.json` sets the framework to Next.js (the project was first imported when `main` had no app, so Vercel did not detect it) and runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
 - GPS (Start trip) only works over HTTPS, so test trip mode on the Vercel URL, not on `localhost` from a phone.
 - The daily `/plan` limit is counted per server instance, so it is a safety net, not an exact global cap.
 
