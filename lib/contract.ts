@@ -67,6 +67,18 @@ export interface LegPlace extends LatLon {
   stopId?: string;
 }
 
+/** One turn-by-turn instruction on a BIKE or WALK leg. */
+export interface Step {
+  /** MOTIS relative direction: "DEPART", "LEFT", "RIGHT", "SLIGHTLY_LEFT", "CONTINUE", "STAIRS", "ELEVATOR", … */
+  direction: string;
+  /** Empty for unnamed paths. */
+  streetName: string;
+  /** Distance covered by this instruction, in metres. */
+  distanceM: number;
+  /** Where the manoeuvre happens, as [lon, lat]. */
+  at: [number, number];
+}
+
 export interface Leg {
   mode: LegMode;
   /** Only for TRANSIT legs. */
@@ -89,6 +101,11 @@ export interface Leg {
   geometry: [number, number][];
   /** True if times include real-time data. */
   realTime: boolean;
+  /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
+  steps?: Step[];
+  /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */
+  elevationUpM?: number;
+  elevationDownM?: number;
 }
 
 export interface Itinerary {

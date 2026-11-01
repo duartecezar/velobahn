@@ -9,6 +9,7 @@ import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap } from "./RouteMap";
 import { TimeControl, type TimeMode } from "./TimeControl";
+import { TripPanel, type GpsFix } from "./TripPanel";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itinerary[] {
@@ -28,6 +29,9 @@ export function Planner() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [selected, setSelected] = useState(0);
   const [center, setCenter] = useState<LatLon | undefined>(undefined);
+  const [trip, setTrip] = useState(false);
+  const [following, setFollowing] = useState(true);
+  const [gps, setGps] = useState<GpsFix | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // localStorage is only available after mount.
@@ -90,6 +94,17 @@ export function Planner() {
   }
 
   const itineraries = status.kind === "done" ? status.itineraries : [];
+  const selectedItinerary = itineraries[selected] ?? null;
+
+  function startTrip() {
+    setFollowing(true);
+    setTrip(true);
+  }
+
+  function endTrip() {
+    setTrip(false);
+    setGps(null);
+  }
   const commute =
     saved.home && saved.work
       ? [
@@ -99,7 +114,7 @@ export function Planner() {
       : [];
 
   return (
-    <div className="app">
+    <div className={trip ? "app trip-mode" : "app"}>
       <aside className="panel">
         <header>
           <h1>Bike Project</h1>
@@ -167,6 +182,13 @@ export function Planner() {
           {itineraries.length > 0 && (
             <>
               <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} />
+              <button type="button" className="primary" onClick={startTrip}>
+                Start trip
+              </button>
+              <p className="muted small">
+                Start trip follows you on the map with GPS. Your location stays on this device: it is never sent or
+                stored.
+              </p>
               <p className="muted small">
                 Times assume an average cycling speed of 17 km/h. Bikes are carried only if there is room; prams and
                 wheelchairs go first. You need a bike ticket.
@@ -217,7 +239,26 @@ export function Planner() {
         </footer>
       </aside>
 
-      <RouteMap itinerary={itineraries[selected] ?? null} from={from} to={to} onCenterChange={setCenter} />
+      <RouteMap
+        itinerary={selectedItinerary}
+        from={from}
+        to={to}
+        onCenterChange={setCenter}
+        userPosition={gps?.position ?? null}
+        trip={trip}
+        follow={trip && following}
+        onUserPan={() => setFollowing(false)}
+      />
+
+      {trip && selectedItinerary && (
+        <TripPanel
+          itinerary={selectedItinerary}
+          onPosition={setGps}
+          following={following}
+          onRecenter={() => setFollowing(true)}
+          onEnd={endTrip}
+        />
+      )}
     </div>
   );
 }

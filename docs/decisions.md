@@ -1,7 +1,7 @@
 # Design decisions
 
 > **Project:** Bike Project (working title; no final name yet)
-> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. No application code yet.
+> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14).
 > **Owner:** Duarte Cezar
 > **Language:** English, as the repository convention says. The interview itself was held in Portuguese.
 
@@ -133,6 +133,7 @@ Each card shows the total time, the distance and time cycled, the number of tran
 - "Balanced" was dropped as a separate profile because it overlaps with Fastest.
 - "Fewer transfers" is not a profile. The transfer count is on every card instead.
 - Either can be added later if it is missed.
+- **Finding (2026-10-30, live test ✅):** one standard search does not always contain a "least cycling" route. On the owner's commute home, the owner's usual route (a short ride to a nearby S-Bahn station, then the Ring) never came back, even with `maxPreTransitTime=360`. So "Least cycling" will probably need its own request with lower `maxPreTransitTime`/`maxPostTransitTime`: about 2 `/plan` calls per search instead of 1.
 - ⚠️ **Not decided yet:** how each profile maps to engine parameters, and the exact thresholds. How much later may "Least cycling" arrive? How much time must transit save for "Most cycling" to use it? The first values will be guesses, tuned with the acceptance test (§10).
 
 ### P4: Time options
@@ -178,7 +179,7 @@ A setting, "My bike ticket", with three options: **AB**, **ABC** or **none**. Th
 - **ABC:** no warning inside the VBB area.
 - **None:** every transit leg shows "🎫 Bike ticket required (zone AB). Travelling without one can lead to a fine", with a link to buy on the VBB site.
 
-The warning appears when the user selects or starts a route. v1 has no push notification at boarding, because there is no in-trip mode yet. v1 also shows no exact prices, because fares change (usually in January ⚠️).
+The warning appears when the user selects or starts a route. v1 has no push notification at boarding: the basic trip mode (v0.2) shows boarding prompts on screen only. v1 also shows no exact prices, because fares change (usually in January ⚠️).
 
 **Zone detection** needs a stop → zone mapping. No official dataset exists 🔎. The options are:
 
@@ -320,7 +321,7 @@ Transitous ignores elevators, so the app does it:
 3. Check the elevator status there: FaSta now, U-Bahn later.
 4. Drop the route, move it down the list, or show a warning, depending on the elevator mode (P6).
 
-⚠️ **Open design details.** These were not discussed in the interview and will be decided in v0.4:
+⚠️ **Open design details.** These were not discussed in the interview and will be decided in v0.5:
 
 - How to know whether a station needs an elevator at all. Tram stops are at street level and some stations have ramps. Candidate sources are GTFS `wheelchair_boarding` and OpenStreetMap tags such as `ramp:bicycle` 🔎.
 - Stations with several elevators: which one serves your platform?
@@ -473,12 +474,13 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | Version | Delivers | Usable by the owner? |
 |---|---|---|
 | **v0.1** | Address search with autocomplete; Home/Work; leave now / leave at / arrive by; bike → train → bike routes from Transitous, **drawn on a map**; Transitous and OpenStreetMap attribution and a User-Agent with contact details | ✅ |
-| **v0.2** | The three profiles side by side, with trade-offs and transfer count | ✅ |
-| **v0.3** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
-| **v0.4** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
-| **v0.5 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
+| **v0.2** | Basic trip mode (owner request, 2026-10-30): "Start trip" follows the rider with GPS on the device, turn-by-turn prompts on bike legs, "take S85 towards …" / "get off at … at 08:20" on transit legs, an off-route warning, the screen kept on | ✅ |
+| **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
+| **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
+| **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
+| **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
 
-**After v1.0**, not ordered: U-Bahn live elevator status, "Learn my speed" (opt-in), in-trip mode (boarding reminders, re-routing when an elevator breaks), reports from users (elevator first, then crowding), e-scooter and other categories, Bike+Ride, our own RAPTOR as a study, native apps, other regions, translations.
+**After v1.0**, not ordered: U-Bahn live elevator status, "Learn my speed" (opt-in), trip mode extras (re-routing when off route or when an elevator breaks, spoken prompts, heading-up map), elevation profile and road-type breakdown (§14), reports from users (elevator first, then crowding), e-scooter and other categories, Bike+Ride, our own RAPTOR as a study, native apps, other regions, translations.
 
 ### Acceptance test: "it works"
 
@@ -491,7 +493,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | 1 | Review the email draft, check the address, send it, and note the date. Check again after ~3 weeks. | Owner |
 | 2 | Recommended: ask the Transitous team (Matrix) whether private personal prototype use is OK. Claude can draft the message. | Owner (Claude drafts) |
 | 3 | Create a Vercel account (Hobby) before v0.1 is deployed. | Owner (Claude cannot create accounts) |
-| 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.4. | Owner |
+| 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner |
 | 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner |
 | 6 | Pick the 3 real routes for the acceptance test. | Owner |
 | 7 | Start v0.1 when the owner says go. | Claude + owner |
@@ -509,6 +511,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Normal-bike speed | 15 km/h | 13 km/h | Berlin average about 13.3 km/h |
 | Speedometer | "Measure speed without using location" | Later, opt-in, honest "GPS on your device only" text | Speed cannot be measured without location |
 | Ticket warning | Notification at every boarding | Warning when selecting/starting a route | No in-trip mode in v1 |
+| Trip mode | After v1.0 | Basic version in v0.2; profiles move to v0.3 | Owner, after first real use (2026-10-30): wants to start the route and follow it on the phone |
 | Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
 | Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
 | Purpose | Portfolio (ChatGPT summary) | Personal tool / possible SaaS, demoed in interviews without code | Owner clarified |
@@ -555,6 +558,29 @@ The first round used the numbers Q1–Q4, and the second round started again at 
 | Q26 | Time options | Leave now / at / arrive by (P4) |
 | Q27 | Login | No login in v1, stored on the device; optional account in Phase 2 (P10) |
 | Q28 | Analytics / cookies | Cookieless and aggregated; no cookies (P11) |
+
+## 14. First real use (2026-10-30)
+
+The owner used v0.1 on their own commute (home → work and back, both in Berlin) and compared it with Google Maps and with what they actually ride. Personal addresses and the exact stations are kept out of the repository on purpose.
+
+**Route choices.** Checked with live `/plan` calls on 2026-10-30, weekday 08:00 and 17:30 ✅:
+
+- **Home → work.** All options took **27 min**, with different S-Bahn routes and transfer stations; the app picked a different one from the owner's. MOTIS returns the earliest arrivals and has no reason to prefer one of several equal options, so the station it picks among ties is close to arbitrary. The owner's route is probably just as fast. The planned profiles (v0.3) and showing the cycling minutes per option are the answer, not a bug fix.
+- **Work → home.** The owner rides a few minutes to a nearby S-Bahn station and takes the Ring. The app suggested longer rides to other stations instead. A search starting at the owner's station did find the trains, but **it sent the rider off one station early with a 13-min ride home instead of at the usual station with about 6 min** (the outward trip uses the usual station). That makes the owner's route look ~2 min slower than it is, so it gets dropped. ⚠️ Not yet explained. Candidates: one-way streets in the bike routing on the way home, or how the bike reaches the street from the platforms in OpenStreetMap. To investigate before tuning profiles; the owner has the exact stations.
+- **Least cycling** probably needs its own `/plan` request (see P3).
+
+**Fixed the same day (v0.1):** typing a space after picking an address wiped the field; the clear (×) button was easy to miss; address search returned streets far away (Kiel, Rostock, London). Search is now limited to a Berlin + Brandenburg box and ranks nearby results first (`placeBias=5` ✅: with the default of 1, the first "Hauptstraße" was 60 km away). Each address field is biased towards the other address.
+
+**Trip mode moved to v0.2.** The owner wants to start a route and follow it on the phone. Notes:
+
+- Transitous returns turn-by-turn `steps` for bike legs ✅, but every one of them says `CONTINUE` (883 of 883 in one response) ✅, so the app works out left/right itself from the route's shape. ⚠️ Check on real rides.
+- Location is used only on the device and never sent or stored, matching the wording in P5. Browsers only allow GPS on HTTPS pages (Vercel is HTTPS) and only while the page is open ⚠️.
+- No re-routing yet: a new route costs a `/plan` call, so it must be a deliberate button, not automatic.
+
+**Future features asked for (not scheduled):**
+
+- **Elevation profile.** Transitous returns `elevationUp`/`elevationDown` per street segment ✅. The sums look noisy: 72 m of climb over 2.4 km in flat central Berlin. They need smoothing or another source before they are shown.
+- **Road-type breakdown** (Google-style: separated bike lane / painted bike lane / shared with pedestrians / major road / minor road, as percentages). Transitous gives the OpenStreetMap way ID of every segment ✅ but not its tags. Options ⚠️: look the tags up from OpenStreetMap (Overpass API, rate-limited) or our own extract; or use a bike router that reports road types, such as BRouter or GraphHopper, for the bike legs. Medium effort; decide after v1.0.
 
 ## Interpretation notes
 

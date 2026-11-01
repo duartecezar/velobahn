@@ -448,3 +448,106 @@ footer {
 .maplibregl-ctrl-attrib {
   color: #333333;
 }
+
+/* Trip mode: the map fills the screen, the instruction card floats on top. */
+.app.trip-mode {
+  grid-template-columns: 1fr;
+  grid-template-rows: 100dvh;
+  height: 100dvh;
+}
+
+.app.trip-mode .panel {
+  display: none;
+}
+
+.app {
+  position: relative;
+}
+
+.trip {
+  position: absolute;
+  z-index: 5;
+  left: 12px;
+  right: 12px;
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trip-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef3c7;
+  color: #78350f;
+  font-weight: 600;
+}
+
+.trip-instruction {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.trip-arrow {
+  font-size: 44px;
+  line-height: 1;
+  text-align: center;
+}
+
+.trip-headline {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.trip-detail {
+  font-size: 18px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.trip-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trip-leg {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.leg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.trip-credit {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.user-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 6px rgb(37 99 235 / 0.25);
+}

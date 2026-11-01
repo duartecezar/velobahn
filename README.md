@@ -5,6 +5,7 @@
 ## Status
 
 v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, and bike → train → bike routes from Transitous drawn on a map.
+v0.2 (in progress): "Start trip" follows you on the map with GPS (on the device only), with turn-by-turn prompts on bike legs and boarding/get-off prompts on trains.
 
 ## Running locally
 
@@ -15,6 +16,13 @@ npm run dev        # http://localhost:3000
 
 - `NEXT_PUBLIC_MOCK_API=1 npm run dev` serves fake data, so UI work makes no Transitous calls.
 - Only the server talks to Transitous (`lib/server/transitous.ts`). It caches responses and stops at 200 `/plan` calls per day per server process, far below Transitous' 720/day "heavy use" line.
+
+## Deploying (Vercel)
+
+- Import the GitHub repository in Vercel; the Next.js defaults work as they are. No environment variables are needed.
+- `vercel.json` runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
+- GPS (Start trip) only works over HTTPS, so test trip mode on the Vercel URL, not on `localhost` from a phone.
+- The daily `/plan` limit is counted per server instance, so it is a safety net, not an exact global cap.
 
 ## Repository layout
 
