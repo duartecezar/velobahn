@@ -5,6 +5,7 @@
 ## Status
 
 v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, and bike → train → bike routes from Transitous drawn on a map.
+v0.2 (in progress): "Start trip" follows you on the map with GPS (on the device only), with turn-by-turn prompts on bike legs and boarding/get-off prompts on trains.
 
 ## Running locally
 

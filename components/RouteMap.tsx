@@ -4,6 +4,7 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import type { Itinerary, LatLon, Place } from "@/lib/contract";
 import { BIKE_COLOR, legColor, legLabel } from "@/lib/format";
+import type { LonLat } from "@/lib/geo";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
@@ -20,6 +21,14 @@ interface Props {
   from: Place | null;
   to: Place | null;
   onCenterChange?: (center: LatLon) => void;
+  /** The rider's GPS position during a trip. */
+  userPosition?: LonLat | null;
+  /** A trip is in progress: the camera belongs to the rider, not the whole route. */
+  trip?: boolean;
+  /** Keep the camera on the rider. */
+  follow?: boolean;
+  /** The user dragged the map, so it should stop following. */
+  onUserPan?: () => void;
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -33,13 +42,14 @@ function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
   };
 }
 
-export function RouteMap({ itinerary, from, to, onCenterChange }: Props) {
+export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, trip = false, follow = false, onUserPan }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
-  const latest = useRef({ itinerary, onCenterChange });
-  latest.current = { itinerary, onCenterChange };
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const latest = useRef({ itinerary, onCenterChange, onUserPan });
+  latest.current = { itinerary, onCenterChange, onUserPan };
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -103,6 +113,11 @@ export function RouteMap({ itinerary, from, to, onCenterChange }: Props) {
       readyRef.current = true;
     });
 
+    // Only real gestures carry an originalEvent; our own easeTo calls don't.
+    map.on("dragstart", (e) => {
+      if (e.originalEvent) latest.current.onUserPan?.();
+    });
+
     map.on("moveend", () => {
       const c = map.getCenter();
       latest.current.onCenterChange?.({ lat: c.lat, lon: c.lng });
@@ -131,6 +146,7 @@ export function RouteMap({ itinerary, from, to, onCenterChange }: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    if (trip) return;
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
     const points: [number, number][] = [];
@@ -149,7 +165,27 @@ export function RouteMap({ itinerary, from, to, onCenterChange }: Props) {
       const bounds = points.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(points[0], points[0]));
       map.fitBounds(bounds, { padding: 60, maxZoom: 15 });
     }
-  }, [from, to, itinerary]);
+  }, [from, to, itinerary, trip]);
+
+  // Rider position (trip mode).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!userPosition) {
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
+      return;
+    }
+    if (!userMarkerRef.current) {
+      const dot = document.createElement("div");
+      dot.className = "user-dot";
+      userMarkerRef.current = new maplibregl.Marker({ element: dot });
+      userMarkerRef.current.setLngLat(userPosition).addTo(map);
+    } else {
+      userMarkerRef.current.setLngLat(userPosition);
+    }
+    if (follow) map.easeTo({ center: userPosition, zoom: Math.max(map.getZoom(), 16), duration: 800 });
+  }, [userPosition, follow]);
 
   return <div ref={containerRef} className="map" />;
 }

@@ -12,6 +12,7 @@ import type {
   PlanResponse,
 } from "@/lib/contract";
 import { decodePolyline } from "@/lib/server/polyline";
+import { mapSteps } from "@/lib/server/steps";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const APP = {
@@ -255,7 +256,9 @@ interface MotisLeg {
   routeColor?: unknown;
   agencyName?: unknown;
   realTime?: unknown;
+  steps?: unknown;
 }
+
 
 interface MotisItinerary {
   startTime?: unknown;
@@ -300,6 +303,8 @@ function mapLeg(value: unknown): Leg {
   }
 
   const mode = leg.mode === "BIKE" ? "BIKE" : leg.mode === "WALK" ? "WALK" : "TRANSIT";
+  const legGeometry = decodePolyline(geometry.points, geometry.precision);
+  const street = mode === "TRANSIT" ? undefined : mapSteps(leg.steps, legGeometry);
   const lineName =
     typeof leg.routeShortName === "string" && leg.routeShortName
       ? leg.routeShortName
@@ -322,8 +327,11 @@ function mapLeg(value: unknown): Leg {
     endTime: leg.endTime,
     durationSec: leg.duration,
     ...(typeof leg.distance === "number" ? { distanceM: leg.distance } : {}),
-    geometry: decodePolyline(geometry.points, geometry.precision),
+    geometry: legGeometry,
     realTime: leg.realTime,
+    ...(street
+      ? { steps: street.steps, elevationUpM: street.elevationUpM, elevationDownM: street.elevationDownM }
+      : {}),
   };
 }
 
