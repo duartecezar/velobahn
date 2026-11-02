@@ -16,9 +16,14 @@ export function formatDistance(meters: number): string {
   return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-export const BIKE_COLOR = "#16a34a";
-export const WALK_COLOR = "#6b7280";
-export const TRANSIT_FALLBACK_COLOR = "#2563eb";
+// Route blue as in Google Maps / Apple Maps navigation. Trains are drawn in a
+// neutral grey on the map, because Berlin line colours (S3 blue, S8 green, ...)
+// clash with the route; the line colour stays on the line-name labels and chips.
+export const BIKE_COLOR = "#1a73e8";
+export const BIKE_CASING_COLOR = "#1558b0";
+export const WALK_COLOR = "#1a73e8";
+export const MAP_TRANSIT_COLOR = "#5f6368";
+export const TRANSIT_FALLBACK_COLOR = "#5f6368";
 
 export function legColor(leg: Leg): string {
   if (leg.mode === "BIKE") return BIKE_COLOR;

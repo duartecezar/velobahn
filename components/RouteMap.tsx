@@ -3,7 +3,7 @@
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import type { Itinerary, LatLon, Place } from "@/lib/contract";
-import { BIKE_COLOR, legColor, legLabel } from "@/lib/format";
+import { BIKE_CASING_COLOR, BIKE_COLOR, legColor, legLabel, MAP_TRANSIT_COLOR } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
@@ -15,6 +15,23 @@ const BERLIN: [number, number] = [13.405, 52.52];
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
 const ROUTE_SOURCE = "route";
+/** Camera while following the rider: close, tilted, map turned to the direction of travel. */
+const FOLLOW_ZOOM = 17;
+const FOLLOW_PITCH = 45;
+
+/** Where the rider is drawn and which way they face (degrees from north), if known. */
+export interface RiderFix {
+  position: LonLat;
+  heading: number | null;
+}
+
+const ARROW_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 14 14 8 10.8 2 14Z" fill="#ffffff"/></svg>';
+
+/** Shortest turn from a to b in degrees, -180..180. */
+function turnDelta(a: number, b: number): number {
+  return ((b - a + 540) % 360) - 180;
+}
 
 interface Props {
   itinerary: Itinerary | null;
@@ -22,7 +39,7 @@ interface Props {
   to: Place | null;
   onCenterChange?: (center: LatLon) => void;
   /** The rider's GPS position during a trip. */
-  userPosition?: LonLat | null;
+  rider?: RiderFix | null;
   /** A trip is in progress: the camera belongs to the rider, not the whole route. */
   trip?: boolean;
   /** Keep the camera on the rider. */
@@ -42,14 +59,19 @@ function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
   };
 }
 
-export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, trip = false, follow = false, onUserPan }: Props) {
+export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = false, follow = false, onUserPan }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const latest = useRef({ itinerary, onCenterChange, onUserPan });
-  latest.current = { itinerary, onCenterChange, onUserPan };
+  // The rider glides from the last drawn position to each new GPS fix instead of jumping.
+  const shownRef = useRef<{ position: LonLat; heading: number | null } | null>(null);
+  const frameRef = useRef(0);
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const latest = useRef({ itinerary, onCenterChange, onUserPan, trip });
+  latest.current = { itinerary, onCenterChange, onUserPan, trip };
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -65,13 +87,17 @@ export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, tr
 
     map.on("load", () => {
       map.addSource(ROUTE_SOURCE, { type: "geojson", data: routeGeoJson(latest.current.itinerary) });
-      // White casing under every leg so lines stay readable on any background.
+      // Casing under each line: dark blue around bike legs, white around trains.
       map.addLayer({
         id: "route-casing",
         type: "line",
         source: ROUTE_SOURCE,
+        filter: ["!=", ["get", "mode"], "WALK"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#ffffff", "line-width": ["match", ["get", "mode"], "TRANSIT", 9, 7] },
+        paint: {
+          "line-color": ["match", ["get", "mode"], "TRANSIT", "#ffffff", BIKE_CASING_COLOR],
+          "line-width": 9,
+        },
       });
       map.addLayer({
         id: "route-transit",
@@ -79,7 +105,15 @@ export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, tr
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "TRANSIT"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": ["get", "color"], "line-width": 6 },
+        paint: { "line-color": MAP_TRANSIT_COLOR, "line-width": 6 },
+      });
+      // White dashes along the grey line, so a train leg reads as a railway.
+      map.addLayer({
+        id: "route-transit-dash",
+        type: "line",
+        source: ROUTE_SOURCE,
+        filter: ["==", ["get", "mode"], "TRANSIT"],
+        paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [3, 3] },
       });
       map.addLayer({
         id: "route-bike",
@@ -87,15 +121,16 @@ export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, tr
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "BIKE"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": BIKE_COLOR, "line-width": 4 },
+        paint: { "line-color": BIKE_COLOR, "line-width": 6 },
       });
+      // Pushing the bike: blue dots, like walking in Google Maps.
       map.addLayer({
         id: "route-walk",
         type: "line",
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "WALK"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": ["get", "color"], "line-width": 3, "line-dasharray": [1, 2] },
+        paint: { "line-color": BIKE_COLOR, "line-width": 5, "line-dasharray": [0.1, 1.8] },
       });
       map.addLayer({
         id: "route-transit-label",
@@ -119,6 +154,8 @@ export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, tr
     });
 
     map.on("moveend", () => {
+      // During a trip the camera moves every frame; the centre is only a search bias, not needed then.
+      if (latest.current.trip) return;
       const c = map.getCenter();
       latest.current.onCenterChange?.({ lat: c.lat, lon: c.lng });
     });
@@ -167,25 +204,97 @@ export function RouteMap({ itinerary, from, to, onCenterChange, userPosition, tr
     }
   }, [from, to, itinerary, trip]);
 
+  // Trip camera: room for the instruction card at the bottom, and back to a flat,
+  // north-up map when the trip ends.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (trip) {
+      map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 230, left: 0, right: 0 });
+    } else {
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      map.easeTo({ pitch: 0, bearing: 0, duration: 400 });
+    }
+  }, [trip]);
+
+  // Recenter: fly back to the rider.
+  useEffect(() => {
+    const map = mapRef.current;
+    const shown = shownRef.current;
+    if (!map || !follow || !shown) return;
+    map.easeTo({
+      center: shown.position,
+      zoom: FOLLOW_ZOOM,
+      pitch: FOLLOW_PITCH,
+      bearing: shown.heading ?? map.getBearing(),
+      duration: 600,
+    });
+  }, [follow]);
+
   // Rider position (trip mode).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!userPosition) {
+    if (!rider) {
+      cancelAnimationFrame(frameRef.current);
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
+      shownRef.current = null;
       return;
     }
+
     if (!userMarkerRef.current) {
-      const dot = document.createElement("div");
-      dot.className = "user-dot";
-      userMarkerRef.current = new maplibregl.Marker({ element: dot });
-      userMarkerRef.current.setLngLat(userPosition).addTo(map);
-    } else {
-      userMarkerRef.current.setLngLat(userPosition);
+      const puck = document.createElement("div");
+      puck.className = "user-puck";
+      puck.innerHTML = ARROW_SVG;
+      // Rotation in map space: the arrow points to the real direction of travel even when the map turns.
+      // Pitch in screen space: on the tilted map the puck stays round and readable instead of lying flat.
+      userMarkerRef.current = new maplibregl.Marker({ element: puck, rotationAlignment: "map", pitchAlignment: "viewport" })
+        .setLngLat(rider.position)
+        .addTo(map);
+      shownRef.current = { position: rider.position, heading: rider.heading };
+      if (followRef.current) {
+        map.easeTo({
+          center: rider.position,
+          zoom: FOLLOW_ZOOM,
+          pitch: FOLLOW_PITCH,
+          bearing: rider.heading ?? 0,
+          duration: 800,
+        });
+      }
     }
-    if (follow) map.easeTo({ center: userPosition, zoom: Math.max(map.getZoom(), 16), duration: 800 });
-  }, [userPosition, follow]);
+
+    const marker = userMarkerRef.current;
+    const start = shownRef.current ?? { position: rider.position, heading: rider.heading };
+    const target = rider;
+    // Phones report about once a second; gliding over the same time keeps the motion continuous.
+    const duration = 1000;
+    const t0 = performance.now();
+    cancelAnimationFrame(frameRef.current);
+
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / duration);
+      const position: LonLat = [
+        start.position[0] + (target.position[0] - start.position[0]) * k,
+        start.position[1] + (target.position[1] - start.position[1]) * k,
+      ];
+      let heading = target.heading;
+      if (start.heading != null && target.heading != null) {
+        heading = (start.heading + turnDelta(start.heading, target.heading) * k + 360) % 360;
+      }
+      shownRef.current = { position, heading };
+      marker.setLngLat(position);
+      marker.getElement().classList.toggle("no-heading", heading == null);
+      if (heading != null) marker.setRotation(heading);
+      // Skip frames while the camera is easing (recenter) or the user is pinching.
+      if (followRef.current && !map.isMoving()) {
+        map.jumpTo({ center: position, ...(heading != null ? { bearing: heading } : {}) });
+      }
+      if (k < 1) frameRef.current = requestAnimationFrame(step);
+    };
+    frameRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frameRef.current);
+  }, [rider]);
 
   return <div ref={containerRef} className="map" />;
 }

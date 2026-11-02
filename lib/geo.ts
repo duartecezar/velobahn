@@ -42,14 +42,18 @@ export function nearestIndex(line: LonLat[], p: LonLat): number {
 }
 
 /**
- * Project p onto the line. Returns how far along the line the closest point is
- * and how far p is from it. Uses a local flat approximation, fine at city scale.
+ * Project p onto the line. Returns the closest point on the line, how far along
+ * the line it is and how far p is from it. Uses a local flat approximation, fine at city scale.
  */
-export function projectOnLine(line: LonLat[], cumulative: number[], p: LonLat): { alongM: number; offsetM: number } {
-  if (line.length === 1) return { alongM: 0, offsetM: distanceM(line[0], p) };
+export function projectOnLine(
+  line: LonLat[],
+  cumulative: number[],
+  p: LonLat,
+): { alongM: number; offsetM: number; point: LonLat } {
+  if (line.length === 1) return { alongM: 0, offsetM: distanceM(line[0], p), point: line[0] };
   const kx = Math.cos(toRad(p[1])) * 111_320;
   const ky = 110_540;
-  let best = { alongM: 0, offsetM: Infinity };
+  let best = { alongM: 0, offsetM: Infinity, point: line[0] };
   for (let i = 0; i < line.length - 1; i++) {
     const ax = (line[i][0] - p[0]) * kx;
     const ay = (line[i][1] - p[1]) * ky;
@@ -62,7 +66,13 @@ export function projectOnLine(line: LonLat[], cumulative: number[], p: LonLat): 
     const cx = ax + t * dx;
     const cy = ay + t * dy;
     const offsetM = Math.hypot(cx, cy);
-    if (offsetM < best.offsetM) best = { alongM: cumulative[i] + t * (cumulative[i + 1] - cumulative[i]), offsetM };
+    if (offsetM < best.offsetM) {
+      best = {
+        alongM: cumulative[i] + t * (cumulative[i + 1] - cumulative[i]),
+        offsetM,
+        point: [p[0] + cx / kx, p[1] + cy / ky],
+      };
+    }
   }
   return best;
 }

@@ -17,7 +17,7 @@ import { mapSteps } from "@/lib/server/steps";
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const APP = {
   name: "bike-project",
-  version: "0.1.0",
+  version: "0.2.1",
   contact: "duartecezar51@gmail.com",
 } as const;
 const USER_AGENT = `${APP.name}/${APP.version} (contact: ${APP.contact})`;
@@ -381,7 +381,8 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
     preTransitModes: "BIKE",
     postTransitModes: "BIKE",
     directModes: "BIKE",
-    cyclingSpeed: "4.72",
+    // 13.3 km/h: average speed of a normal bike in Berlin, stops included (Bikemap, 2021).
+    cyclingSpeed: "3.69",
     maxPreTransitTime: "1800",
     maxPostTransitTime: "1800",
     time,

@@ -10,6 +10,14 @@ const STAY_ON_LEG_M = 30;
 export const OFF_ROUTE_M = 60;
 /** A manoeuvre this close is announced as "now" instead of "in N m". */
 export const STEP_NOW_M = 15;
+/** This close to the train line at the boarding station counts as being at the station. */
+const AT_STATION_M = 40;
+/** Only the first part of a transit leg is the station; further along the rider is on the train. */
+export const STATION_LENGTH_M = 400;
+/** Faster than this (about 30 km/h) near a train line, the rider is on the train, not on the bike. */
+const ON_TRAIN_MPS = 8.5;
+/** Closer than this to the route, the position is drawn on the route line instead of where GPS puts it. */
+export const SNAP_M = 25;
 
 interface TrackLeg {
   leg: Leg;
@@ -44,6 +52,8 @@ export interface Progress {
   remainingLegM: number;
   /** Distance between the rider and the route. */
   offRouteM: number;
+  /** The closest point on the route. */
+  point: LonLat;
   /** The next manoeuvre on a BIKE/WALK leg, if any is left. */
   nextStep?: Step;
   distanceToNextStepM?: number;
@@ -54,7 +64,7 @@ export interface Progress {
  * `fromLegIndex` are ignored, so a bike path that runs back along an earlier
  * leg doesn't send the rider backwards.
  */
-export function locate(track: Track, position: LonLat, fromLegIndex: number): Progress {
+export function locate(track: Track, position: LonLat, fromLegIndex: number, speedMps?: number | null): Progress {
   const project = (i: number) => {
     const t = track.legs[i];
     return { i, ...projectOnLine(t.leg.geometry, t.cumulative, position) };
@@ -68,12 +78,24 @@ export function locate(track: Track, position: LonLat, fromLegIndex: number): Pr
     }
   }
 
+  // The bike leg usually ends at a station entrance, while the platform is on the
+  // train line: standing on the platform, or moving at train speed, means the rider
+  // has reached the train even if the bike leg isn't quite finished.
+  const following = track.legs[best.i + 1];
+  if (track.legs[best.i].leg.mode !== "TRANSIT" && following?.leg.mode === "TRANSIT") {
+    const onLine = project(best.i + 1);
+    const atStation = onLine.offsetM <= AT_STATION_M && onLine.alongM <= STATION_LENGTH_M && onLine.offsetM < best.offsetM;
+    const onTrain = (speedMps ?? 0) > ON_TRAIN_MPS && onLine.offsetM <= STAY_ON_LEG_M * 3;
+    if (atStation || onTrain) best = onLine;
+  }
+
   const t = track.legs[best.i];
   const progress: Progress = {
     legIndex: best.i,
     alongM: best.alongM,
     remainingLegM: Math.max(0, t.lengthM - best.alongM),
     offRouteM: best.offsetM,
+    point: best.point,
   };
   const steps = t.leg.steps ?? [];
   // Skip the departure step: the rider is already on it.
@@ -83,6 +105,52 @@ export function locate(track: Track, position: LonLat, fromLegIndex: number): Pr
     progress.distanceToNextStepM = Math.max(0, t.stepAlongM[next] - best.alongM);
   }
   return progress;
+}
+
+export interface Arrival {
+  /** Expected arrival at the destination, in ms since the epoch. */
+  atMs: number;
+  /** Whole minutes later than planned; 0 when on time or early. */
+  delayMin: number;
+  /** The first train the rider will probably miss at the current pace. */
+  missed?: Leg;
+}
+
+/**
+ * When the rider will arrive, from where they are now. Bike and push legs use
+ * the planned pace for the distance left; trains keep their timetable (no live
+ * delays, which would cost a Transitous call). Runs on the device only.
+ */
+export function estimateArrival(track: Track, progress: Progress, nowMs: number): Arrival {
+  const legs = track.legs;
+  const current = legs[progress.legIndex];
+  let t: number;
+  if (current.leg.mode === "TRANSIT") {
+    t = Math.max(nowMs, Date.parse(current.leg.endTime));
+  } else {
+    const secPerM = current.lengthM > 0 ? current.leg.durationSec / current.lengthM : 0;
+    t = nowMs + progress.remainingLegM * secPerM * 1000;
+  }
+  let missed: Leg | undefined;
+  for (const { leg } of legs.slice(progress.legIndex + 1)) {
+    if (leg.mode === "TRANSIT") {
+      // A minute of slack: trains in Berlin rarely leave early, and the rider can run.
+      const start = Date.parse(leg.startTime);
+      const end = Date.parse(leg.endTime);
+      if (t > start + 60_000) {
+        missed ??= leg;
+        // The next train's time is unknown without a new search; assume one leaves on arrival (optimistic).
+        t += end - start;
+      } else {
+        t = end;
+      }
+    } else {
+      t += leg.durationSec * 1000;
+    }
+  }
+  const planned = Date.parse(legs[legs.length - 1].leg.endTime);
+  // Whole minutes only: departures are planned to the minute, so a few seconds late is not a delay.
+  return { atMs: t, delayMin: Math.max(0, Math.floor((t - planned) / 60_000)), missed };
 }
 
 const TURN: Record<string, { verb: string; arrow: string }> = {
