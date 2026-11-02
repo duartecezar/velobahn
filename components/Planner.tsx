@@ -1,22 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { plan } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
-import { toLocalInputValue } from "@/lib/format";
+import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import { loadSavedPlaces, storeSavedPlaces, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
-import { RouteMap, type RiderFix } from "./RouteMap";
+import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { TripPanel } from "./TripPanel";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
+// Station names lose "Bhf" and "(Berlin)", as in Google Maps.
 function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itinerary[] {
   const rename = <T extends { name: string }>(p: T): T =>
-    p.name === "START" ? { ...p, name: from.name } : p.name === "END" ? { ...p, name: to.name } : p;
-  return itineraries.map((it) => ({ ...it, legs: it.legs.map((l) => ({ ...l, from: rename(l.from), to: rename(l.to) })) }));
+    p.name === "START"
+      ? { ...p, name: from.name }
+      : p.name === "END"
+        ? { ...p, name: to.name }
+        : { ...p, name: shortStationName(p.name) };
+  return itineraries.map((it) => ({
+    ...it,
+    legs: it.legs.map((l) => ({
+      ...l,
+      from: rename(l.from),
+      to: rename(l.to),
+      ...(l.headsign ? { headsign: shortStationName(l.headsign) } : {}),
+    })),
+  }));
 }
 
 type Status =
@@ -132,6 +145,10 @@ export function Planner() {
 
   const itineraries = status.kind === "done" ? status.itineraries : [];
   const selectedItinerary = itineraries[selected] ?? null;
+  const alternatives = useMemo<Alternative[]>(
+    () => itineraries.flatMap((itinerary, index) => (index === selected ? [] : [{ index, itinerary }])),
+    [itineraries, selected],
+  );
 
   function startTrip() {
     if (!selectedItinerary) return;
@@ -226,12 +243,9 @@ export function Planner() {
             )}
             {itineraries.length > 0 && (
               <>
-                <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} />
-                <button type="button" className="primary" onClick={startTrip}>
-                  Start trip
-                </button>
+                <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} onStart={startTrip} />
                 <p className="muted small">
-                  Start trip follows you on the map with GPS. Your location is sent only to find a route from where you
+                  Start follows you on the map with GPS. Your location is sent only to find a route from where you
                   are (when you search, or when you leave the route) and is not saved by this app.
                 </p>
                 <p className="muted small">
@@ -287,6 +301,8 @@ export function Planner() {
 
       <RouteMap
         itinerary={trip ? tripItinerary : selectedItinerary}
+        alternatives={alternatives}
+        onSelect={setSelected}
         from={from && isLocated(from) ? from : null}
         to={to && isLocated(to) ? to : null}
         onCenterChange={setCenter}

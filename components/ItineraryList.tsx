@@ -1,26 +1,53 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { Itinerary, Leg } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel } from "@/lib/format";
+import { lineStyle } from "@/lib/line-colors";
 
 interface Props {
   itineraries: Itinerary[];
   selected: number;
   onSelect: (index: number) => void;
+  /** Start the selected route in trip mode. */
+  onStart: () => void;
 }
 
 function cyclingSeconds(it: Itinerary): number {
   return it.legs.filter((l) => l.mode === "BIKE").reduce((sum, l) => sum + l.durationSec, 0);
 }
 
+/** The S-Bahn / U-Bahn sign before the line badge, as in Google Maps. */
+function ModeSign({ leg }: { leg: Leg }) {
+  if (leg.transitMode === "SUBURBAN") return <span className="mode-sign mode-s" aria-hidden="true">S</span>;
+  if (leg.transitMode === "SUBWAY") return <span className="mode-sign mode-u" aria-hidden="true">U</span>;
+  return null;
+}
+
 function LegChip({ leg }: { leg: Leg }) {
+  if (leg.mode !== "TRANSIT") {
+    return (
+      <span className={`chip chip-${leg.mode.toLowerCase()}`}>
+        {legLabel(leg)} {formatDuration(leg.durationSec)}
+      </span>
+    );
+  }
+  const style = lineStyle(leg);
   return (
-    <span className={`chip chip-${leg.mode.toLowerCase()}`} style={leg.mode === "TRANSIT" ? { background: legColor(leg) } : undefined}>
-      {legLabel(leg)}
-      {leg.mode !== "TRANSIT" && <> {formatDuration(leg.durationSec)}</>}
+    <span className="chip-group">
+      <ModeSign leg={leg} />
+      <span className="chip" style={{ background: style.bg, color: style.fg }}>
+        {legLabel(leg)}
+      </span>
     </span>
   );
 }
+
+const START_ICON = (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    <path d="M8 1 14 14 8 10.8 2 14Z" fill="currentColor" />
+  </svg>
+);
 
 function LegDetail({ leg }: { leg: Leg }) {
   let what: string;
@@ -54,9 +81,15 @@ function LegDetail({ leg }: { leg: Leg }) {
   );
 }
 
-export function ItineraryList({ itineraries, selected, onSelect }: Props) {
+export function ItineraryList({ itineraries, selected, onSelect, onStart }: Props) {
+  // A route picked on the map: bring its card (and its Start button) into view.
+  const listRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selected]);
+
   return (
-    <ol className="itineraries">
+    <ol className="itineraries" ref={listRef}>
       {itineraries.map((it, i) => {
         const isSelected = i === selected;
         const realTime = it.legs.some((l) => l.realTime);
@@ -77,6 +110,11 @@ export function ItineraryList({ itineraries, selected, onSelect }: Props) {
                 {formatDuration(cyclingSeconds(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
               </span>
             </button>
+            {isSelected && (
+              <button type="button" className="primary start" onClick={onStart}>
+                {START_ICON} Start
+              </button>
+            )}
             {isSelected && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (

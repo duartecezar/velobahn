@@ -1,0 +1,68 @@
+// Line colours exactly as Google Maps shows them for Berlin (read from the
+// line badges on maps.google.com, 2026-11-02). Transitous sends slightly
+// different shades for some lines (S5 #eb7405 vs #F27822, S7 #816da6 vs
+// #7A6DAC), so S-Bahn and U-Bahn lines use this table, and every tram and bus
+// uses the one colour Google gives all of them.
+
+import type { Leg } from "./contract";
+
+export interface LineStyle {
+  /** Badge background and the colour of the line on the map. */
+  bg: string;
+  /** Text on the badge. */
+  fg: string;
+}
+
+const BLACK = "#000000";
+const WHITE = "#ffffff";
+
+const LINES: Record<string, LineStyle> = {
+  S1: { bg: "#DA6DAB", fg: BLACK },
+  S15: { bg: "#DA6BA2", fg: WHITE },
+  S2: { bg: "#4C9046", fg: WHITE },
+  S25: { bg: "#4C9046", fg: WHITE },
+  S26: { bg: "#4C9046", fg: WHITE },
+  S3: { bg: "#0066AD", fg: WHITE },
+  S41: { bg: "#AF5A38", fg: WHITE },
+  S42: { bg: "#CC6319", fg: WHITE },
+  // ⚠️ S45 did not show up on Google Maps during the check; S46 and S47 share this colour.
+  S45: { bg: "#C59555", fg: BLACK },
+  S46: { bg: "#C59555", fg: BLACK },
+  S47: { bg: "#C59555", fg: BLACK },
+  S5: { bg: "#F27822", fg: BLACK },
+  S7: { bg: "#7A6DAC", fg: WHITE },
+  S75: { bg: "#7A6DAC", fg: WHITE },
+  S8: { bg: "#5AB344", fg: BLACK },
+  S85: { bg: "#5AB344", fg: BLACK },
+  S9: { bg: "#953050", fg: WHITE },
+  U1: { bg: "#62AD2D", fg: BLACK },
+  U2: { bg: "#E94E0F", fg: WHITE },
+  U3: { bg: "#00A092", fg: WHITE },
+  U4: { bg: "#F2CA00", fg: BLACK },
+  U5: { bg: "#815238", fg: WHITE },
+  U6: { bg: "#846DAA", fg: WHITE },
+  U7: { bg: "#009BD9", fg: WHITE },
+  U8: { bg: "#00599A", fg: WHITE },
+  U9: { bg: "#F18700", fg: BLACK },
+};
+
+const TRAM: LineStyle = { bg: "#E30613", fg: WHITE };
+const BUS: LineStyle = { bg: "#A5027D", fg: WHITE };
+const FALLBACK: LineStyle = { bg: "#5F6368", fg: WHITE };
+
+/** Black or white text, whichever reads better on the background. */
+function textOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? BLACK : WHITE;
+}
+
+export function lineStyle(leg: Leg): LineStyle {
+  const name = (leg.lineName ?? "").replace(/\s+/g, "").toUpperCase();
+  if (LINES[name]) return LINES[name];
+  if (leg.transitMode === "TRAM") return TRAM;
+  if (leg.transitMode === "BUS") return BUS;
+  // Regional trains and ferries: Transitous' colour where there is one.
+  if (leg.color && /^#[0-9a-f]{6}$/i.test(leg.color)) return { bg: leg.color, fg: textOn(leg.color) };
+  return FALLBACK;
+}

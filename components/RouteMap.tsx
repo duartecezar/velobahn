@@ -3,8 +3,9 @@
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import type { Itinerary, LatLon, Place } from "@/lib/contract";
-import { BIKE_CASING_COLOR, BIKE_COLOR, legColor, legLabel, MAP_TRANSIT_COLOR } from "@/lib/format";
+import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
+import { lineStyle } from "@/lib/line-colors";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
@@ -15,6 +16,7 @@ const BERLIN: [number, number] = [13.405, 52.52];
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
 const ROUTE_SOURCE = "route";
+const ALT_SOURCE = "route-alternatives";
 /** Camera while following the rider: close, tilted, map turned to the direction of travel. */
 const FOLLOW_ZOOM = 17;
 const FOLLOW_PITCH = 45;
@@ -33,8 +35,17 @@ function turnDelta(a: number, b: number): number {
   return ((b - a + 540) % 360) - 180;
 }
 
+/** Another route option, drawn faded behind the selected one. */
+export interface Alternative {
+  index: number;
+  itinerary: Itinerary;
+}
+
 interface Props {
   itinerary: Itinerary | null;
+  alternatives?: Alternative[];
+  /** The user tapped a faded route option on the map. */
+  onSelect?: (index: number) => void;
   from: Place | null;
   to: Place | null;
   onCenterChange?: (center: LatLon) => void;
@@ -53,13 +64,40 @@ function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
     type: "FeatureCollection",
     features: (itinerary?.legs ?? []).map((leg) => ({
       type: "Feature",
-      properties: { mode: leg.mode, color: legColor(leg), label: leg.mode === "TRANSIT" ? legLabel(leg) : "" },
+      properties: {
+        mode: leg.mode,
+        color: legColor(leg),
+        fg: leg.mode === "TRANSIT" ? lineStyle(leg).fg : "#ffffff",
+        label: leg.mode === "TRANSIT" ? legLabel(leg) : "",
+      },
       geometry: { type: "LineString", coordinates: leg.geometry },
     })),
   };
 }
 
-export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = false, follow = false, onUserPan }: Props) {
+function alternativesGeoJson(alternatives: Alternative[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: alternatives.map(({ index, itinerary }) => ({
+      type: "Feature",
+      properties: { index, label: formatDuration(itinerary.durationSec) },
+      geometry: { type: "MultiLineString", coordinates: itinerary.legs.map((leg) => leg.geometry) },
+    })),
+  };
+}
+
+export function RouteMap({
+  itinerary,
+  alternatives = [],
+  onSelect,
+  from,
+  to,
+  onCenterChange,
+  rider,
+  trip = false,
+  follow = false,
+  onUserPan,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
@@ -70,8 +108,8 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
   const frameRef = useRef(0);
   const followRef = useRef(follow);
   followRef.current = follow;
-  const latest = useRef({ itinerary, onCenterChange, onUserPan, trip });
-  latest.current = { itinerary, onCenterChange, onUserPan, trip };
+  const latest = useRef({ itinerary, alternatives, onSelect, onCenterChange, onUserPan, trip });
+  latest.current = { itinerary, alternatives, onSelect, onCenterChange, onUserPan, trip };
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -86,8 +124,36 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
     map.on("load", () => {
+      // Other options first, so the selected route is drawn on top (as in Apple Maps / Google Maps).
+      map.addSource(ALT_SOURCE, { type: "geojson", data: alternativesGeoJson(latest.current.alternatives) });
+      map.addLayer({
+        id: "route-alt",
+        type: "line",
+        source: ALT_SOURCE,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": ALT_ROUTE_COLOR, "line-width": 6, "line-opacity": 0.9 },
+      });
+      map.addLayer({
+        id: "route-alt-label",
+        type: "symbol",
+        source: ALT_SOURCE,
+        layout: {
+          "symbol-placement": "line-center",
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 12,
+        },
+        paint: { "text-color": "#3c4043", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+      });
+      map.on("click", "route-alt", (e) => {
+        const index = e.features?.[0]?.properties?.index;
+        if (typeof index === "number") latest.current.onSelect?.(index);
+      });
+      map.on("mouseenter", "route-alt", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "route-alt", () => (map.getCanvas().style.cursor = ""));
+
       map.addSource(ROUTE_SOURCE, { type: "geojson", data: routeGeoJson(latest.current.itinerary) });
-      // Casing under each line: dark blue around bike legs, white around trains.
+      // Casing under each line: dark blue around bike legs, white around transit lines.
       map.addLayer({
         id: "route-casing",
         type: "line",
@@ -105,15 +171,8 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "TRANSIT"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": MAP_TRANSIT_COLOR, "line-width": 6 },
-      });
-      // White dashes along the grey line, so a train leg reads as a railway.
-      map.addLayer({
-        id: "route-transit-dash",
-        type: "line",
-        source: ROUTE_SOURCE,
-        filter: ["==", ["get", "mode"], "TRANSIT"],
-        paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [3, 3] },
+        // Solid, in the line's own colour, as in Google Maps.
+        paint: { "line-color": ["get", "color"], "line-width": 6 },
       });
       map.addLayer({
         id: "route-bike",
@@ -143,7 +202,7 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
           "text-font": ["Noto Sans Bold"],
           "text-size": 13,
         },
-        paint: { "text-color": "#ffffff", "text-halo-color": ["get", "color"], "text-halo-width": 3 },
+        paint: { "text-color": ["get", "fg"], "text-halo-color": ["get", "color"], "text-halo-width": 3 },
       });
       readyRef.current = true;
     });
@@ -179,6 +238,18 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
     else map.once("load", update);
   }, [itinerary]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const update = () => {
+      (map.getSource(ALT_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(
+        alternativesGeoJson(trip ? [] : alternatives),
+      );
+    };
+    if (readyRef.current) update();
+    else map.once("load", update);
+  }, [alternatives, trip]);
+
   // Start/end markers and camera.
   useEffect(() => {
     const map = mapRef.current;
@@ -187,13 +258,16 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
     const points: [number, number][] = [];
-    for (const [place, color] of [
-      [from, "#111827"],
-      [to, "#dc2626"],
-    ] as const) {
-      if (!place) continue;
-      markersRef.current.push(new maplibregl.Marker({ color }).setLngLat([place.lon, place.lat]).addTo(map));
-      points.push([place.lon, place.lat]);
+    // Start: a white dot with a dark ring; destination: a red pin (Google Maps style).
+    if (from) {
+      const dot = document.createElement("div");
+      dot.className = "start-marker";
+      markersRef.current.push(new maplibregl.Marker({ element: dot }).setLngLat([from.lon, from.lat]).addTo(map));
+      points.push([from.lon, from.lat]);
+    }
+    if (to) {
+      markersRef.current.push(new maplibregl.Marker({ color: "#ea4335" }).setLngLat([to.lon, to.lat]).addTo(map));
+      points.push([to.lon, to.lat]);
     }
     for (const leg of itinerary?.legs ?? []) points.push(...leg.geometry);
     if (points.length === 1) {
@@ -210,7 +284,7 @@ export function RouteMap({ itinerary, from, to, onCenterChange, rider, trip = fa
     const map = mapRef.current;
     if (!map) return;
     if (trip) {
-      map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 230, left: 0, right: 0 });
+      map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 130, left: 0, right: 0 });
     } else {
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
       map.easeTo({ pitch: 0, bearing: 0, duration: 400 });

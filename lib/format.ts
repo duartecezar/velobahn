@@ -1,4 +1,5 @@
 import type { Leg } from "./contract";
+import { lineStyle } from "./line-colors";
 
 export function formatDuration(seconds: number): string {
   const totalMin = Math.round(seconds / 60);
@@ -16,19 +17,26 @@ export function formatDistance(meters: number): string {
   return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-// Route blue as in Google Maps / Apple Maps navigation. Trains are drawn in a
-// neutral grey on the map, because Berlin line colours (S3 blue, S8 green, ...)
-// clash with the route; the line colour stays on the line-name labels and chips.
+// Route blue as in Google Maps / Apple Maps navigation. Transit legs use the
+// line's own colour, exactly as Google Maps shows it (lib/line-colors.ts).
 export const BIKE_COLOR = "#1a73e8";
 export const BIKE_CASING_COLOR = "#1558b0";
 export const WALK_COLOR = "#1a73e8";
-export const MAP_TRANSIT_COLOR = "#5f6368";
-export const TRANSIT_FALLBACK_COLOR = "#5f6368";
+/** Other route options on the map, behind the selected one. */
+export const ALT_ROUTE_COLOR = "#a8c7fa";
 
 export function legColor(leg: Leg): string {
   if (leg.mode === "BIKE") return BIKE_COLOR;
   if (leg.mode === "WALK") return WALK_COLOR;
-  return leg.color ?? TRANSIT_FALLBACK_COLOR;
+  return lineStyle(leg).bg;
+}
+
+/** "S+U Zoologischer Garten Bhf (Berlin)" → "S+U Zoologischer Garten": shorter, as Google Maps shows stations. */
+export function shortStationName(name: string): string {
+  return name
+    .replace(/\s*\(Berlin\)\s*$/, "")
+    .replace(/\s+Bhf\.?(?=\s|\/|$)/g, "")
+    .trim();
 }
 
 /** Short label for a leg, e.g. "Bike", "Push", "S7". */
