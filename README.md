@@ -6,7 +6,8 @@
 
 v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, and bike → train → bike routes from Transitous drawn on a map.
 v0.2 (2026-10-31): "Start trip" follows you on the map with GPS, with turn-by-turn prompts on bike legs and boarding/get-off prompts on trains.
-v0.2.1 (in progress): fixes from the first rides: live arrival time, a smooth heading arrow, train detection at the platform, automatic re-routing, "Your location" as the start, Maps-style colours, 13.3 km/h.
+v0.2.1 (2026-11-02): fixes from the first rides: live arrival time, a smooth heading arrow, train detection at the platform, automatic re-routing, "Your location" as the start, Maps-style colours, 13.3 km/h.
+v0.2.2 (in progress): design pass after comparing with Google Maps and Apple Maps (exact line colours, map-on-top phone layout, Start in the route card).
 
 ## Running locally
 

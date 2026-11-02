@@ -107,6 +107,11 @@ export function locate(track: Track, position: LonLat, fromLegIndex: number, spe
   return progress;
 }
 
+/** Distance left to the destination along the route, including train legs. */
+export function remainingDistanceM(track: Track, progress: Progress): number {
+  return track.legs.slice(progress.legIndex + 1).reduce((sum, l) => sum + l.lengthM, progress.remainingLegM);
+}
+
 export interface Arrival {
   /** Expected arrival at the destination, in ms since the epoch. */
   atMs: number;

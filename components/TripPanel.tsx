@@ -2,14 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { plan } from "@/lib/api-client";
-import type { Itinerary, Place } from "@/lib/contract";
-import { formatClock, formatDistance, legColor } from "@/lib/format";
+import type { Itinerary, Leg, Place } from "@/lib/contract";
+import { formatClock, formatDistance } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
+import { lineStyle } from "@/lib/line-colors";
 import {
   buildTrack,
   estimateArrival,
   locate,
   OFF_ROUTE_M,
+  remainingDistanceM,
   SNAP_M,
   STATION_LENGTH_M,
   stepText,
@@ -214,97 +216,124 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const leg = itinerary.legs[legIndex];
   const nextLeg = itinerary.legs[legIndex + 1];
 
+  // Banner: Apple/Google style. The big line is the distance to the next turn
+  // (or the train), the small line says what to do there.
   let arrow = "…";
-  let headline = "Waiting for your location…";
-  let detail = "";
+  let line: Leg | null = null;
+  let big = "Waiting for your location…";
+  let small = "";
+  const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   if (progress) {
     // Still on the platform: before departure and not yet moving along the line (a late train has left once it has).
     if (leg.mode === "TRANSIT" && now < Date.parse(leg.startTime) && progress.alongM <= STATION_LENGTH_M) {
-      arrow = "🚆";
-      headline = `Take ${leg.lineName ?? "the train"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
-      detail = `Departs ${formatClock(leg.startTime)} from ${leg.from.name}`;
+      line = leg;
+      big = towards(leg) || "Board here";
+      small = `Departs ${formatClock(leg.startTime)} from ${leg.from.name}`;
     } else if (leg.mode === "TRANSIT") {
-      arrow = "🚆";
-      headline = `${leg.lineName ?? "Train"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
-      detail = `Get off at ${leg.to.name} at ${formatClock(leg.endTime)}`;
+      line = leg;
+      big = `Get off at ${leg.to.name}`;
+      small = `at ${formatClock(leg.endTime)}${leg.headsign ? ` · towards ${leg.headsign}` : ""}`;
     } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < 40) {
-      arrow = "🚆";
-      headline = `Take ${nextLeg.lineName ?? "the train"}${nextLeg.headsign ? ` towards ${nextLeg.headsign}` : ""}`;
-      detail = `Departs ${formatClock(nextLeg.startTime)} from ${nextLeg.from.name}`;
+      line = nextLeg;
+      big = towards(nextLeg) || "Board here";
+      small = `Departs ${formatClock(nextLeg.startTime)} from ${nextLeg.from.name}`;
     } else if (progress.nextStep && progress.distanceToNextStepM != null) {
       const step = stepText(progress.nextStep);
       arrow = step.arrow;
-      headline = step.text;
-      detail = progress.distanceToNextStepM <= STEP_NOW_M ? "Now" : `In ${formatDistance(progress.distanceToNextStepM)}`;
+      big = progress.distanceToNextStepM <= STEP_NOW_M ? "Now" : formatDistance(progress.distanceToNextStepM);
+      small = step.text;
     } else {
-      arrow = "◎";
-      headline = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
-      detail = `In ${formatDistance(progress.remainingLegM)}`;
+      arrow = nextLeg ? "↑" : "◎";
+      big = formatDistance(progress.remainingLegM);
+      small = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
     }
   }
 
   const arrival = progress ? estimateArrival(track, progress, now) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
+  const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - now) / 60_000));
+  const kmLeft = (progress ? remainingDistanceM(track, progress) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
   const offRoute = progress != null && leg.mode !== "TRANSIT" && progress.offRouteM > OFF_ROUTE_M;
   const r = reroutesRef.current;
   const canReroute = reroute.kind !== "searching" && r.count < MAX_REROUTES;
+  const badge = line ? lineStyle(line) : null;
 
   return (
-    <section className="trip" aria-live="polite">
-      {reroute.kind === "searching" && <p className="trip-status">Finding a new route from here…</p>}
-      {reroute.kind === "found" && <p className="trip-status">New route</p>}
-      {reroute.kind === "failed" && <p className="trip-warning">Couldn&apos;t find a new route</p>}
-      {offRoute && reroute.kind === "idle" && (
-        <p className="trip-warning">You are {formatDistance(progress.offRouteM)} off the route</p>
-      )}
-      {arrival?.missed && reroute.kind === "idle" && (
-        <p className="trip-warning">
-          You may miss the {arrival.missed.lineName ?? "train"} at {formatClock(arrival.missed.startTime)}
-        </p>
-      )}
-      {gpsError && <p className="trip-warning">{gpsError}</p>}
-      <div className="trip-instruction">
-        <span className="trip-arrow" aria-hidden="true">
-          {arrow}
-        </span>
-        <div>
-          <div className="trip-headline">{headline}</div>
-          {detail && <div className="trip-detail">{detail}</div>}
+    <>
+      <section className="trip-banner" aria-live="polite">
+        <div className="trip-instruction">
+          {line && badge ? (
+            <span className="trip-line" style={{ background: badge.bg, color: badge.fg }}>
+              {line.lineName ?? "Train"}
+            </span>
+          ) : (
+            <span className="trip-arrow" aria-hidden="true">
+              {arrow}
+            </span>
+          )}
+          <div>
+            <div className="trip-big">{big}</div>
+            {small && <div className="trip-small">{small}</div>}
+          </div>
         </div>
-      </div>
-      <div className="trip-footer">
-        <span className="trip-leg">
-          <span className="leg-dot" style={{ background: legColor(leg) }} />
-          Arrive {formatClock(arriveAt)}
-          {arrival && arrival.delayMin > 0 && <span className="trip-delay">+{arrival.delayMin} min</span>}
-        </span>
-        {(offRoute || arrival?.missed) && canReroute && (
-          <button
-            type="button"
-            className="pill"
-            onClick={() => {
-              reroutesRef.current.lastAt = 0;
-              void findNewRoute();
-            }}
-          >
-            New route
-          </button>
+        {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
+        {reroute.kind === "found" && <p className="trip-note">New route</p>}
+        {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
+        {offRoute && reroute.kind === "idle" && (
+          <p className="trip-note warn">You are {formatDistance(progress.offRouteM)} off the route</p>
         )}
-        {!following && (
-          <button type="button" className="pill" onClick={onRecenter}>
-            Recenter
-          </button>
+        {arrival?.missed && reroute.kind === "idle" && (
+          <p className="trip-note warn">
+            You may miss the {arrival.missed.lineName ?? "train"} at {formatClock(arrival.missed.startTime)}
+          </p>
         )}
-        <button type="button" className="pill" onClick={onEnd}>
-          End trip
-        </button>
-      </div>
-      <p className="trip-credit">
-        Routes by{" "}
-        <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
-          Transitous
-        </a>
-      </p>
-    </section>
+        {gpsError && <p className="trip-note warn">{gpsError}</p>}
+      </section>
+
+      <section className="trip-bar">
+        <div className="trip-stats">
+          <div>
+            <b className={arrival && arrival.delayMin > 0 ? "late" : undefined}>{formatClock(arriveAt)}</b>
+            <span>{arrival && arrival.delayMin > 0 ? `arrival · +${arrival.delayMin} min` : "arrival"}</span>
+          </div>
+          <div>
+            <b>{minutesLeft}</b>
+            <span>min</span>
+          </div>
+          <div>
+            <b>{kmLeft < 10 ? kmLeft.toFixed(1) : Math.round(kmLeft)}</b>
+            <span>km</span>
+          </div>
+        </div>
+        <div className="trip-actions">
+          {(offRoute || arrival?.missed) && canReroute && (
+            <button
+              type="button"
+              className="pill"
+              onClick={() => {
+                reroutesRef.current.lastAt = 0;
+                void findNewRoute();
+              }}
+            >
+              New route
+            </button>
+          )}
+          {!following && (
+            <button type="button" className="pill" onClick={onRecenter}>
+              Recenter
+            </button>
+          )}
+          <button type="button" className="exit" onClick={onEnd}>
+            End
+          </button>
+        </div>
+        <p className="trip-credit">
+          Routes by{" "}
+          <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
+            Transitous
+          </a>
+        </p>
+      </section>
+    </>
   );
 }
