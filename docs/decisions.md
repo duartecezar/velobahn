@@ -1,7 +1,7 @@
 # Design decisions
 
 > **Project:** Bike Project (working title; no final name yet)
-> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14).
+> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14) and on 2026-11-02 after the first rides with trip mode (§15).
 > **Owner:** Duarte Cezar
 > **Language:** English, as the repository convention says. The interview itself was held in Portuguese.
 
@@ -475,6 +475,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 |---|---|---|
 | **v0.1** | Address search with autocomplete; Home/Work; leave now / leave at / arrive by; bike → train → bike routes from Transitous, **drawn on a map**; Transitous and OpenStreetMap attribution and a User-Agent with contact details | ✅ |
 | **v0.2** | Basic trip mode (owner request, 2026-10-30): "Start trip" follows the rider with GPS on the device, turn-by-turn prompts on bike legs, "take S85 towards …" / "get off at … at 08:20" on transit legs, an off-route warning, the screen kept on | ✅ |
+| **v0.2.1** | Trip mode fixes from the first rides (§15): live arrival time with delay, a heading arrow that moves smoothly, train detection at the platform, automatic re-routing when off route, "Your location" as the default start, Google/Apple-Maps-style colours, 13.3 km/h | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
 | **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
@@ -512,6 +513,10 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Speedometer | "Measure speed without using location" | Later, opt-in, honest "GPS on your device only" text | Speed cannot be measured without location |
 | Ticket warning | Notification at every boarding | Warning when selecting/starting a route | No in-trip mode in v1 |
 | Trip mode | After v1.0 | Basic version in v0.2; profiles move to v0.3 | Owner, after first real use (2026-10-30): wants to start the route and follow it on the phone |
+| Speed used by the app | 17 km/h (e-bike default) in v0.1–v0.2 | 13.3 km/h (normal bike, Berlin average) until settings exist (v0.4) | Owner, after first rides (2026-11-02): arrivals were 4–6 min late |
+| Re-routing | After v1.0, then "a deliberate button" | Automatic after 20 s more than 60 m off route; at most 1 per minute and 5 per trip; plus a "New route" button | Owner got lost on a ride (2026-11-01) and wants the route to fix itself |
+| Location privacy in trip mode | Position never leaves the device | Followed on the device; sent only to find a route from where the rider is (search from "Your location", re-routing), never saved by the app | Needed for "Your location" and re-routing (owner, 2026-11-02) |
+| Map colours | Green bike legs, transit legs in line colours | Route blue as in Google/Apple Maps; trains grey on the map, line colour only on the label | Owner: blue S3 and green S8 lines were confused with the route |
 | Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
 | Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
 | Purpose | Portfolio (ChatGPT summary) | Personal tool / possible SaaS, demoed in interviews without code | Owner clarified |
@@ -581,6 +586,25 @@ The owner used v0.1 on their own commute (home → work and back, both in Berlin
 
 - **Elevation profile.** Transitous returns `elevationUp`/`elevationDown` per street segment ✅. The sums look noisy: 72 m of climb over 2.4 km in flat central Berlin. They need smoothing or another source before they are shown.
 - **Road-type breakdown** (Google-style: separated bike lane / painted bike lane / shared with pedestrians / major road / minor road, as percentages). Transitous gives the OpenStreetMap way ID of every segment ✅ but not its tags. Options ⚠️: look the tags up from OpenStreetMap (Overpass API, rate-limited) or our own extract; or use a bike router that reports road types, such as BRouter or GraphHopper, for the bike legs. Medium effort; decide after v1.0.
+
+## 15. First rides with trip mode (2026-11-01)
+
+The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), including bike → S-Bahn → bike. Personal addresses are kept out of this file on purpose.
+
+**What went wrong, and the fix in v0.2.1:**
+
+- **"Undo Typing" kept popping up** while riding. It only happened in the browser, not in other apps. Probably iOS "Shake to Undo": the phone shakes on the bike, and the page still had typing to undo ⚠️ (not confirmed). Fix: the keyboard is closed and the address fields are removed while a trip runs. Workaround if it still happens: Settings → Accessibility → Touch → Shake to Undo off.
+- **At the station, the app still said "Ride to S …, in 70 m"** while the owner stood on the platform. The bike leg ends at the station entrance; the platform is on the train line. Fix: being within 40 m of the train line near the boarding station, or moving faster than ~30 km/h next to it, counts as being at the train.
+- **Arrival times were 4–6 min late** and never changed. Fix: the arrival is recalculated on the device from the distance left (planned pace for bike legs, timetable for trains) and shows "+N min". A warning appears if the rider will probably miss the next train. The speed drops from 17 to 13.3 km/h.
+- **Lost the route, and the app only said "150 m off the route".** Fix: automatic re-routing (see §12).
+- **The position was a dot that jumped.** Fix: an arrow (GPS course while moving, compass when standing still; iPhones ask for compass permission when the trip starts), gliding between fixes, drawn on the route line when within 25 m, and a tilted map turned to the direction of travel.
+- **Typing the start address every time.** Fix: the start is "Your location" by default; tapping it lets the user type another address.
+- **Colours.** See §12.
+
+**Observations, not yet acted on:**
+
+- One route had a visible zig-zag through side streets. It is the route Transitous planned, not GPS noise (the app draws the planned route, not the ride). ⚠️ Probably avoiding a main road without a bike lane. Investigate with the commute anomaly in §14.
+- On one trip the app's route was simpler than Google's (straight on, no hill), which the owner preferred.
 
 ## Interpretation notes
 

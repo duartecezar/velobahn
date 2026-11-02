@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { plan } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { toLocalInputValue } from "@/lib/format";
+import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import { loadSavedPlaces, storeSavedPlaces, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
-import { RouteMap } from "./RouteMap";
+import { RouteMap, type RiderFix } from "./RouteMap";
 import { TimeControl, type TimeMode } from "./TimeControl";
-import { TripPanel, type GpsFix } from "./TripPanel";
+import { TripPanel } from "./TripPanel";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itinerary[] {
@@ -18,10 +19,23 @@ function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itine
   return itineraries.map((it) => ({ ...it, legs: it.legs.map((l) => ({ ...l, from: rename(l.from), to: rename(l.to) })) }));
 }
 
-type Status = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "done"; itineraries: Itinerary[] };
+type Status =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "done"; itineraries: Itinerary[]; from: Place; to: Place };
+
+/** iPhones only give compass readings after asking, and only from a tap. */
+function askCompassPermission() {
+  const request = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
+  request?.call(DeviceOrientationEvent).catch(() => {
+    // Declined: the arrow follows the GPS course while riding and hides when standing still.
+  });
+}
 
 export function Planner() {
-  const [from, setFrom] = useState<Place | null>(null);
+  // Start from where the user is, like Google Maps; tapping the field changes it.
+  const [from, setFrom] = useState<Place | null>(HERE);
   const [to, setTo] = useState<Place | null>(null);
   const [saved, setSaved] = useState<SavedPlaces>({});
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
@@ -31,11 +45,20 @@ export function Planner() {
   const [center, setCenter] = useState<LatLon | undefined>(undefined);
   const [trip, setTrip] = useState(false);
   const [following, setFollowing] = useState(true);
-  const [gps, setGps] = useState<GpsFix | null>(null);
+  const [gps, setGps] = useState<RiderFix | null>(null);
+  // The route being ridden. Starts as the selected one and is replaced on re-routing.
+  const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
+
+  // If location is already allowed, show "Your location" on the map and bias the search around it.
+  useEffect(() => {
+    void locateHereIfAllowed().then((here) => {
+      if (here) setFrom((current) => (isHere(current) ? here : current));
+    });
+  }, []);
 
   function saveAs(slot: SavedSlot, place: Place) {
     const next = { ...saved, [slot]: place };
@@ -63,7 +86,25 @@ export function Planner() {
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
     if (!from || !to) return;
-    const req: PlanRequest = { from, to };
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStatus({ kind: "loading" });
+    let start = from;
+    let end = to;
+    try {
+      // A fresh fix for "Your location" on every search: the user may have moved.
+      if (isHere(start)) start = await locateHere();
+      if (isHere(end)) end = await locateHere();
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setStatus({ kind: "error", message: err instanceof LocationError ? err.message : "Couldn't find your location." });
+      return;
+    }
+    if (controller.signal.aborted) return;
+    if (isHere(from)) setFrom(start);
+    if (isHere(to)) setTo(end);
+    const req: PlanRequest = { from: start, to: end };
     if (timeMode !== "now") {
       const date = new Date(timeValue);
       if (Number.isNaN(date.getTime())) {
@@ -73,14 +114,10 @@ export function Planner() {
       req.time = date.toISOString();
       req.arriveBy = timeMode === "arrive";
     }
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setStatus({ kind: "loading" });
     try {
       const res = await plan(req, controller.signal);
       setSelected(0);
-      setStatus({ kind: "done", itineraries: withPlaceNames(res.itineraries, from, to) });
+      setStatus({ kind: "done", itineraries: withPlaceNames(res.itineraries, start, end), from: start, to: end });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setStatus({ kind: "error", message: (err as Error).message });
@@ -97,12 +134,18 @@ export function Planner() {
   const selectedItinerary = itineraries[selected] ?? null;
 
   function startTrip() {
+    if (!selectedItinerary) return;
+    // Close the keyboard: an iPhone that still has typing to undo shows "Undo Typing" whenever it is shaken.
+    (document.activeElement as HTMLElement | null)?.blur();
+    askCompassPermission();
+    setTripItinerary(selectedItinerary);
     setFollowing(true);
     setTrip(true);
   }
 
   function endTrip() {
     setTrip(false);
+    setTripItinerary(null);
     setGps(null);
   }
   const commute =
@@ -115,145 +158,153 @@ export function Planner() {
 
   return (
     <div className={trip ? "app trip-mode" : "app"}>
-      <aside className="panel">
-        <header>
-          <h1>Bike Project</h1>
-          <p className="muted">Ride, take the train with your bike, ride again.</p>
-        </header>
+      {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
+      {!trip && (
+        <aside className="panel">
+          <header>
+            <h1>Bike Project</h1>
+            <p className="muted">Ride, take the train with your bike, ride again.</p>
+          </header>
 
-        {commute.length > 0 && (
-          <div className="commute">
-            {commute.map((c) => (
-              <button
-                key={c.label}
-                type="button"
-                className="pill"
-                onClick={() => {
-                  setFrom(c.from);
-                  setTo(c.to);
-                  clearResults();
-                }}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <form onSubmit={search} className="form">
-          <AddressInput
-            label="From"
-            placeholder="Start address or station"
-            value={from}
-            onChange={(p) => {
-              setFrom(p);
-              clearResults();
-            }}
-            saved={saved}
-            onSave={saveAs}
-            near={to ?? center}
-          />
-          <button type="button" className="swap" onClick={swap} aria-label="Swap start and destination" title="Swap">
-            ⇅
-          </button>
-          <AddressInput
-            label="To"
-            placeholder="Destination address or station"
-            value={to}
-            onChange={(p) => {
-              setTo(p);
-              clearResults();
-            }}
-            saved={saved}
-            onSave={saveAs}
-            near={from ?? center}
-          />
-          <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
-          <button type="submit" className="primary" disabled={!from || !to || status.kind === "loading"}>
-            {status.kind === "loading" ? "Searching…" : "Find route"}
-          </button>
-        </form>
-
-        <section className="results" aria-live="polite">
-          {status.kind === "error" && <p className="error">{status.message}</p>}
-          {status.kind === "done" && itineraries.length === 0 && (
-            <p>No route found where every train or bus allows bikes. Try another time.</p>
+          {commute.length > 0 && (
+            <div className="commute">
+              {commute.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  className="pill"
+                  onClick={() => {
+                    setFrom(c.from);
+                    setTo(c.to);
+                    clearResults();
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
           )}
-          {itineraries.length > 0 && (
-            <>
-              <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} />
-              <button type="button" className="primary" onClick={startTrip}>
-                Start trip
-              </button>
-              <p className="muted small">
-                Start trip follows you on the map with GPS. Your location stays on this device: it is never sent or
-                stored.
-              </p>
-              <p className="muted small">
-                Times assume an average cycling speed of 17 km/h. Bikes are carried only if there is room; prams and
-                wheelchairs go first. You need a bike ticket.
-              </p>
-            </>
-          )}
-        </section>
 
-        {(saved.home || saved.work) && (
-          <section className="saved muted small">
-            {(["home", "work"] as const).map(
-              (slot) =>
-                saved[slot] && (
-                  <div key={slot}>
-                    {slot === "home" ? "Home" : "Work"}: {saved[slot].name}{" "}
-                    <button type="button" className="link" onClick={() => forget(slot)}>
-                      Forget
-                    </button>
-                  </div>
-                ),
+          <form onSubmit={search} className="form">
+            <AddressInput
+              label="From"
+              placeholder="Start address or station"
+              value={from}
+              onChange={(p) => {
+                setFrom(p);
+                clearResults();
+              }}
+              saved={saved}
+              onSave={saveAs}
+              near={to && isLocated(to) ? to : center}
+            />
+            <button type="button" className="swap" onClick={swap} aria-label="Swap start and destination" title="Swap">
+              ⇅
+            </button>
+            <AddressInput
+              label="To"
+              placeholder="Destination address or station"
+              value={to}
+              onChange={(p) => {
+                setTo(p);
+                clearResults();
+              }}
+              saved={saved}
+              onSave={saveAs}
+              near={from && isLocated(from) ? from : center}
+            />
+            <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
+            <button type="submit" className="primary" disabled={!from || !to || status.kind === "loading"}>
+              {status.kind === "loading" ? "Searching…" : "Find route"}
+            </button>
+          </form>
+
+          <section className="results" aria-live="polite">
+            {status.kind === "error" && <p className="error">{status.message}</p>}
+            {status.kind === "done" && itineraries.length === 0 && (
+              <p>No route found where every train or bus allows bikes. Try another time.</p>
             )}
-            <div>Saved only in this browser.</div>
+            {itineraries.length > 0 && (
+              <>
+                <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} />
+                <button type="button" className="primary" onClick={startTrip}>
+                  Start trip
+                </button>
+                <p className="muted small">
+                  Start trip follows you on the map with GPS. Your location is sent only to find a route from where you
+                  are (when you search, or when you leave the route) and is not saved by this app.
+                </p>
+                <p className="muted small">
+                  Times assume 13 km/h, the average cycling speed in Berlin. Bikes are carried only if there is room; prams and
+                  wheelchairs go first. You need a bike ticket.
+                </p>
+              </>
+            )}
           </section>
-        )}
 
-        <footer className="muted small">
-          Routes by{" "}
-          <a href="https://transitous.org" target="_blank" rel="noopener">
-            Transitous
-          </a>{" "}
-          using{" "}
-          <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
-            these data sources
-          </a>
-          . Map data ©{" "}
-          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
-            OpenStreetMap contributors
-          </a>
-          , tiles by{" "}
-          <a href="https://openfreemap.org" target="_blank" rel="noopener">
-            OpenFreeMap
-          </a>{" "}
-          /{" "}
-          <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
-            OpenMapTiles
-          </a>
-          .
-        </footer>
-      </aside>
+          {(saved.home || saved.work) && (
+            <section className="saved muted small">
+              {(["home", "work"] as const).map(
+                (slot) =>
+                  saved[slot] && (
+                    <div key={slot}>
+                      {slot === "home" ? "Home" : "Work"}: {saved[slot].name}{" "}
+                      <button type="button" className="link" onClick={() => forget(slot)}>
+                        Forget
+                      </button>
+                    </div>
+                  ),
+              )}
+              <div>Saved only in this browser.</div>
+            </section>
+          )}
+
+          <footer className="muted small">
+            Routes by{" "}
+            <a href="https://transitous.org" target="_blank" rel="noopener">
+              Transitous
+            </a>{" "}
+            using{" "}
+            <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
+              these data sources
+            </a>
+            . Map data ©{" "}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
+              OpenStreetMap contributors
+            </a>
+            , tiles by{" "}
+            <a href="https://openfreemap.org" target="_blank" rel="noopener">
+              OpenFreeMap
+            </a>{" "}
+            /{" "}
+            <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
+              OpenMapTiles
+            </a>
+            .
+          </footer>
+        </aside>
+      )}
 
       <RouteMap
-        itinerary={selectedItinerary}
-        from={from}
-        to={to}
+        itinerary={trip ? tripItinerary : selectedItinerary}
+        from={from && isLocated(from) ? from : null}
+        to={to && isLocated(to) ? to : null}
         onCenterChange={setCenter}
-        userPosition={gps?.position ?? null}
+        rider={gps}
         trip={trip}
         follow={trip && following}
         onUserPan={() => setFollowing(false)}
       />
 
-      {trip && selectedItinerary && (
+      {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
-          itinerary={selectedItinerary}
+          itinerary={tripItinerary}
+          destination={status.to}
           onPosition={setGps}
+          onReroute={(next) => {
+            const [renamed] = withPlaceNames([next], HERE, status.to);
+            setTripItinerary(renamed);
+          }}
           following={following}
           onRecenter={() => setFollowing(true)}
           onEnd={endTrip}

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { geocode } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
+import { HERE, isHere } from "@/lib/here";
 import type { SavedPlaces, SavedSlot } from "@/lib/saved-places";
 
 const MIN_CHARS = 3;
@@ -86,7 +87,13 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     const matches = !typedRef.current || needle === "" || SLOT_LABEL[slot].toLowerCase().startsWith(needle) || place.name.toLowerCase().includes(needle);
     return matches ? [{ key: `saved-${slot}`, place, badge: SLOT_LABEL[slot] }] : [];
   });
-  const suggestions: Suggestion[] = [...savedSuggestions, ...results.map((place) => ({ key: place.id, place }))];
+  const showHere = !isHere(value) && (!typedRef.current || needle === "" || "your location".includes(needle));
+  const hereSuggestion: Suggestion[] = showHere ? [{ key: "here", place: HERE, badge: "📍" }] : [];
+  const suggestions: Suggestion[] = [
+    ...hereSuggestion,
+    ...savedSuggestions,
+    ...results.map((place) => ({ key: place.id, place })),
+  ];
 
   function pick(s: Suggestion) {
     typedRef.current = false;
@@ -128,6 +135,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
           aria-autocomplete="list"
           autoComplete="off"
           placeholder={placeholder}
+          className={isHere(value) ? "here" : undefined}
           value={text}
           onChange={(e) => {
             typedRef.current = true;
@@ -135,7 +143,12 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
             setOpen(true);
             if (value) onChange(null);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={(e) => {
+            setOpen(true);
+            // "Your location" is replaced as soon as the user types.
+            const input = e.currentTarget;
+            if (isHere(value)) setTimeout(() => input.select(), 0);
+          }}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
         />
@@ -177,7 +190,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
           </ul>
         )}
       </div>
-      {value && (
+      {value && !isHere(value) && (
         <div className="save-as">
           {savedSlotOfValue ? (
             <span>Saved as {SLOT_LABEL[savedSlotOfValue]}</span>
