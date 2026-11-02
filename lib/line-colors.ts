@@ -46,6 +46,9 @@ const LINES: Record<string, LineStyle> = {
   U9: { bg: "#F18700", fg: BLACK },
 };
 
+/** S-Bahn and U-Bahn lines and their map colour, for drawing the whole network. */
+export const NETWORK_LINE_COLORS: [string, string][] = Object.entries(LINES).map(([ref, style]) => [ref, style.bg]);
+
 const TRAM: LineStyle = { bg: "#E30613", fg: WHITE };
 const BUS: LineStyle = { bg: "#A5027D", fg: WHITE };
 const FALLBACK: LineStyle = { bg: "#5F6368", fg: WHITE };
