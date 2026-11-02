@@ -10,7 +10,7 @@ import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import { TimeControl, type TimeMode } from "./TimeControl";
-import { TripPanel } from "./TripPanel";
+import { askCompassPermission, TripPanel } from "./TripPanel";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
@@ -38,12 +38,47 @@ type Status =
   | { kind: "error"; message: string }
   | { kind: "done"; itineraries: Itinerary[]; from: Place; to: Place };
 
-/** iPhones only give compass readings after asking, and only from a tap. */
-function askCompassPermission() {
-  const request = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
-  request?.call(DeviceOrientationEvent).catch(() => {
-    // Declined: the arrow follows the GPS course while riding and hides when standing still.
-  });
+// A trip in progress, kept for this tab. Typing in the address fields leaves entries
+// in the iPhone's undo history, and shaking the phone while riding then asks "Undo
+// Typing?". Only loading the page again clears that history, so Start saves the trip
+// here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
+const TRIP_KEY = "bike.trip";
+/** A saved trip this long after its planned arrival is over. */
+const TRIP_EXPIRES_MS = 3 * 3600_000;
+
+interface SavedTrip {
+  itineraries: Itinerary[];
+  selected: number;
+  from: Place;
+  to: Place;
+  /** The route being ridden; differs from the selected one after re-routing. */
+  itinerary: Itinerary;
+}
+
+function loadTrip(): SavedTrip | null {
+  try {
+    const raw = sessionStorage.getItem(TRIP_KEY);
+    if (!raw) return null;
+    const trip = JSON.parse(raw) as SavedTrip;
+    if (Date.now() > Date.parse(trip.itinerary.endTime) + TRIP_EXPIRES_MS) {
+      sessionStorage.removeItem(TRIP_KEY);
+      return null;
+    }
+    return trip;
+  } catch {
+    return null;
+  }
+}
+
+/** False when the browser blocks storage. */
+function storeTrip(trip: SavedTrip | null): boolean {
+  try {
+    if (trip) sessionStorage.setItem(TRIP_KEY, JSON.stringify(trip));
+    else sessionStorage.removeItem(TRIP_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function Planner() {
@@ -65,6 +100,19 @@ export function Planner() {
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
+
+  // Carry on with a trip started before the page loaded (see TRIP_KEY).
+  useEffect(() => {
+    const saved = loadTrip();
+    if (!saved) return;
+    setFrom(saved.from);
+    setTo(saved.to);
+    setStatus({ kind: "done", itineraries: saved.itineraries, from: saved.from, to: saved.to });
+    setSelected(saved.selected);
+    setTripItinerary(saved.itinerary);
+    setFollowing(true);
+    setTrip(true);
+  }, []);
 
   // If location is already allowed, show "Your location" on the map and bias the search around it.
   useEffect(() => {
@@ -150,17 +198,30 @@ export function Planner() {
     [itineraries, selected],
   );
 
-  function startTrip() {
-    if (!selectedItinerary) return;
-    // Close the keyboard: an iPhone that still has typing to undo shows "Undo Typing" whenever it is shaken.
+  async function startTrip() {
+    if (!selectedItinerary || status.kind !== "done") return;
     (document.activeElement as HTMLElement | null)?.blur();
-    askCompassPermission();
+    // Asked now, while this tap counts as the user's; the reload would close the prompt.
+    await askCompassPermission();
+    const saved = storeTrip({
+      itineraries: status.itineraries,
+      selected,
+      from: status.from,
+      to: status.to,
+      itinerary: selectedItinerary,
+    });
+    if (saved) {
+      history.scrollRestoration = "manual";
+      location.reload();
+      return;
+    }
     setTripItinerary(selectedItinerary);
     setFollowing(true);
     setTrip(true);
   }
 
   function endTrip() {
+    storeTrip(null);
     setTrip(false);
     setTripItinerary(null);
     setGps(null);
@@ -320,6 +381,7 @@ export function Planner() {
           onReroute={(next) => {
             const [renamed] = withPlaceNames([next], HERE, status.to);
             setTripItinerary(renamed);
+            storeTrip({ itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: renamed });
           }}
           following={following}
           onRecenter={() => setFollowing(true)}

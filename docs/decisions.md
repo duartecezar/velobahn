@@ -477,6 +477,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2** | Basic trip mode (owner request, 2026-10-30): "Start trip" follows the rider with GPS on the device, turn-by-turn prompts on bike legs, "take S85 towards …" / "get off at … at 08:20" on transit legs, an off-route warning, the screen kept on | ✅ |
 | **v0.2.1** | Trip mode fixes from the first rides (§15): live arrival time with delay, a heading arrow that moves smoothly, train detection at the platform, automatic re-routing when off route, "Your location" as the default start, Google/Apple-Maps-style colours, 13.3 km/h | ✅ |
 | **v0.2.2** | Design pass after comparing with Google Maps and Apple Maps: exact Google line colours, map-on-top phone layout, Start in the route card, other options on the map, navigation banner and bottom bar, shorter station names | ✅ |
+| **v0.2.3** | Feedback on v0.2.2 (§15): flat 2D map by default with a 3D button; every S-Bahn and U-Bahn line and station on the map (a test, with an S U button to hide it); thinner route lines when zoomed out; the banner clear of the iPhone status bar and address bar; trips start in a freshly loaded page (against "Undo Typing") and survive a reload | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
 | **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
@@ -518,6 +519,8 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Re-routing | After v1.0, then "a deliberate button" | Automatic after 20 s more than 60 m off route; at most 1 per minute and 5 per trip; plus a "New route" button | Owner got lost on a ride (2026-11-01) and wants the route to fix itself |
 | Location privacy in trip mode | Position never leaves the device | Followed on the device; sent only to find a route from where the rider is (search from "Your location", re-routing), never saved by the app | Needed for "Your location" and re-routing (owner, 2026-11-02) |
 | Map colours | Green bike legs, transit legs in line colours; then (v0.2.1) trains grey with white dashes | Route blue as in Google/Apple Maps; every S-Bahn and U-Bahn line in exactly Google Maps' colour, all trams red (#E30613) and buses purple (#A5027D) as Google shows them, drawn solid | Owner (2026-11-02): grey dashed trains "looked like a street"; wants the exact Google colours of every line |
+| Map view | Tilted 3D map with buildings while riding (v0.2.1) | Flat 2D by default, turned to the direction of travel; a 3D button brings back the tilt and buildings (remembered per browser) | Owner (2026-11-02): did not like the 3D view |
+| S-Bahn / U-Bahn network | Only the route's own train line on the map | Every S-Bahn and U-Bahn line (thin, in Google's colours) and station (S / U signs, names when zoomed in) from OpenStreetMap, under the route; an S U button hides it. Built once by `scripts/build-transit-network.mjs` into `public/transit-berlin.json` (~40 KB compressed), so the app never calls Overpass. Lines sharing a track show one colour (Google draws them side by side) | Owner (2026-11-02): wanted all stations as in Google Maps, "without making it confusing" — a test |
 | Phone layout | Planner on top, map below it | Map on top, planner as a sheet below (as in Google/Apple Maps); Start inside the selected route card; other options faded on the map and tappable; trip mode with a green top banner and an arrival / min / km bar | Owner: had to scroll down to reach "Start trip"; compared with Google Maps and Apple Maps |
 | Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
 | Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
@@ -602,6 +605,12 @@ The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), includin
 - **The position was a dot that jumped.** Fix: an arrow (GPS course while moving, compass when standing still; iPhones ask for compass permission when the trip starts), gliding between fixes, drawn on the route line when within 25 m, and a tilted map turned to the direction of travel.
 - **Typing the start address every time.** Fix: the start is "Your location" by default; tapping it lets the user type another address.
 - **Colours.** See §12.
+
+**Feedback on v0.2.2 (2026-11-02), and the fix in v0.2.3:**
+
+- **"Undo Typing" still popped up** even with the address fields removed: iOS keeps the typing history for the whole page. ⚠️ Assumed (not confirmed on an iPhone): only loading the page again clears it. Fix: Start saves the trip for this tab and reloads the page, which carries on with it (a reload or a closed-and-reopened tab mid-ride resumes the trip too). The compass and the screen lock are asked for again on the first tap if the phone wants that. The sure workaround stays: Settings → Accessibility → Touch → Shake to Undo off.
+- **The green banner was cut off** under the iPhone status bar (in the home-screen app) and under Safari's address bar. Fix: `viewport-fit=cover` so the safe-area insets apply, and the page can no longer be left scrolled (the trip screen is fixed to the viewport).
+- **3D view and thick bike line.** See §12 (map view); route lines now thin out when zoomed out.
 
 **Observations, not yet acted on:**
 

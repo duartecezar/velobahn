@@ -34,6 +34,9 @@ body {
   color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
+  /* The app never scrolls as a page (the panel scrolls inside), so iOS can't leave it scrolled under the address bar. */
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 a {
@@ -518,6 +521,10 @@ footer {
   grid-template-columns: 1fr;
   grid-template-rows: 100dvh;
   height: 100dvh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
 }
 
 .app.trip-mode .panel {
@@ -703,7 +710,30 @@ footer {
 }
 
 
+/* Map buttons stay clear of the iPhone status bar in a home-screen app. */
+.maplibregl-ctrl-top-right {
+  top: env(safe-area-inset-top);
+}
+
 /* The banner covers the top of the map during a trip; pinch to zoom instead. */
-.app.trip-mode .maplibregl-ctrl-top-right {
+.app.trip-mode .maplibregl-ctrl-top-right .maplibregl-ctrl:not(.map-toggles) {
   display: none;
+}
+
+/* 3D and S/U toggles. During a trip they sit on the right, just above the bottom bar. */
+.map-toggles button {
+  font-size: 12px;
+  font-weight: 700;
+  color: #3c4043;
+}
+
+.map-toggles button[aria-pressed="true"] {
+  color: #1a73e8;
+}
+
+.app.trip-mode .map-toggles {
+  position: fixed;
+  right: 10px;
+  bottom: calc(140px + env(safe-area-inset-bottom));
+  margin: 0;
 }

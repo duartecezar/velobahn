@@ -1,11 +1,12 @@
 "use client";
 
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Itinerary, LatLon, Place } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
+import { addTransitNetwork, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
@@ -17,9 +18,67 @@ maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
 const ROUTE_SOURCE = "route";
 const ALT_SOURCE = "route-alternatives";
-/** Camera while following the rider: close, tilted, map turned to the direction of travel. */
+/** Camera while following the rider: close, map turned to the direction of travel; tilted in 3D. */
 const FOLLOW_ZOOM = 17;
-const FOLLOW_PITCH = 45;
+const PITCH_3D = 45;
+/** The base map's extruded buildings, shown only in 3D. */
+const BUILDINGS_3D = "building-3d";
+
+// Per-browser map settings. Flat (2D) with the S/U network shown unless changed.
+const VIEW_3D_KEY = "bike.map.3d";
+const NETWORK_KEY = "bike.map.network";
+
+function loadFlag(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? fallback : v === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+function storeFlag(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // Private mode or blocked storage: the setting lasts until the page closes.
+  }
+}
+
+/** Route lines are thinner when zoomed out (as in Google Maps) and full width at street level. */
+function width(px: number): maplibregl.ExpressionSpecification {
+  return ["interpolate", ["linear"], ["zoom"], 10, px * 0.45, 14, px * 0.75, 16, px];
+}
+
+/** 3D and S/U buttons, under the zoom buttons. */
+class TogglesControl implements maplibregl.IControl {
+  private container = document.createElement("div");
+  readonly view3d = document.createElement("button");
+  readonly network = document.createElement("button");
+
+  constructor(onView3d: () => void, onNetwork: () => void) {
+    this.container.className = "maplibregl-ctrl maplibregl-ctrl-group map-toggles";
+    for (const [button, text, title, onClick] of [
+      [this.view3d, "3D", "3D view", onView3d],
+      [this.network, "S U", "S-Bahn and U-Bahn lines", onNetwork],
+    ] as const) {
+      button.type = "button";
+      button.textContent = text;
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.addEventListener("click", onClick);
+      this.container.append(button);
+    }
+  }
+
+  onAdd() {
+    return this.container;
+  }
+
+  onRemove() {
+    this.container.remove();
+  }
+}
 
 /** Where the rider is drawn and which way they face (degrees from north), if known. */
 export interface RiderFix {
@@ -108,6 +167,14 @@ export function RouteMap({
   const frameRef = useRef(0);
   const followRef = useRef(follow);
   followRef.current = follow;
+  const [view3d, setView3d] = useState(false);
+  const [network, setNetwork] = useState(true);
+  const view3dRef = useRef(view3d);
+  view3dRef.current = view3d;
+  const networkRef = useRef(network);
+  networkRef.current = network;
+  const togglesRef = useRef<TogglesControl | null>(null);
+  const pitch = () => (view3dRef.current ? PITCH_3D : 0);
   const latest = useRef({ itinerary, alternatives, onSelect, onCenterChange, onUserPan, trip });
   latest.current = { itinerary, alternatives, onSelect, onCenterChange, onUserPan, trip };
 
@@ -122,6 +189,12 @@ export function RouteMap({
     });
     map.addControl(new maplibregl.AttributionControl({ compact: false }));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    const toggles = new TogglesControl(
+      () => setView3d((v) => !v),
+      () => setNetwork((v) => !v),
+    );
+    togglesRef.current = toggles;
+    map.addControl(toggles, "top-right");
 
     map.on("load", () => {
       // Other options first, so the selected route is drawn on top (as in Apple Maps / Google Maps).
@@ -131,7 +204,7 @@ export function RouteMap({
         type: "line",
         source: ALT_SOURCE,
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": ALT_ROUTE_COLOR, "line-width": 6, "line-opacity": 0.9 },
+        paint: { "line-color": ALT_ROUTE_COLOR, "line-width": width(6), "line-opacity": 0.9 },
       });
       map.addLayer({
         id: "route-alt-label",
@@ -162,7 +235,7 @@ export function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ["match", ["get", "mode"], "TRANSIT", "#ffffff", BIKE_CASING_COLOR],
-          "line-width": 9,
+          "line-width": width(9),
         },
       });
       map.addLayer({
@@ -172,7 +245,7 @@ export function RouteMap({
         filter: ["==", ["get", "mode"], "TRANSIT"],
         layout: { "line-join": "round", "line-cap": "round" },
         // Solid, in the line's own colour, as in Google Maps.
-        paint: { "line-color": ["get", "color"], "line-width": 6 },
+        paint: { "line-color": ["get", "color"], "line-width": width(6) },
       });
       map.addLayer({
         id: "route-bike",
@@ -180,7 +253,7 @@ export function RouteMap({
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "BIKE"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": BIKE_COLOR, "line-width": 6 },
+        paint: { "line-color": BIKE_COLOR, "line-width": width(6) },
       });
       // Pushing the bike: blue dots, like walking in Google Maps.
       map.addLayer({
@@ -189,7 +262,7 @@ export function RouteMap({
         source: ROUTE_SOURCE,
         filter: ["==", ["get", "mode"], "WALK"],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": BIKE_COLOR, "line-width": 5, "line-dasharray": [0.1, 1.8] },
+        paint: { "line-color": BIKE_COLOR, "line-width": width(5), "line-dasharray": [0.1, 1.8] },
       });
       map.addLayer({
         id: "route-transit-label",
@@ -204,6 +277,9 @@ export function RouteMap({
         },
         paint: { "text-color": ["get", "fg"], "text-halo-color": ["get", "color"], "text-halo-width": 3 },
       });
+      addTransitNetwork(map, "route-alt");
+      setTransitNetworkVisible(map, networkRef.current);
+      if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3dRef.current ? "visible" : "none");
       readyRef.current = true;
     });
 
@@ -220,12 +296,36 @@ export function RouteMap({
     });
 
     mapRef.current = map;
+    setView3d(loadFlag(VIEW_3D_KEY, false));
+    setNetwork(loadFlag(NETWORK_KEY, true));
     return () => {
       readyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
   }, []);
+
+  // 2D / 3D: tilt and extruded buildings.
+  useEffect(() => {
+    const map = mapRef.current;
+    togglesRef.current?.view3d.setAttribute("aria-pressed", String(view3d));
+    if (!map) return;
+    storeFlag(VIEW_3D_KEY, view3d);
+    const apply = () => {
+      if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3d ? "visible" : "none");
+      map.easeTo({ pitch: view3d ? PITCH_3D : 0, duration: 400 });
+    };
+    if (readyRef.current) apply();
+  }, [view3d]);
+
+  // S-Bahn and U-Bahn network.
+  useEffect(() => {
+    const map = mapRef.current;
+    togglesRef.current?.network.setAttribute("aria-pressed", String(network));
+    if (!map) return;
+    storeFlag(NETWORK_KEY, network);
+    if (readyRef.current) setTransitNetworkVisible(map, network);
+  }, [network]);
 
   // Route lines.
   useEffect(() => {
@@ -250,11 +350,10 @@ export function RouteMap({
     else map.once("load", update);
   }, [alternatives, trip]);
 
-  // Start/end markers and camera.
+  // Start/end markers and camera. During a trip the camera follows the rider once there is a GPS fix.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (trip) return;
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
     const points: [number, number][] = [];
@@ -270,16 +369,18 @@ export function RouteMap({
       points.push([to.lon, to.lat]);
     }
     for (const leg of itinerary?.legs ?? []) points.push(...leg.geometry);
+    if (trip && shownRef.current) return;
     if (points.length === 1) {
       map.easeTo({ center: points[0], zoom: Math.max(map.getZoom(), 13) });
     } else if (points.length > 1) {
       const bounds = points.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(points[0], points[0]));
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15 });
+      // Jump straight there for a trip: the trip camera changes padding right after, which would cut an animation short.
+      map.fitBounds(bounds, { padding: 60, maxZoom: 15, animate: !trip });
     }
   }, [from, to, itinerary, trip]);
 
-  // Trip camera: room for the instruction card at the bottom, and back to a flat,
-  // north-up map when the trip ends.
+  // Trip camera: room for the banner at the top and the bar at the bottom, and back
+  // to a north-up map when the trip ends.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -287,7 +388,7 @@ export function RouteMap({
       map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 130, left: 0, right: 0 });
     } else {
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      map.easeTo({ pitch: 0, bearing: 0, duration: 400 });
+      map.easeTo({ pitch: pitch(), bearing: 0, duration: 400 });
     }
   }, [trip]);
 
@@ -299,7 +400,7 @@ export function RouteMap({
     map.easeTo({
       center: shown.position,
       zoom: FOLLOW_ZOOM,
-      pitch: FOLLOW_PITCH,
+      pitch: pitch(),
       bearing: shown.heading ?? map.getBearing(),
       duration: 600,
     });
@@ -331,7 +432,7 @@ export function RouteMap({
         map.easeTo({
           center: rider.position,
           zoom: FOLLOW_ZOOM,
-          pitch: FOLLOW_PITCH,
+          pitch: pitch(),
           bearing: rider.heading ?? 0,
           duration: 800,
         });

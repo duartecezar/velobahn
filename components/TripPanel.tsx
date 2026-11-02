@@ -40,6 +40,16 @@ interface Props {
   onEnd: () => void;
 }
 
+/** iPhones only give compass readings after asking, and only from a tap. */
+export async function askCompassPermission(): Promise<void> {
+  const request = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
+  try {
+    await request?.call(DeviceOrientationEvent);
+  } catch {
+    // Declined, or not from a tap: the arrow follows the GPS course while riding.
+  }
+}
+
 /** Keep the screen on while riding, where the browser supports it. */
 function useWakeLock() {
   useEffect(() => {
@@ -54,10 +64,16 @@ function useWakeLock() {
     const onVisible = () => {
       if (document.visibilityState === "visible") void request();
     };
+    // In case the browser only allows it after a tap (the trip starts in a freshly loaded page).
+    const onTap = () => {
+      if (!lock || lock.released) void request();
+    };
     void request();
     document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("click", onTap);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("click", onTap);
       void lock?.release();
     };
   }, []);
@@ -66,6 +82,12 @@ function useWakeLock() {
 /** Compass heading in degrees from north, or null. iPhones need the permission asked for in Planner.startTrip. */
 function useCompass() {
   const heading = useRef<number | null>(null);
+  useEffect(() => {
+    // The trip page was loaded after that permission was given; an iPhone may want it confirmed by a tap again.
+    const onTap = () => void askCompassPermission();
+    document.addEventListener("click", onTap, { once: true });
+    return () => document.removeEventListener("click", onTap);
+  }, []);
   useEffect(() => {
     const onOrientation = (e: DeviceOrientationEvent) => {
       const ios = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
@@ -109,6 +131,13 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
     trackRef.current = track;
     legIndexRef.current = 0;
     offSinceRef.current = null;
+    // After re-routing, place the rider on the new route right away instead of waiting for the next fix.
+    const position = positionRef.current;
+    if (position) {
+      const p = locate(track, position, 0);
+      legIndexRef.current = p.legIndex;
+      setMeasured({ track, progress: p });
+    }
   }, [track]);
 
   // The arrival estimate also moves while the rider stands still.
