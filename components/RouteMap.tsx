@@ -354,6 +354,8 @@ export function RouteMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    // Fit to the map's current size (see the trip camera below).
+    map.resize();
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
     const points: [number, number][] = [];
@@ -384,6 +386,9 @@ export function RouteMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    // The map area changes size between planner and trip. MapLibre misses that when it
+    // happens right after the page loads (a trip resumed after reload), and the map is drawn stretched.
+    map.resize();
     if (trip) {
       map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 130, left: 0, right: 0 });
     } else {
