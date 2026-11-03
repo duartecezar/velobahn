@@ -478,6 +478,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.1** | Trip mode fixes from the first rides (§15): live arrival time with delay, a heading arrow that moves smoothly, train detection at the platform, automatic re-routing when off route, "Your location" as the default start, Google/Apple-Maps-style colours, 13.3 km/h | ✅ |
 | **v0.2.2** | Design pass after comparing with Google Maps and Apple Maps: exact Google line colours, map-on-top phone layout, Start in the route card, other options on the map, navigation banner and bottom bar, shorter station names | ✅ |
 | **v0.2.3** | Feedback on v0.2.2 (§15): flat 2D map by default with a 3D button; every S-Bahn and U-Bahn line and station on the map (a test, with an S U button to hide it); thinner route lines when zoomed out; the banner clear of the iPhone status bar and address bar; trips start in a freshly loaded page (against "Undo Typing") and survive a reload | ✅ |
+| **v0.2.4** | Trip screen fixes on iPhone: the map resized after the reload, no automatic zoom into text fields | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
 | **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
@@ -611,6 +612,11 @@ The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), includin
 - **"Undo Typing" still popped up** even with the address fields removed: iOS keeps the typing history for the whole page. ⚠️ Assumed (not confirmed on an iPhone): only loading the page again clears it. Fix: Start saves the trip for this tab and reloads the page, which carries on with it (a reload or a closed-and-reopened tab mid-ride resumes the trip too). The compass and the screen lock are asked for again on the first tap if the phone wants that. The sure workaround stays: Settings → Accessibility → Touch → Shake to Undo off.
 - **The green banner was cut off** under the iPhone status bar (in the home-screen app) and under Safari's address bar. Fix: `viewport-fit=cover` so the safe-area insets apply, and the page can no longer be left scrolled (the trip screen is fixed to the viewport).
 - **3D view and thick bike line.** See §12 (map view); route lines now thin out when zoomed out.
+
+**v0.2.3 on the iPhone (2026-11-03), fixed in v0.2.4:** the trip screen was broken: the map was stretched and the banner, bar and buttons ran off the right edge.
+
+- **Stretched map.** The trip now starts in a freshly loaded page, so the map area grows to full screen right after loading. MapLibre ignores the first size change it observes, so the map kept the planner's size and was stretched to fill the screen. Fix: the map is resized whenever it switches between planner and trip. Verified in the browser: 390×354 → 390×844.
+- **Running off the screen.** ⚠️ Assumed cause: iOS zooms the page into any text field under 16 px, and the page stays zoomed (and stays zoomed through the reload). This probably also caused the banner being cut at the top in v0.2.2. Fix: 16 px text fields and `maximum-scale=1`, which stops that automatic zoom; pinch-zoom still works on iOS.
 
 **Observations, not yet acted on:**
 

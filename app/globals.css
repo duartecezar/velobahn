@@ -49,6 +49,12 @@ input {
   color: inherit;
 }
 
+/* iPhones zoom the whole page into any text field under 16px, and the page stays
+   zoomed: the trip banner and bar then run off the screen. */
+input {
+  font-size: 16px;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
