@@ -482,8 +482,10 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.5** | The train to take is wider than the bike legs and the network; bike route in indigo blue | ✅ |
 | **v0.2.6** | S-Bahn and U-Bahn lines and signs disappear together, only when zoomed out to the towns around Berlin; bigger signs; no road number shields | ✅ |
 | **v0.2.7** | S-Bahn and U-Bahn network as in Google Maps: thin lines first, small signs only when zoomed in | ✅ |
+| **v0.2.8** | Saved places (below): Home, Work and own places as one-tap choices under the address fields, each with an icon, shown on the map, and easy to manage | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14); small automated tests for the route and trip logic; pick the 3 acceptance-test routes and start logging predicted against actual times | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
+| **v0.3.1** | Departures (below): tap a station to see the next trains, with delays, platform and whether bikes are allowed | ✅ |
 | **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. To consider: maximum cycling time, choice of allowed transit (S-Bahn, U-Bahn, regional, tram) | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
 | **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
@@ -501,6 +503,27 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 - native apps, other regions, translations.
 
 **No date:** name and logo (P14).
+
+### Saved places (owner's request, 2026-11-04; v0.2.8)
+
+As in Google Maps, but simpler. Today Home and Work can be saved, but only appear as a small shortcut.
+
+- One-tap choices right under the address fields, next to "Your location", so an address is never typed twice.
+- Save any place with a name and an icon (Home has a house; own places can use any emoji), grouped in simple lists. The icon shows on the map.
+- A place to rename, change or delete saved places.
+- Stored on the device only (P10), so nothing about these places reaches a server until a route is requested. They are lost if the browser's data is cleared, and the home-screen app and Safari may keep separate copies ⚠️. Sync across devices stays in Phase 2.
+
+### Departures (owner's request, 2026-11-04; v0.3.1)
+
+As in Google Maps: tap a station to see what leaves next.
+
+**Checked on 2026-11-04** ✅, with one live call to Transitous (`/api/v6/stoptimes`, around Alexanderplatz):
+
+- It returns the line, line colour, direction, scheduled and real-time departure, platform, cancellation, and `bikesAllowed` per departure (day bus false, S-Bahn, U-Bahn and tram true). Showing which departures take a bike is what makes this better than Google Maps for this app.
+- It does not return how full the train is, so that part of Google's list cannot be copied.
+- ⚠️ Some trams showed a real-time departure 20–25 min after the scheduled one. Compare with Google Maps or the BVG before trusting the delays (see R3).
+
+**To build:** a server route with its own cache and daily limit, like `/plan`; the network file already has every S-Bahn and U-Bahn station with its position. The Transitous usage question (§11, action 3) matters more with every new kind of call.
 
 ### Multi-stop trips (owner's idea, 2026-11-04; after v1.0)
 
