@@ -1,7 +1,7 @@
 # Design decisions
 
 > **Project:** Bike Project (working title; no final name yet)
-> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14) and on 2026-11-02 after the first rides with trip mode (§15).
+> **Status:** Design interview finished and confirmed by the owner on 2026-10-28. v0.1 built on 2026-10-29. Updated on 2026-10-30 after the owner's first real use (§14) on 2026-11-02 after the first rides with trip mode (§15), and on 2026-11-04 with the updated roadmap (§10).
 > **Owner:** Duarte Cezar
 > **Language:** English, as the repository convention says. The interview itself was held in Portuguese.
 
@@ -458,13 +458,13 @@ Before anyone besides the owner uses it:
   - show a visible attribution in the app, for example "Elevator data: brokenlifts.org / SOZIALHELDEN e. V.";
   - contact them again before any public or commercial use;
   - tell them about data errors we notice.
-- **Status:** not sent yet. Record the send date here once it is sent.
+- **Status:** sent by the owner on 2026-11-04. No reply yet. If there is none by 2026-11-25, send the follow-up (`docs/outreach/sozialhelden-followup.md`, local).
 - **Contacts** ✅:
   - `info@sozialhelden.de`, from their Impressum;
   - the contact form at `brokenlifts.org/contact`, which invites cooperation proposals;
   - `developers@sozialhelden.de`, listed in the accessibility.cloud API docs for NGO and commercial inquiries.
 - **Meanwhile:** v1 shows "live status unavailable" for U-Bahn stations.
-- **If there is no reply after about 3 weeks:** the app reads the BVG elevator-outage page at most once every 15 minutes, keeps a copy on the server, and serves every user from that copy. This is light, non-commercial use of factual data. It breaks if the page changes. ⚠️ Not legal advice.
+- **If the follow-up also gets no reply:** the app reads the BVG elevator-outage page at most once every 15 minutes, keeps a copy on the server, and serves every user from that copy. This is light, non-commercial use of factual data. It breaks if the page changes. ⚠️ Not legal advice.
 - **Optional, in parallel:** the owner signs up for a free accessibility.cloud token to check whether BVG elevators are already available through `/equipment-infos`.
 
 ## 10. Roadmap
@@ -481,12 +481,48 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.4** | Trip screen fixes on iPhone: the map resized after the reload, no automatic zoom into text fields | ✅ |
 | **v0.2.5** | The train to take is wider than the bike legs and the network; bike route in indigo blue | ✅ |
 | **v0.2.6** | S-Bahn and U-Bahn lines and signs disappear together, only when zoomed out to the towns around Berlin; bigger signs; no road number shields | ✅ |
-| **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
-| **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
-| **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
+| **v0.2.7** | S-Bahn and U-Bahn network as in Google Maps: thin lines first, small signs only when zoomed in | ✅ |
+| **Before v0.3** | Explain the commute-home anomaly (§14); small automated tests for the route and trip logic; pick the 3 acceptance-test routes and start logging predicted against actual times | ✅ |
+| **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
+| **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. To consider: maximum cycling time, choice of allowed transit (S-Bahn, U-Bahn, regional, tram) | ✅ |
+| **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
 | **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
 
-**After v1.0**, not ordered: U-Bahn live elevator status, "Learn my speed" (opt-in), trip mode extras (re-routing when off route or when an elevator breaks, spoken prompts, heading-up map), elevation profile and road-type breakdown (§14), reports from users (elevator first, then crowding), e-scooter and other categories, Bike+Ride, our own RAPTOR as a study, native apps, other regions, translations.
+**After v1.0**, not ordered:
+
+- multi-stop trips (below);
+- elevation profile and road-type breakdown (§14);
+- U-Bahn live elevator status, depending on the reply in §9;
+- "Learn my speed" (opt-in);
+- trip mode extras: re-routing when an elevator breaks, spoken prompts, a bike icon as the position marker;
+- reports from users (elevator first, then crowding);
+- e-scooter and other categories, Bike+Ride;
+- our own RAPTOR as a study;
+- native apps, other regions, translations.
+
+**No date:** name and logo (P14).
+
+### Multi-stop trips (owner's idea, 2026-11-04; after v1.0)
+
+When a day has 3 or 4 places, for example A → B → C → A, the app finds the fastest order, such as A → C → B → A. The owner wants other things improved first.
+
+**Plan, in two steps:**
+
+1. A trip with several stops, in the order the user typed them.
+2. An "optimize order" button. The v0.3 profiles define what "best" means.
+
+**Checked on 2026-11-04** ✅:
+
+- MOTIS `/api/v6/plan` has a `via` parameter, but it takes only stop IDs, no coordinates, and at most 2. It cannot take addresses, so each leg is its own `/plan` call and the app does the ordering.
+- Comparing all pairs of N places takes N × (N − 1) calls: 6 for 3 places, 12 for 4, 20 for 5. The server stops at 200 `/plan` calls per day (per server instance), so this fits personal use.
+- ⚠️ Not checked: whether `/api/experimental/one-to-many-intermodal` is available on Transitous and could give those times with fewer calls.
+
+**To decide when it is scheduled:**
+
+- With 3 places and a return to the start, the two possible orders are the same trip in reverse. Savings come only from timetables, one-way streets and fixed appointments, so they may be small. The gain grows from 4 places.
+- Timetables make the time depend on the departure, so the app needs the stay at each stop, and should re-check the winning order with real departure times.
+- Fixed appointments can override the fastest order.
+- Trip mode must chain the legs.
 
 ### Acceptance test: "it works"
 
@@ -494,15 +530,15 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 
 ## 11. Next actions
 
-| # | Action | Who |
-|---|---|---|
-| 1 | Review the email draft, check the address, send it, and note the date. Check again after ~3 weeks. | Owner |
-| 2 | Recommended: ask the Transitous team (Matrix) whether private personal prototype use is OK. Claude can draft the message. | Owner (Claude drafts) |
-| 3 | Create a Vercel account (Hobby) before v0.1 is deployed. | Owner (Claude cannot create accounts) |
-| 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner |
-| 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner |
-| 6 | Pick the 3 real routes for the acceptance test. | Owner |
-| 7 | Start v0.1 when the owner says go. | Claude + owner |
+| # | Action | Who | Status |
+|---|---|---|---|
+| 1 | Send the SOZIALHELDEN email | Owner | Done 2026-11-04 |
+| 2 | Follow up if there is no reply (§9) | Owner | From 2026-11-25 |
+| 3 | Ask the Transitous team (Matrix) whether private personal prototype use is OK. Claude can draft the message. | Owner (Claude drafts) | Open |
+| 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner | Open |
+| 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner | Open |
+| 6 | Pick the 3 real routes for the acceptance test. | Owner | Open |
+| 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Open |
 
 ## 12. Decision history
 
@@ -525,6 +561,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Map view | Tilted 3D map with buildings while riding (v0.2.1) | Flat 2D by default, turned to the direction of travel; a 3D button brings back the tilt and buildings (remembered per browser) | Owner (2026-11-02): did not like the 3D view |
 | S-Bahn / U-Bahn network | Only the route's own train line on the map | Every S-Bahn and U-Bahn line (thin, in Google's colours) and station (S / U signs, names when zoomed in) from OpenStreetMap, under the route; an S U button hides it. Built once by `scripts/build-transit-network.mjs` into `public/transit-berlin.json` (~40 KB compressed), so the app never calls Overpass. Lines sharing a track show one colour (Google draws them side by side) | Owner (2026-11-02): wanted all stations as in Google Maps, "without making it confusing" — a test |
 | Route line widths and bike colour | Bike and transit legs both 6 px, bike in Google blue (`#1a73e8`) | Transit legs 9 px with a white edge, bike legs stay 6 px with a dark edge; bike in indigo (`#4357f0`). The app's buttons keep the old blue | Owner (2026-11-04): the train to take looked as thin as the other lines, and the bike blue looked like the S3 |
+| Network zoom | Signs from zoom 12, lines from zoom 10; then both from 9.3 with bigger signs (v0.2.6) | Google Maps' pattern (v0.2.7): lines from zoom 9, S-Bahn signs from 11, U-Bahn signs from 12, names from 14, small signs | Owner (2026-11-04): v0.2.6 looked cluttered; follow Google Maps |
 | Phone layout | Planner on top, map below it | Map on top, planner as a sheet below (as in Google/Apple Maps); Start inside the selected route card; other options faded on the map and tappable; trip mode with a green top banner and an arrival / min / km bar | Owner: had to scroll down to reach "Start trip"; compared with Google Maps and Apple Maps |
 | Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
 | Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
@@ -632,6 +669,21 @@ The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), includin
 - **Signs.** Bigger at every zoom. Where they would overlap when zoomed out, the map hides some, so not every station shows a sign at low zoom.
 - **Road numbers.** The shields (A 100, B 5, L 40) are off, because they mean nothing on a bike. The roads themselves are still drawn.
 - **"Undo Typing" still appears** on the owner's iPhone, so reloading the page at Start did not fix it. The workaround stays: Settings → Accessibility → Touch → Shake to Undo off.
+
+**v0.2.6 on the iPhone (2026-11-04), fixed in v0.2.7:** the owner found the map cluttered, and asked to follow Google Maps. "Undo Typing" is gone now that Shake to Undo is off.
+
+- **What Google Maps does** ✅, read from its transit layer over Berlin at each whole zoom step, with no account. Its zoom numbers are one higher than MapLibre's at the same scale (zoom 12 there is 23 m per pixel, as is 11 here).
+
+  | Google Maps | Here | Shown |
+  |---|---|---|
+  | 9 | 8 | Nothing |
+  | 10–11 | 9–10 | Thin lines only |
+  | 12 | 11 | S-Bahn signs, small |
+  | 13 | 12 | U-Bahn signs, small |
+  | 15 | 14 | Station names |
+
+- **Fix.** The same steps here, with smaller signs and thinner lines. ⚠️ Google's web map only takes whole zoom steps in its link, so the exact point between two steps was not measured.
+- **Not copied:** Google also draws trams in red, lines sharing a track side by side, and grey signs at major stations. The network here has only S-Bahn and U-Bahn.
 
 **Observations, not yet acted on:**
 
