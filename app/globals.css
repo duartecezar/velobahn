@@ -108,6 +108,10 @@ input {
   .map {
     grid-row: 1;
   }
+  /* Above the sheet's rounded top, which overlaps the map by 14px. */
+  .app:not(.trip-mode) .maplibregl-ctrl-bottom-right {
+    bottom: 14px;
+  }
   .panel {
     grid-row: 2;
     position: relative;
@@ -543,20 +547,6 @@ button.link {
 .primary:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.commute {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pill {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 6px 12px;
-  cursor: pointer;
 }
 
 /* Results */

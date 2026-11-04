@@ -253,14 +253,6 @@ export function Planner() {
     setTripItinerary(null);
     setGps(null);
   }
-  const commute =
-    saved.home && saved.work
-      ? [
-          { label: "Home → Work", from: asPlace(saved.home), to: asPlace(saved.work) },
-          { label: "Work → Home", from: asPlace(saved.work), to: asPlace(saved.home) },
-        ]
-      : [];
-
   return (
     <div className={trip ? "app trip-mode" : "app"}>
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
@@ -270,25 +262,6 @@ export function Planner() {
             <h1>Bike Project</h1>
             <p className="muted">Ride, take the train with your bike, ride again.</p>
           </header>
-
-          {commute.length > 0 && (
-            <div className="commute">
-              {commute.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  className="pill"
-                  onClick={() => {
-                    setFrom(c.from);
-                    setTo(c.to);
-                    clearResults();
-                  }}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          )}
 
           <form onSubmit={search} className="form">
             <AddressInput
