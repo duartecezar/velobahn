@@ -6,13 +6,12 @@ import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import {
+  allSaved,
   asPlace,
+  findByPlace,
   loadSavedPlaces,
   NO_SAVED_PLACES,
-  removePlace,
   setSlot,
-  SLOTS,
-  SLOT_NAME,
   storeSavedPlaces,
   type SavedPlaces,
   type SavedSlot,
@@ -20,6 +19,7 @@ import {
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
+import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 
@@ -97,6 +97,7 @@ export function Planner() {
   const [from, setFrom] = useState<Place | null>(HERE);
   const [to, setTo] = useState<Place | null>(null);
   const [saved, setSaved] = useState<SavedPlaces>(NO_SAVED_PLACES);
+  const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -135,6 +136,13 @@ export function Planner() {
   function updateSaved(next: SavedPlaces) {
     setSaved(next);
     storeSavedPlaces(next);
+    // A place in the address fields follows its new name.
+    const renamed = (place: Place | null) => {
+      const entry = findByPlace(next, place?.id);
+      return place && entry && entry.name !== place.name ? asPlace(entry) : place;
+    };
+    setFrom(renamed);
+    setTo(renamed);
   }
 
   function saveAs(slot: SavedSlot, place: Place) {
@@ -281,6 +289,7 @@ export function Planner() {
               }}
               saved={saved}
               onSave={saveAs}
+              onOpenSheet={setSheet}
               other={to}
               near={to && isLocated(to) ? to : center}
             />
@@ -297,6 +306,7 @@ export function Planner() {
               }}
               saved={saved}
               onSave={saveAs}
+              onOpenSheet={setSheet}
               other={from}
               near={from && isLocated(from) ? from : center}
             />
@@ -326,20 +336,12 @@ export function Planner() {
             )}
           </section>
 
-          {(saved.home || saved.work) && (
+          {allSaved(saved).length > 0 && (
             <section className="saved muted small">
-              {SLOTS.map(
-                (slot) =>
-                  saved[slot] && (
-                    <div key={slot}>
-                      {SLOT_NAME[slot]}: {saved[slot].place.name}{" "}
-                      <button type="button" className="link" onClick={() => updateSaved(removePlace(saved, slot))}>
-                        Forget
-                      </button>
-                    </div>
-                  ),
-              )}
-              <div>Saved only in this browser.</div>
+              Saved places stay only in this browser.{" "}
+              <button type="button" className="link" onClick={() => setSheet({ kind: "all" })}>
+                Manage
+              </button>
             </section>
           )}
 
@@ -366,6 +368,7 @@ export function Planner() {
             </a>
             .
           </footer>
+          {sheet && <SavedPlacesSheet request={sheet} saved={saved} onChange={updateSaved} onClose={() => setSheet(null)} />}
         </aside>
       )}
 
