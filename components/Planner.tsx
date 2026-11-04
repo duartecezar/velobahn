@@ -5,10 +5,23 @@ import { plan } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
-import { loadSavedPlaces, storeSavedPlaces, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
+import {
+  allSaved,
+  asPlace,
+  findByPlace,
+  iconOf,
+  loadSavedPlaces,
+  NO_SAVED_PLACES,
+  setSlot,
+  storeSavedPlaces,
+  type SavedPlaces,
+  type SavedSlot,
+} from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
+import type { MapSavedPlace } from "./saved-places-layer";
+import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 
@@ -85,7 +98,8 @@ export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
   const [to, setTo] = useState<Place | null>(null);
-  const [saved, setSaved] = useState<SavedPlaces>({});
+  const [saved, setSaved] = useState<SavedPlaces>(NO_SAVED_PLACES);
+  const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -121,17 +135,20 @@ export function Planner() {
     });
   }, []);
 
-  function saveAs(slot: SavedSlot, place: Place) {
-    const next = { ...saved, [slot]: place };
+  function updateSaved(next: SavedPlaces) {
     setSaved(next);
     storeSavedPlaces(next);
+    // A place in the address fields follows its new name.
+    const renamed = (place: Place | null) => {
+      const entry = findByPlace(next, place?.id);
+      return place && entry && entry.name !== place.name ? asPlace(entry) : place;
+    };
+    setFrom(renamed);
+    setTo(renamed);
   }
 
-  function forget(slot: SavedSlot) {
-    const next = { ...saved };
-    delete next[slot];
-    setSaved(next);
-    storeSavedPlaces(next);
+  function saveAs(slot: SavedSlot, place: Place) {
+    updateSaved(setSlot(saved, slot, place));
   }
 
   function changeTimeMode(mode: TimeMode) {
@@ -193,6 +210,16 @@ export function Planner() {
 
   const itineraries = status.kind === "done" ? status.itineraries : [];
   const selectedItinerary = itineraries[selected] ?? null;
+  // Not while riding, to keep that map clear; and not under the start and destination markers.
+  const savedOnMap = useMemo<MapSavedPlace[]>(
+    () =>
+      trip
+        ? []
+        : allSaved(saved)
+            .filter((e) => e.place.id !== from?.id && e.place.id !== to?.id)
+            .map((e) => ({ id: e.id, name: e.name, icon: iconOf(e, saved), lat: e.place.lat, lon: e.place.lon })),
+    [saved, from?.id, to?.id, trip],
+  );
   const alternatives = useMemo<Alternative[]>(
     () => itineraries.flatMap((itinerary, index) => (index === selected ? [] : [{ index, itinerary }])),
     [itineraries, selected],
@@ -229,8 +256,8 @@ export function Planner() {
   const commute =
     saved.home && saved.work
       ? [
-          { label: "Home → Work", from: saved.home, to: saved.work },
-          { label: "Work → Home", from: saved.work, to: saved.home },
+          { label: "Home → Work", from: asPlace(saved.home), to: asPlace(saved.work) },
+          { label: "Work → Home", from: asPlace(saved.work), to: asPlace(saved.home) },
         ]
       : [];
 
@@ -274,6 +301,8 @@ export function Planner() {
               }}
               saved={saved}
               onSave={saveAs}
+              onOpenSheet={setSheet}
+              other={to}
               near={to && isLocated(to) ? to : center}
             />
             <button type="button" className="swap" onClick={swap} aria-label="Swap start and destination" title="Swap">
@@ -289,6 +318,8 @@ export function Planner() {
               }}
               saved={saved}
               onSave={saveAs}
+              onOpenSheet={setSheet}
+              other={from}
               near={from && isLocated(from) ? from : center}
             />
             <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
@@ -317,20 +348,12 @@ export function Planner() {
             )}
           </section>
 
-          {(saved.home || saved.work) && (
+          {allSaved(saved).length > 0 && (
             <section className="saved muted small">
-              {(["home", "work"] as const).map(
-                (slot) =>
-                  saved[slot] && (
-                    <div key={slot}>
-                      {slot === "home" ? "Home" : "Work"}: {saved[slot].name}{" "}
-                      <button type="button" className="link" onClick={() => forget(slot)}>
-                        Forget
-                      </button>
-                    </div>
-                  ),
-              )}
-              <div>Saved only in this browser.</div>
+              Saved places stay only in this browser.{" "}
+              <button type="button" className="link" onClick={() => setSheet({ kind: "all" })}>
+                Manage
+              </button>
             </section>
           )}
 
@@ -357,6 +380,7 @@ export function Planner() {
             </a>
             .
           </footer>
+          {sheet && <SavedPlacesSheet request={sheet} saved={saved} onChange={updateSaved} onClose={() => setSheet(null)} />}
         </aside>
       )}
 
@@ -366,6 +390,7 @@ export function Planner() {
         onSelect={setSelected}
         from={from && isLocated(from) ? from : null}
         to={to && isLocated(to) ? to : null}
+        savedPlaces={savedOnMap}
         onCenterChange={setCenter}
         rider={gps}
         trip={trip}

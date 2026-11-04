@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { geocode } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
 import { HERE, isHere } from "@/lib/here";
-import type { SavedPlaces, SavedSlot } from "@/lib/saved-places";
+import type { SheetRequest } from "./SavedPlacesSheet";
+import { allSaved, asPlace, findByPlace, iconOf, SLOTS, SLOT_NAME, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 350;
@@ -12,7 +13,7 @@ const DEBOUNCE_MS = 350;
 interface Suggestion {
   key: string;
   place: Place;
-  /** "Home" / "Work" for saved places. */
+  /** The icon of a saved place. */
   badge?: string;
 }
 
@@ -23,12 +24,13 @@ interface Props {
   onChange: (place: Place | null) => void;
   saved: SavedPlaces;
   onSave: (slot: SavedSlot, place: Place) => void;
+  onOpenSheet: (request: SheetRequest) => void;
+  /** The place chosen in the other field; choosing the same one twice makes no route. */
+  other: Place | null;
   near?: LatLon;
 }
 
-const SLOT_LABEL: Record<SavedSlot, string> = { home: "Home", work: "Work" };
-
-export function AddressInput({ label, placeholder, value, onChange, saved, onSave, near }: Props) {
+export function AddressInput({ label, placeholder, value, onChange, saved, onSave, onOpenSheet, other, near }: Props) {
   const inputId = useId();
   const listId = useId();
   const [text, setText] = useState(value?.name ?? "");
@@ -81,14 +83,16 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
   }, [text]);
 
   const needle = text.trim().toLowerCase();
-  const savedSuggestions: Suggestion[] = (Object.keys(SLOT_LABEL) as SavedSlot[]).flatMap((slot) => {
-    const place = saved[slot];
-    if (!place) return [];
-    const matches = !typedRef.current || needle === "" || SLOT_LABEL[slot].toLowerCase().startsWith(needle) || place.name.toLowerCase().includes(needle);
-    return matches ? [{ key: `saved-${slot}`, place, badge: SLOT_LABEL[slot] }] : [];
-  });
-  const showHere = !isHere(value) && (!typedRef.current || needle === "" || "your location".includes(needle));
-  const hereSuggestion: Suggestion[] = showHere ? [{ key: "here", place: HERE, badge: "📍" }] : [];
+  // Only while typing: before that the choices are the one-tap buttons under the field.
+  const typing = typedRef.current && needle !== "";
+  const savedSuggestions: Suggestion[] = typing
+    ? allSaved(saved).flatMap((entry) => {
+        if (!entry.name.toLowerCase().includes(needle) && !entry.place.name.toLowerCase().includes(needle)) return [];
+        const detail = entry.place.name === entry.name ? undefined : entry.place.name;
+        return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, saved) }];
+      })
+    : [];
+  const hereSuggestion: Suggestion[] = typing && !isHere(value) && "your location".includes(needle) ? [{ key: "here", place: HERE, badge: "📍" }] : [];
   const suggestions: Suggestion[] = [
     ...hereSuggestion,
     ...savedSuggestions,
@@ -101,6 +105,11 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     setText(s.place.name);
     setOpen(false);
     setResults([]);
+  }
+
+  function pickChip(place: Place) {
+    pick({ key: place.id, place });
+    inputRef.current?.blur();
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -119,7 +128,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     }
   }
 
-  const savedSlotOfValue = (Object.keys(SLOT_LABEL) as SavedSlot[]).find((slot) => saved[slot]?.id === value?.id);
+  const savedEntry = findByPlace(saved, value?.id);
 
   return (
     <div className="address">
@@ -190,18 +199,60 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
           </ul>
         )}
       </div>
+      <div className="place-chips-row">
+        <div className="place-chips" role="group" aria-label={`Quick choices for ${label}`}>
+          {[
+            { key: "here", icon: "📍", name: HERE.name, place: HERE },
+            ...allSaved(saved).map((entry) => ({ key: entry.id, icon: iconOf(entry, saved), name: entry.name, place: asPlace(entry) })),
+          ].map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              className="place-chip"
+              aria-pressed={value?.id === chip.place.id}
+              disabled={other?.id === chip.place.id}
+              // Keep the tap on the button when the keyboard closes and the page moves.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pickChip(chip.place)}
+            >
+              <span aria-hidden="true">{chip.icon}</span> {chip.name}
+            </button>
+          ))}
+        </div>
+        {allSaved(saved).length > 0 && (
+          <button type="button" className="place-chips-edit" aria-label="Edit saved places" title="Edit saved places" onClick={() => onOpenSheet({ kind: "all" })}>
+            ✎
+          </button>
+        )}
+      </div>
       {value && !isHere(value) && (
         <div className="save-as">
-          {savedSlotOfValue ? (
-            <span>Saved as {SLOT_LABEL[savedSlotOfValue]}</span>
+          {savedEntry ? (
+            <>
+              <span>Saved as {savedEntry.name}</span>
+              <button type="button" className="link" onClick={() => onOpenSheet({ kind: "edit", id: savedEntry.id })}>
+                Edit
+              </button>
+            </>
           ) : (
             <>
               Save as
-              {(Object.keys(SLOT_LABEL) as SavedSlot[]).map((slot) => (
-                <button key={slot} type="button" className="link" onClick={() => onSave(slot, value)}>
-                  {SLOT_LABEL[slot]}
+              {SLOTS.map((slot) => (
+                <button
+                  key={slot}
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    // A wrong tap must not lose the address saved before.
+                    if (!saved[slot] || window.confirm(`Replace ${SLOT_NAME[slot]} (${saved[slot].place.name})?`)) onSave(slot, value);
+                  }}
+                >
+                  {SLOT_NAME[slot]}
                 </button>
               ))}
+              <button type="button" className="link" onClick={() => onOpenSheet({ kind: "new", place: value })}>
+                Other…
+              </button>
             </>
           )}
         </div>

@@ -1,25 +1,203 @@
-// Home/Work live only in this browser's localStorage (docs/decisions.md P10).
+// Saved places live only in this browser's localStorage (docs/decisions.md P10).
+// Home and Work stand alone; own places have a name and an icon, and can be in a list.
 
 import type { Place } from "./contract";
 
 export type SavedSlot = "home" | "work";
-export type SavedPlaces = Partial<Record<SavedSlot, Place>>;
 
-const STORAGE_KEY = "bike-project:saved-places:v1";
+export interface SavedPlace {
+  /** "home" or "work" for those two. */
+  id: string;
+  name: string;
+  /** One emoji. Without one, the place uses its list's icon. */
+  icon?: string;
+  listId?: string;
+  place: Place;
+}
 
-export function loadSavedPlaces(): SavedPlaces {
+export interface SavedList {
+  id: string;
+  name: string;
+  icon: string;
+}
+
+export interface SavedPlaces {
+  home?: SavedPlace;
+  work?: SavedPlace;
+  places: SavedPlace[];
+  lists: SavedList[];
+}
+
+export const NO_SAVED_PLACES: SavedPlaces = { places: [], lists: [] };
+
+export const SLOTS: SavedSlot[] = ["home", "work"];
+export const SLOT_NAME: Record<SavedSlot, string> = { home: "Home", work: "Work" };
+const SLOT_ICON: Record<SavedSlot, string> = { home: "🏠", work: "💼" };
+export const DEFAULT_ICON = "⭐";
+
+const STORAGE_KEY = "bike-project:saved-places:v2";
+// v1 held only { home?: Place, work?: Place }. It stays in place as a backup: v2 wins once it exists.
+const OLD_STORAGE_KEY = "bike-project:saved-places:v1";
+
+function graphemes(text: string): string[] {
+  if (typeof Intl.Segmenter !== "function") return Array.from(text);
+  return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), (s) => s.segment);
+}
+
+function isEmoji(grapheme: string): boolean {
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(grapheme);
+}
+
+/** The text if it is exactly one emoji (flags and family emoji count as one), else null. */
+export function singleEmoji(text: string): string | null {
+  const all = graphemes(text.trim());
+  return all.length === 1 && isEmoji(all[0]) ? all[0] : null;
+}
+
+/** The last emoji typed, so a new one replaces the old one in the field. */
+export function lastEmoji(text: string): string | null {
+  return graphemes(text).filter(isEmoji).pop() ?? null;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+
+function parsePlace(v: unknown): Place | null {
+  if (!isRecord(v) || !nonEmpty(v.id) || !nonEmpty(v.name)) return null;
+  const { lat, lon } = v;
+  if (typeof lat !== "number" || typeof lon !== "number") return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return v as unknown as Place;
+}
+
+function parseEntry(v: unknown, listIds: Set<string>): SavedPlace | null {
+  if (!isRecord(v) || !nonEmpty(v.id) || !nonEmpty(v.name)) return null;
+  const place = parsePlace(v.place);
+  if (!place) return null;
+  const icon = typeof v.icon === "string" ? singleEmoji(v.icon) : null;
+  const listId = typeof v.listId === "string" && listIds.has(v.listId) ? v.listId : null;
+  return { id: v.id, name: v.name, place, ...(icon ? { icon } : {}), ...(listId ? { listId } : {}) };
+}
+
+function parseList(v: unknown): SavedList | null {
+  if (!isRecord(v) || !nonEmpty(v.id) || !nonEmpty(v.name)) return null;
+  return { id: v.id, name: v.name, icon: (typeof v.icon === "string" && singleEmoji(v.icon)) || DEFAULT_ICON };
+}
+
+/** Anything damaged is dropped one item at a time, so one bad entry doesn't cost the rest. */
+export function parseSavedPlaces(v: unknown): SavedPlaces | null {
+  if (!isRecord(v)) return null;
+  const lists = (Array.isArray(v.lists) ? v.lists : []).map(parseList).filter((l) => l !== null);
+  const listIds = new Set(lists.map((l) => l.id));
+  const places = (Array.isArray(v.places) ? v.places : []).map((e) => parseEntry(e, listIds)).filter((e) => e !== null);
+  const home = parseEntry(v.home, new Set());
+  const work = parseEntry(v.work, new Set());
+  return { ...(home ? { home } : {}), ...(work ? { work } : {}), places, lists };
+}
+
+/** v1 → v2. Null if v1 holds nothing usable. */
+export function migrateV1(v: unknown): SavedPlaces | null {
+  if (!isRecord(v)) return null;
+  const next: SavedPlaces = { places: [], lists: [] };
+  for (const slot of SLOTS) {
+    const place = parsePlace(v[slot]);
+    if (place) next[slot] = { id: slot, name: SLOT_NAME[slot], place };
+  }
+  return next.home || next.work ? next : null;
+}
+
+function read(key: string): unknown {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as SavedPlaces) : {};
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
-export function storeSavedPlaces(places: SavedPlaces): void {
+export function loadSavedPlaces(): SavedPlaces {
+  const current = parseSavedPlaces(read(STORAGE_KEY));
+  if (current) return current;
+  const migrated = migrateV1(read(OLD_STORAGE_KEY));
+  if (migrated) {
+    storeSavedPlaces(migrated);
+    return migrated;
+  }
+  return NO_SAVED_PLACES;
+}
+
+export function storeSavedPlaces(saved: SavedPlaces): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(places));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   } catch {
     // Storage blocked (private mode, quota): the places just won't persist.
   }
+}
+
+/** Home, Work, then own places, list by list; places in no list come last. */
+export function allSaved(saved: SavedPlaces): SavedPlace[] {
+  const rank = (e: SavedPlace) => {
+    const i = saved.lists.findIndex((l) => l.id === e.listId);
+    return i === -1 ? saved.lists.length : i;
+  };
+  const own = saved.places.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i);
+  return [saved.home, saved.work, ...own.map(({ e }) => e)].filter((e) => e !== undefined);
+}
+
+export function iconOf(entry: SavedPlace, saved: SavedPlaces): string {
+  if (entry.icon) return entry.icon;
+  if (entry.id === "home" || entry.id === "work") return SLOT_ICON[entry.id];
+  return saved.lists.find((l) => l.id === entry.listId)?.icon ?? DEFAULT_ICON;
+}
+
+/** The place to route to, called by its saved name. */
+export function asPlace(entry: SavedPlace): Place {
+  return { ...entry.place, name: entry.name };
+}
+
+export function findByPlace(saved: SavedPlaces, placeId: string | undefined): SavedPlace | undefined {
+  return allSaved(saved).find((e) => e.place.id === placeId);
+}
+
+export function newId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** A new address for Home or Work; a chosen icon stays. */
+export function setSlot(saved: SavedPlaces, slot: SavedSlot, place: Place): SavedPlaces {
+  return { ...saved, [slot]: { ...saved[slot], id: slot, name: SLOT_NAME[slot], place } };
+}
+
+export function putPlace(saved: SavedPlaces, entry: SavedPlace): SavedPlaces {
+  if (entry.id === "home" || entry.id === "work") return { ...saved, [entry.id]: { ...entry, name: SLOT_NAME[entry.id] } };
+  const exists = saved.places.some((e) => e.id === entry.id);
+  return { ...saved, places: exists ? saved.places.map((e) => (e.id === entry.id ? entry : e)) : [...saved.places, entry] };
+}
+
+export function removePlace(saved: SavedPlaces, id: string): SavedPlaces {
+  if (id === "home" || id === "work") {
+    const next = { ...saved };
+    delete next[id];
+    return next;
+  }
+  return { ...saved, places: saved.places.filter((e) => e.id !== id) };
+}
+
+export function putList(saved: SavedPlaces, list: SavedList): SavedPlaces {
+  const exists = saved.lists.some((l) => l.id === list.id);
+  return { ...saved, lists: exists ? saved.lists.map((l) => (l.id === list.id ? list : l)) : [...saved.lists, list] };
+}
+
+/** The places stay, out of the list, and keep the icon they were showing. */
+export function removeList(saved: SavedPlaces, id: string): SavedPlaces {
+  const icon = saved.lists.find((l) => l.id === id)?.icon;
+  return {
+    ...saved,
+    lists: saved.lists.filter((l) => l.id !== id),
+    places: saved.places.map((e) => {
+      if (e.listId !== id) return e;
+      const { listId: _, ...rest } = e;
+      return { ...rest, icon: e.icon ?? icon };
+    }),
+  };
 }
