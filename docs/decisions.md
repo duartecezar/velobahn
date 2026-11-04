@@ -483,6 +483,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.6** | S-Bahn and U-Bahn lines and signs disappear together, only when zoomed out to the towns around Berlin; bigger signs; no road number shields | ✅ |
 | **v0.2.7** | S-Bahn and U-Bahn network as in Google Maps: thin lines first, small signs only when zoomed in | ✅ |
 | **v0.2.8** | Saved places (below): Home, Work and own places as one-tap choices under the address fields, each with an icon, shown on the map, and easy to manage | ✅ |
+| **v0.2.9** | Saved places after a real iPhone test: edit the address of any place, New place in the sheet, all emoji inside the app, lists that fold, centred map icons, no more Home → Work buttons, map credit off the panel | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14); small automated tests for the route and trip logic; pick the 3 acceptance-test routes and start logging predicted against actual times | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
 | **v0.3.1** | Departures (below): tap a station to see the next trains, with delays, platform and whether bikes are allowed | ✅ |
@@ -503,13 +504,18 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 - our own RAPTOR as a study;
 - native apps, other regions, translations.
 
-**No date:** name and logo (P14).
+**No date:** name and logo (P14); a new design for saved places, which the owner finds too basic (2026-11-05). The owner puts bugs and filters before design. Which filters they mean is still open: the v0.3 profiles, the v0.5 elevators or something else.
 
 ### Saved places (owner's request, 2026-11-04; v0.2.8)
 
 As in Google Maps, but simpler.
 
-**Shipped on 2026-11-04** (PR #14). Not yet checked on a real iPhone ⚠️. The emoji icons and simple lists were built as recommendations and still need the owner's confirmation. Limits for now: a new place can only be started from an address in From or To; Home and Work have fixed names; changing a place's address means saving it again.
+**Shipped:** v0.2.8 on 2026-11-04 (PR #14), v0.2.9 on 2026-11-05 (PR #16).
+
+- ✅ The owner tested v0.2.8 on an iPhone: Home and Work survived, and emoji, map icons, rename and delete worked.
+- ⚠️ Still to check on the iPhone in v0.2.9: the centred map icons and scrolling in the emoji list.
+- A website cannot open the phone's emoji keyboard, so v0.2.9 lists all 1,898 emoji inside the app, without skin tone variants.
+- Home and Work keep fixed names.
 
 **As specified:**
 
