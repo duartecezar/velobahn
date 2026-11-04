@@ -5,14 +5,19 @@ import { NETWORK_LINE_COLORS } from "@/lib/line-colors";
 // Google Maps does. Built from OpenStreetMap by scripts/build-transit-network.mjs.
 const DATA_URL = "/transit-berlin.json";
 const SOURCE = "transit-network";
-export const NETWORK_LAYERS = ["transit-network-lines", "transit-network-stations"] as const;
+const LINES_LAYER = "transit-network-lines";
+const S_STATIONS_LAYER = "transit-network-stations-s";
+const U_STATIONS_LAYER = "transit-network-stations-u";
+export const NETWORK_LAYERS = [LINES_LAYER, S_STATIONS_LAYER, U_STATIONS_LAYER] as const;
 
 // Same signs as in the route cards (.mode-s / .mode-u).
 const S_GREEN = "#008d4f";
 const U_BLUE = "#115d91";
-const BADGE_PX = 18;
-// Lines and signs go together, once the towns around Berlin start to fill the screen.
-const MIN_ZOOM = 9.3;
+const BADGE_PX = 15;
+// When each part appears, read off Google Maps' transit layer (its zoom numbers are one higher than ours).
+const LINES_MIN_ZOOM = 9;
+const S_STATIONS_MIN_ZOOM = 11;
+const U_STATIONS_MIN_ZOOM = 12;
 
 /** A station sign: a green S circle, a blue U square, or both side by side. */
 function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uint8ClampedArray } {
@@ -34,7 +39,7 @@ function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uin
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 ${13 * ratio}px system-ui, sans-serif`;
+    ctx.font = `800 ${11 * ratio}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(kind, x + size / 2, size / 2 + ratio / 2);
@@ -62,10 +67,10 @@ export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
   const firstLabel = layers.slice(lastArea).find((l) => l.type === "symbol")?.id;
   map.addLayer(
     {
-      id: NETWORK_LAYERS[0],
+      id: LINES_LAYER,
       type: "line",
       source: SOURCE,
-      minzoom: MIN_ZOOM,
+      minzoom: LINES_MIN_ZOOM,
       filter: ["has", "ref"],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
@@ -76,34 +81,37 @@ export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
           "#5f6368",
         ] as unknown as maplibregl.ExpressionSpecification,
         // Thin, so streets and the route stay readable.
-        "line-width": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 1.2, 14, 2.5, 17, 3.5],
+        "line-width": ["interpolate", ["linear"], ["zoom"], LINES_MIN_ZOOM, 0.8, 11, 1.2, 13, 1.8, 16, 3],
         "line-opacity": 0.85,
       },
     },
     firstLabel,
   );
-  map.addLayer(
-    {
-      id: NETWORK_LAYERS[1],
-      type: "symbol",
-      source: SOURCE,
-      minzoom: MIN_ZOOM,
-      filter: ["has", "kind"],
-      layout: {
-        "icon-image": ["concat", "station-", ["get", "kind"]],
-        "icon-size": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 0.55, 12, 0.8, 15, 1],
-        // Names only close in, and only where they fit.
-        "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 11,
-        "text-anchor": "left",
-        "text-offset": [1.1, 0],
-        "text-optional": true,
-      },
-      paint: { "text-color": "#3c4043", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+  const stations = (
+    id: string,
+    minzoom: number,
+    filter: maplibregl.ExpressionSpecification,
+  ): maplibregl.SymbolLayerSpecification => ({
+    id,
+    type: "symbol",
+    source: SOURCE,
+    minzoom,
+    filter,
+    layout: {
+      "icon-image": ["concat", "station-", ["get", "kind"]],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 13, 0.75, 15, 1],
+      // Names only close in, and only where they fit.
+      "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": 11,
+      "text-anchor": "left",
+      "text-offset": [1.1, 0],
+      "text-optional": true,
     },
-    beforeRoute,
-  );
+    paint: { "text-color": "#3c4043", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+  });
+  map.addLayer(stations(S_STATIONS_LAYER, S_STATIONS_MIN_ZOOM, ["in", ["get", "kind"], ["literal", ["S", "SU"]]]), beforeRoute);
+  map.addLayer(stations(U_STATIONS_LAYER, U_STATIONS_MIN_ZOOM, ["==", ["get", "kind"], "U"]), beforeRoute);
 }
 
 export function setTransitNetworkVisible(map: maplibregl.Map, visible: boolean) {
