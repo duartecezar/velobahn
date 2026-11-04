@@ -14,6 +14,7 @@ v0.2.5 (2026-11-04): the train to take stands out from the other lines; the bike
 v0.2.6 (2026-11-04): S-Bahn and U-Bahn lines and signs stay on the map until the towns around Berlin appear, with bigger signs and no road numbers.
 v0.2.7 (2026-11-04): the S-Bahn and U-Bahn network follows Google Maps: thin lines first, small signs only when zoomed in.
 v0.2.8 (2026-11-04): saved places. Home, Work and your own places are one tap away under the address fields, each with a name and an emoji icon that also shows on the map, grouped in simple lists and stored only in your browser.
+v0.2.9 (2026-11-05): fixes after using saved places on a real iPhone: edit the address of any saved place, every emoji one tap away, lists that fold, map icons centred in their circle, and no more Home → Work buttons.
 
 ## Running locally
 
