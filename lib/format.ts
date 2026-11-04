@@ -17,11 +17,11 @@ export function formatDistance(meters: number): string {
   return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-// Route blue as in Google Maps / Apple Maps navigation. Transit legs use the
-// line's own colour, exactly as Google Maps shows it (lib/line-colors.ts).
-export const BIKE_COLOR = "#1a73e8";
-export const BIKE_CASING_COLOR = "#1558b0";
-export const WALK_COLOR = "#1a73e8";
+// Route colour: an indigo blue, so bike legs don't look like the S3, U7 or U8 lines.
+// Transit legs use the line's own colour, exactly as Google Maps shows it (lib/line-colors.ts).
+export const BIKE_COLOR = "#4357f0";
+export const BIKE_CASING_COLOR = "#2a36b8";
+export const WALK_COLOR = "#4357f0";
 /** Other route options on the map, behind the selected one. */
 export const ALT_ROUTE_COLOR = "#a8c7fa";
 

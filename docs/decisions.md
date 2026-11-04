@@ -479,6 +479,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.2** | Design pass after comparing with Google Maps and Apple Maps: exact Google line colours, map-on-top phone layout, Start in the route card, other options on the map, navigation banner and bottom bar, shorter station names | ✅ |
 | **v0.2.3** | Feedback on v0.2.2 (§15): flat 2D map by default with a 3D button; every S-Bahn and U-Bahn line and station on the map (a test, with an S U button to hide it); thinner route lines when zoomed out; the banner clear of the iPhone status bar and address bar; trips start in a freshly loaded page (against "Undo Typing") and survive a reload | ✅ |
 | **v0.2.4** | Trip screen fixes on iPhone: the map resized after the reload, no automatic zoom into text fields | ✅ |
+| **v0.2.5** | The train to take is wider than the bike legs and the network; bike route in indigo blue | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
 | **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
@@ -522,6 +523,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Map colours | Green bike legs, transit legs in line colours; then (v0.2.1) trains grey with white dashes | Route blue as in Google/Apple Maps; every S-Bahn and U-Bahn line in exactly Google Maps' colour, all trams red (#E30613) and buses purple (#A5027D) as Google shows them, drawn solid | Owner (2026-11-02): grey dashed trains "looked like a street"; wants the exact Google colours of every line |
 | Map view | Tilted 3D map with buildings while riding (v0.2.1) | Flat 2D by default, turned to the direction of travel; a 3D button brings back the tilt and buildings (remembered per browser) | Owner (2026-11-02): did not like the 3D view |
 | S-Bahn / U-Bahn network | Only the route's own train line on the map | Every S-Bahn and U-Bahn line (thin, in Google's colours) and station (S / U signs, names when zoomed in) from OpenStreetMap, under the route; an S U button hides it. Built once by `scripts/build-transit-network.mjs` into `public/transit-berlin.json` (~40 KB compressed), so the app never calls Overpass. Lines sharing a track show one colour (Google draws them side by side) | Owner (2026-11-02): wanted all stations as in Google Maps, "without making it confusing" — a test |
+| Route line widths and bike colour | Bike and transit legs both 6 px, bike in Google blue (`#1a73e8`) | Transit legs 9 px with a white edge, bike legs stay 6 px with a dark edge; bike in indigo (`#4357f0`). The app's buttons keep the old blue | Owner (2026-11-04): the train to take looked as thin as the other lines, and the bike blue looked like the S3 |
 | Phone layout | Planner on top, map below it | Map on top, planner as a sheet below (as in Google/Apple Maps); Start inside the selected route card; other options faded on the map and tappable; trip mode with a green top banner and an arrival / min / km bar | Owner: had to scroll down to reach "Start trip"; compared with Google Maps and Apple Maps |
 | Elevator data sources | APIs, website, X/Twitter, reports from users | FaSta + email to SOZIALHELDEN + BVG page as fallback; reports later | X API is paid; reports need a database and spam control; one user at the start |
 | Licence / repository | MIT → AGPL-3.0 | Private repository, two phases | Owner doesn't want the project copied and sold; possible SaaS |
@@ -617,6 +619,11 @@ The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), includin
 
 - **Stretched map.** The trip now starts in a freshly loaded page, so the map area grows to full screen right after loading. MapLibre ignores the first size change it observes, so the map kept the planner's size and was stretched to fill the screen. Fix: the map is resized whenever it switches between planner and trip. Verified in the browser: 390×354 → 390×844.
 - **Running off the screen.** ⚠️ Assumed cause: iOS zooms the page into any text field under 16 px, and the page stays zoomed (and stays zoomed through the reload). This probably also caused the banner being cut at the top in v0.2.2. Fix: 16 px text fields and `maximum-scale=1`, which stops that automatic zoom; pinch-zoom still works on iOS.
+
+**v0.2.4 on the iPhone (2026-11-04), fixed in v0.2.5:** the layout is fixed, confirmed by the owner. The train to take looked as thin as the other S-Bahn and U-Bahn lines, and the bike blue looked like the S3.
+
+- **Width.** Both route lines were 6 px, but the bike's dark edge reads as part of the line and the train's white edge does not, so the train looked thinner. Transit legs are now 9 px plus the white edge; the bike legs are unchanged.
+- **Colour.** S3, U7 and U8 are all close to Google's blue, so the bike route moved towards indigo. Checked next to the S5 in the browser, ⚠️ not yet next to the S3.
 
 **Observations, not yet acted on:**
 

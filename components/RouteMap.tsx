@@ -46,9 +46,13 @@ function storeFlag(key: string, value: boolean) {
 }
 
 /** Route lines are thinner when zoomed out (as in Google Maps) and full width at street level. */
-function width(px: number): maplibregl.ExpressionSpecification {
-  return ["interpolate", ["linear"], ["zoom"], 10, px * 0.45, 14, px * 0.75, 16, px];
+function width(px: number | maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
+  const scaled = (k: number) => (typeof px === "number" ? px * k : ["*", k, px]);
+  return ["interpolate", ["linear"], ["zoom"], 10, scaled(0.45), 14, scaled(0.75), 16, px] as maplibregl.ExpressionSpecification;
 }
+
+/** The train or bus to take is wider than the bike legs and the S/U network under it. */
+const TRANSIT_PX = 9;
 
 /** 3D and S/U buttons, under the zoom buttons. */
 class TogglesControl implements maplibregl.IControl {
@@ -226,7 +230,7 @@ export function RouteMap({
       map.on("mouseleave", "route-alt", () => (map.getCanvas().style.cursor = ""));
 
       map.addSource(ROUTE_SOURCE, { type: "geojson", data: routeGeoJson(latest.current.itinerary) });
-      // Casing under each line: dark blue around bike legs, white around transit lines.
+      // Casing under each line: dark around bike legs, white around transit lines.
       map.addLayer({
         id: "route-casing",
         type: "line",
@@ -235,7 +239,7 @@ export function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ["match", ["get", "mode"], "TRANSIT", "#ffffff", BIKE_CASING_COLOR],
-          "line-width": width(9),
+          "line-width": width(["match", ["get", "mode"], "TRANSIT", TRANSIT_PX + 3, 9]),
         },
       });
       map.addLayer({
@@ -245,7 +249,7 @@ export function RouteMap({
         filter: ["==", ["get", "mode"], "TRANSIT"],
         layout: { "line-join": "round", "line-cap": "round" },
         // Solid, in the line's own colour, as in Google Maps.
-        paint: { "line-color": ["get", "color"], "line-width": width(6) },
+        paint: { "line-color": ["get", "color"], "line-width": width(TRANSIT_PX) },
       });
       map.addLayer({
         id: "route-bike",
@@ -255,7 +259,7 @@ export function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: { "line-color": BIKE_COLOR, "line-width": width(6) },
       });
-      // Pushing the bike: blue dots, like walking in Google Maps.
+      // Pushing the bike: dots in the bike colour, like walking in Google Maps.
       map.addLayer({
         id: "route-walk",
         type: "line",
