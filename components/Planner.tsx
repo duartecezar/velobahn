@@ -5,7 +5,18 @@ import { plan } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
-import { loadSavedPlaces, storeSavedPlaces, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
+import {
+  asPlace,
+  loadSavedPlaces,
+  NO_SAVED_PLACES,
+  removePlace,
+  setSlot,
+  SLOTS,
+  SLOT_NAME,
+  storeSavedPlaces,
+  type SavedPlaces,
+  type SavedSlot,
+} from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
@@ -85,7 +96,7 @@ export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
   const [to, setTo] = useState<Place | null>(null);
-  const [saved, setSaved] = useState<SavedPlaces>({});
+  const [saved, setSaved] = useState<SavedPlaces>(NO_SAVED_PLACES);
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -121,17 +132,13 @@ export function Planner() {
     });
   }, []);
 
-  function saveAs(slot: SavedSlot, place: Place) {
-    const next = { ...saved, [slot]: place };
+  function updateSaved(next: SavedPlaces) {
     setSaved(next);
     storeSavedPlaces(next);
   }
 
-  function forget(slot: SavedSlot) {
-    const next = { ...saved };
-    delete next[slot];
-    setSaved(next);
-    storeSavedPlaces(next);
+  function saveAs(slot: SavedSlot, place: Place) {
+    updateSaved(setSlot(saved, slot, place));
   }
 
   function changeTimeMode(mode: TimeMode) {
@@ -229,8 +236,8 @@ export function Planner() {
   const commute =
     saved.home && saved.work
       ? [
-          { label: "Home → Work", from: saved.home, to: saved.work },
-          { label: "Work → Home", from: saved.work, to: saved.home },
+          { label: "Home → Work", from: asPlace(saved.home), to: asPlace(saved.work) },
+          { label: "Work → Home", from: asPlace(saved.work), to: asPlace(saved.home) },
         ]
       : [];
 
@@ -319,12 +326,12 @@ export function Planner() {
 
           {(saved.home || saved.work) && (
             <section className="saved muted small">
-              {(["home", "work"] as const).map(
+              {SLOTS.map(
                 (slot) =>
                   saved[slot] && (
                     <div key={slot}>
-                      {slot === "home" ? "Home" : "Work"}: {saved[slot].name}{" "}
-                      <button type="button" className="link" onClick={() => forget(slot)}>
+                      {SLOT_NAME[slot]}: {saved[slot].place.name}{" "}
+                      <button type="button" className="link" onClick={() => updateSaved(removePlace(saved, slot))}>
                         Forget
                       </button>
                     </div>

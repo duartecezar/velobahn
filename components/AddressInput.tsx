@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { geocode } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
 import { HERE, isHere } from "@/lib/here";
-import type { SavedPlaces, SavedSlot } from "@/lib/saved-places";
+import { allSaved, asPlace, findByPlace, iconOf, SLOTS, SLOT_NAME, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 350;
@@ -12,7 +12,7 @@ const DEBOUNCE_MS = 350;
 interface Suggestion {
   key: string;
   place: Place;
-  /** "Home" / "Work" for saved places. */
+  /** The icon of a saved place. */
   badge?: string;
 }
 
@@ -25,8 +25,6 @@ interface Props {
   onSave: (slot: SavedSlot, place: Place) => void;
   near?: LatLon;
 }
-
-const SLOT_LABEL: Record<SavedSlot, string> = { home: "Home", work: "Work" };
 
 export function AddressInput({ label, placeholder, value, onChange, saved, onSave, near }: Props) {
   const inputId = useId();
@@ -81,11 +79,11 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
   }, [text]);
 
   const needle = text.trim().toLowerCase();
-  const savedSuggestions: Suggestion[] = (Object.keys(SLOT_LABEL) as SavedSlot[]).flatMap((slot) => {
-    const place = saved[slot];
-    if (!place) return [];
-    const matches = !typedRef.current || needle === "" || SLOT_LABEL[slot].toLowerCase().startsWith(needle) || place.name.toLowerCase().includes(needle);
-    return matches ? [{ key: `saved-${slot}`, place, badge: SLOT_LABEL[slot] }] : [];
+  const savedSuggestions: Suggestion[] = allSaved(saved).flatMap((entry) => {
+    const matches = !typedRef.current || needle === "" || entry.name.toLowerCase().includes(needle) || entry.place.name.toLowerCase().includes(needle);
+    if (!matches) return [];
+    const detail = entry.place.name === entry.name ? undefined : entry.place.name;
+    return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, saved) }];
   });
   const showHere = !isHere(value) && (!typedRef.current || needle === "" || "your location".includes(needle));
   const hereSuggestion: Suggestion[] = showHere ? [{ key: "here", place: HERE, badge: "📍" }] : [];
@@ -119,7 +117,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     }
   }
 
-  const savedSlotOfValue = (Object.keys(SLOT_LABEL) as SavedSlot[]).find((slot) => saved[slot]?.id === value?.id);
+  const savedEntry = findByPlace(saved, value?.id);
 
   return (
     <div className="address">
@@ -192,14 +190,14 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
       </div>
       {value && !isHere(value) && (
         <div className="save-as">
-          {savedSlotOfValue ? (
-            <span>Saved as {SLOT_LABEL[savedSlotOfValue]}</span>
+          {savedEntry ? (
+            <span>Saved as {savedEntry.name}</span>
           ) : (
             <>
               Save as
-              {(Object.keys(SLOT_LABEL) as SavedSlot[]).map((slot) => (
+              {SLOTS.map((slot) => (
                 <button key={slot} type="button" className="link" onClick={() => onSave(slot, value)}>
-                  {SLOT_LABEL[slot]}
+                  {SLOT_NAME[slot]}
                 </button>
               ))}
             </>
