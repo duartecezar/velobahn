@@ -480,6 +480,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.3** | Feedback on v0.2.2 (§15): flat 2D map by default with a 3D button; every S-Bahn and U-Bahn line and station on the map (a test, with an S U button to hide it); thinner route lines when zoomed out; the banner clear of the iPhone status bar and address bar; trips start in a freshly loaded page (against "Undo Typing") and survive a reload | ✅ |
 | **v0.2.4** | Trip screen fixes on iPhone: the map resized after the reload, no automatic zoom into text fields | ✅ |
 | **v0.2.5** | The train to take is wider than the bike legs and the network; bike route in indigo blue | ✅ |
+| **v0.2.6** | S-Bahn and U-Bahn lines and signs disappear together, only when zoomed out to the towns around Berlin; bigger signs; no road number shields | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count | ✅ |
 | **v0.4** | Settings: bike type and speed, bike ticket; ticket and zone-C warnings | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map | ✅ |
@@ -624,6 +625,13 @@ The owner rode several trips in Berlin with v0.2 on an iPhone (Safari), includin
 
 - **Width.** Both route lines were 6 px, but the bike's dark edge reads as part of the line and the train's white edge does not, so the train looked thinner. Transit legs are now 9 px plus the white edge; the bike legs are unchanged.
 - **Colour.** S3, U7 and U8 are all close to Google's blue, so the bike route moved towards indigo. Checked next to the S5 in the browser, ⚠️ not yet next to the S3.
+
+**v0.2.5 on the iPhone (2026-11-04), fixed in v0.2.6:** the owner keeps the S-Bahn and U-Bahn network on the map (the test from v0.2.3 is over), but the signs vanished below zoom 12 and the lines below zoom 10, so they were gone while Berlin still filled the screen.
+
+- **Zoom.** Lines and signs now disappear together below zoom 9.3. Measured on a phone-sized map in the browser ✅: no neighbouring town labels at zoom 10, the first ones at the edge from 9.7, and several by 9.1.
+- **Signs.** Bigger at every zoom. Where they would overlap when zoomed out, the map hides some, so not every station shows a sign at low zoom.
+- **Road numbers.** The shields (A 100, B 5, L 40) are off, because they mean nothing on a bike. The roads themselves are still drawn.
+- **"Undo Typing" still appears** on the owner's iPhone, so reloading the page at Start did not fix it. The workaround stays: Settings → Accessibility → Touch → Shake to Undo off.
 
 **Observations, not yet acted on:**
 

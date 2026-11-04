@@ -10,11 +10,13 @@ export const NETWORK_LAYERS = ["transit-network-lines", "transit-network-station
 // Same signs as in the route cards (.mode-s / .mode-u).
 const S_GREEN = "#008d4f";
 const U_BLUE = "#115d91";
-const BADGE_PX = 15;
+const BADGE_PX = 18;
+// Lines and signs go together, once the towns around Berlin start to fill the screen.
+const MIN_ZOOM = 9.3;
 
 /** A station sign: a green S circle, a blue U square, or both side by side. */
 function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uint8ClampedArray } {
-  const ratio = 2;
+  const ratio = 3;
   const size = BADGE_PX * ratio;
   const gap = 2 * ratio;
   const canvas = document.createElement("canvas");
@@ -32,7 +34,7 @@ function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uin
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 ${11 * ratio}px system-ui, sans-serif`;
+    ctx.font = `800 ${13 * ratio}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(kind, x + size / 2, size / 2 + ratio / 2);
@@ -48,7 +50,7 @@ function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uin
 export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
   if (map.getSource(SOURCE)) return;
   for (const kinds of [["S"], ["U"], ["S", "U"]] as ("S" | "U")[][]) {
-    map.addImage(`station-${kinds.join("")}`, badge(kinds), { pixelRatio: 2 });
+    map.addImage(`station-${kinds.join("")}`, badge(kinds), { pixelRatio: 3 });
   }
   map.addSource(SOURCE, { type: "geojson", data: DATA_URL });
   // Above streets and buildings (U-Bahn lines run under them), below the street and place names.
@@ -63,7 +65,7 @@ export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
       id: NETWORK_LAYERS[0],
       type: "line",
       source: SOURCE,
-      minzoom: 10,
+      minzoom: MIN_ZOOM,
       filter: ["has", "ref"],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
@@ -74,7 +76,7 @@ export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
           "#5f6368",
         ] as unknown as maplibregl.ExpressionSpecification,
         // Thin, so streets and the route stay readable.
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 14, 2.5, 17, 3.5],
+        "line-width": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 1.2, 14, 2.5, 17, 3.5],
         "line-opacity": 0.85,
       },
     },
@@ -85,11 +87,11 @@ export function addTransitNetwork(map: maplibregl.Map, beforeRoute: string) {
       id: NETWORK_LAYERS[1],
       type: "symbol",
       source: SOURCE,
-      minzoom: 12,
+      minzoom: MIN_ZOOM,
       filter: ["has", "kind"],
       layout: {
         "icon-image": ["concat", "station-", ["get", "kind"]],
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 15, 1],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], MIN_ZOOM, 0.55, 12, 0.8, 15, 1],
         // Names only close in, and only where they fit.
         "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
