@@ -8,8 +8,9 @@ v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, 
 v0.2 (2026-10-31): "Start trip" follows you on the map with GPS, with turn-by-turn prompts on bike legs and boarding/get-off prompts on trains.
 v0.2.1 (2026-11-02): fixes from the first rides: live arrival time, a smooth heading arrow, train detection at the platform, automatic re-routing, "Your location" as the start, Maps-style colours, 13.3 km/h.
 v0.2.2 (2026-11-02): design pass after comparing with Google Maps and Apple Maps (exact line colours, map-on-top phone layout, Start in the route card).
-v0.2.4 (2026-11-03): fixes the trip screen on iPhone (stretched map, banner and bar running off the screen).
 v0.2.3 (2026-11-02): flat 2D map by default with a 3D button, every S-Bahn and U-Bahn line and station on the map, thinner route lines when zoomed out, the trip banner clear of the iPhone status bar, and a fix attempt for "Undo Typing".
+v0.2.4 (2026-11-03): fixes the trip screen on iPhone (stretched map, banner and bar running off the screen).
+v0.2.5 (2026-11-04): the train to take stands out from the other lines; the bike route is indigo, so it no longer looks like the S3.
 
 ## Running locally
 
