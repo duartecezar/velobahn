@@ -11,6 +11,7 @@ import { addTransitNetwork, setTransitNetworkVisible } from "./transit-network";
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const ROAD_SHIELDS = ["highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us"];
 const BERLIN: [number, number] = [13.405, 52.52];
 
 // Copied into public/ by scripts/copy-maplibre-worker.mjs on npm install.
@@ -281,6 +282,10 @@ export function RouteMap({
         },
         paint: { "text-color": ["get", "fg"], "text-halo-color": ["get", "color"], "text-halo-width": 3 },
       });
+      // Autobahn and highway numbers (A 100, B 5, L 40) mean nothing on a bike.
+      for (const id of ROAD_SHIELDS) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
+      }
       addTransitNetwork(map, "route-alt");
       setTransitNetworkVisible(map, networkRef.current);
       if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3dRef.current ? "visible" : "none");
