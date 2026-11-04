@@ -23,10 +23,12 @@ interface Props {
   onChange: (place: Place | null) => void;
   saved: SavedPlaces;
   onSave: (slot: SavedSlot, place: Place) => void;
+  /** The place chosen in the other field; choosing the same one twice makes no route. */
+  other: Place | null;
   near?: LatLon;
 }
 
-export function AddressInput({ label, placeholder, value, onChange, saved, onSave, near }: Props) {
+export function AddressInput({ label, placeholder, value, onChange, saved, onSave, other, near }: Props) {
   const inputId = useId();
   const listId = useId();
   const [text, setText] = useState(value?.name ?? "");
@@ -79,14 +81,16 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
   }, [text]);
 
   const needle = text.trim().toLowerCase();
-  const savedSuggestions: Suggestion[] = allSaved(saved).flatMap((entry) => {
-    const matches = !typedRef.current || needle === "" || entry.name.toLowerCase().includes(needle) || entry.place.name.toLowerCase().includes(needle);
-    if (!matches) return [];
-    const detail = entry.place.name === entry.name ? undefined : entry.place.name;
-    return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, saved) }];
-  });
-  const showHere = !isHere(value) && (!typedRef.current || needle === "" || "your location".includes(needle));
-  const hereSuggestion: Suggestion[] = showHere ? [{ key: "here", place: HERE, badge: "📍" }] : [];
+  // Only while typing: before that the choices are the one-tap buttons under the field.
+  const typing = typedRef.current && needle !== "";
+  const savedSuggestions: Suggestion[] = typing
+    ? allSaved(saved).flatMap((entry) => {
+        if (!entry.name.toLowerCase().includes(needle) && !entry.place.name.toLowerCase().includes(needle)) return [];
+        const detail = entry.place.name === entry.name ? undefined : entry.place.name;
+        return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, saved) }];
+      })
+    : [];
+  const hereSuggestion: Suggestion[] = typing && !isHere(value) && "your location".includes(needle) ? [{ key: "here", place: HERE, badge: "📍" }] : [];
   const suggestions: Suggestion[] = [
     ...hereSuggestion,
     ...savedSuggestions,
@@ -99,6 +103,11 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     setText(s.place.name);
     setOpen(false);
     setResults([]);
+  }
+
+  function pickChip(place: Place) {
+    pick({ key: place.id, place });
+    inputRef.current?.blur();
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -187,6 +196,25 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
             {error && <li className="status error">{error}</li>}
           </ul>
         )}
+      </div>
+      <div className="place-chips" role="group" aria-label={`Quick choices for ${label}`}>
+        {[
+          { key: "here", icon: "📍", name: HERE.name, place: HERE },
+          ...allSaved(saved).map((entry) => ({ key: entry.id, icon: iconOf(entry, saved), name: entry.name, place: asPlace(entry) })),
+        ].map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            className="place-chip"
+            aria-pressed={value?.id === chip.place.id}
+            disabled={other?.id === chip.place.id}
+            // Keep the tap on the button when the keyboard closes and the page moves.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => pickChip(chip.place)}
+          >
+            <span aria-hidden="true">{chip.icon}</span> {chip.name}
+          </button>
+        ))}
       </div>
       {value && !isHere(value) && (
         <div className="save-as">

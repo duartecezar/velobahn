@@ -234,14 +234,47 @@ header p {
   color: var(--error);
 }
 
+/* One-tap choices under an address field. They scroll sideways, so any number fit on a phone. */
+.place-chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.place-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.place-chip {
+  flex: none;
+  max-width: 180px;
+  min-height: 36px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.place-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.place-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .badge {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-radius: 4px;
-  padding: 1px 6px;
+  font-size: 15px;
 }
 
 .save-as {
