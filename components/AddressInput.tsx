@@ -22,15 +22,18 @@ interface Props {
   placeholder: string;
   value: Place | null;
   onChange: (place: Place | null) => void;
-  saved: SavedPlaces;
-  onSave: (slot: SavedSlot, place: Place) => void;
-  onOpenSheet: (request: SheetRequest) => void;
-  /** The place chosen in the other field; choosing the same one twice makes no route. */
-  other: Place | null;
   near?: LatLon;
+  /** The one-tap choices and the save options. Without them it is only an address search. */
+  planner?: {
+    saved: SavedPlaces;
+    onSave: (slot: SavedSlot, place: Place) => void;
+    onOpenSheet: (request: SheetRequest) => void;
+    /** The place chosen in the other field; choosing the same one twice makes no route. */
+    other: Place | null;
+  };
 }
 
-export function AddressInput({ label, placeholder, value, onChange, saved, onSave, onOpenSheet, other, near }: Props) {
+export function AddressInput({ label, placeholder, value, onChange, near, planner }: Props) {
   const inputId = useId();
   const listId = useId();
   const [text, setText] = useState(value?.name ?? "");
@@ -85,14 +88,14 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
   const needle = text.trim().toLowerCase();
   // Only while typing: before that the choices are the one-tap buttons under the field.
   const typing = typedRef.current && needle !== "";
-  const savedSuggestions: Suggestion[] = typing
-    ? allSaved(saved).flatMap((entry) => {
+  const savedSuggestions: Suggestion[] = planner && typing
+    ? allSaved(planner.saved).flatMap((entry) => {
         if (!entry.name.toLowerCase().includes(needle) && !entry.place.name.toLowerCase().includes(needle)) return [];
         const detail = entry.place.name === entry.name ? undefined : entry.place.name;
-        return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, saved) }];
+        return [{ key: `saved-${entry.id}`, place: { ...asPlace(entry), detail }, badge: iconOf(entry, planner.saved) }];
       })
     : [];
-  const hereSuggestion: Suggestion[] = typing && !isHere(value) && "your location".includes(needle) ? [{ key: "here", place: HERE, badge: "📍" }] : [];
+  const hereSuggestion: Suggestion[] = planner && typing && !isHere(value) && "your location".includes(needle) ? [{ key: "here", place: HERE, badge: "📍" }] : [];
   const suggestions: Suggestion[] = [
     ...hereSuggestion,
     ...savedSuggestions,
@@ -128,7 +131,7 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
     }
   }
 
-  const savedEntry = findByPlace(saved, value?.id);
+  const savedEntry = planner && findByPlace(planner.saved, value?.id);
 
   return (
     <div className="address">
@@ -154,9 +157,9 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
           }}
           onFocus={(e) => {
             setOpen(true);
-            // "Your location" is replaced as soon as the user types.
+            // "Your location", or the address being changed, is replaced as soon as the user types.
             const input = e.currentTarget;
-            if (isHere(value)) setTimeout(() => input.select(), 0);
+            if (isHere(value) || !planner) setTimeout(() => input.select(), 0);
           }}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
@@ -199,38 +202,13 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
           </ul>
         )}
       </div>
-      <div className="place-chips-row">
-        <div className="place-chips" role="group" aria-label={`Quick choices for ${label}`}>
-          {[
-            { key: "here", icon: "📍", name: HERE.name, place: HERE },
-            ...allSaved(saved).map((entry) => ({ key: entry.id, icon: iconOf(entry, saved), name: entry.name, place: asPlace(entry) })),
-          ].map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              className="place-chip"
-              aria-pressed={value?.id === chip.place.id}
-              disabled={other?.id === chip.place.id}
-              // Keep the tap on the button when the keyboard closes and the page moves.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pickChip(chip.place)}
-            >
-              <span aria-hidden="true">{chip.icon}</span> {chip.name}
-            </button>
-          ))}
-        </div>
-        {allSaved(saved).length > 0 && (
-          <button type="button" className="place-chips-edit" aria-label="Edit saved places" title="Edit saved places" onClick={() => onOpenSheet({ kind: "all" })}>
-            ✎
-          </button>
-        )}
-      </div>
-      {value && !isHere(value) && (
+      {planner && <PlaceChips label={label} value={value} planner={planner} onPick={pickChip} />}
+      {planner && value && !isHere(value) && (
         <div className="save-as">
           {savedEntry ? (
             <>
               <span>Saved as {savedEntry.name}</span>
-              <button type="button" className="link" onClick={() => onOpenSheet({ kind: "edit", id: savedEntry.id })}>
+              <button type="button" className="link" onClick={() => planner.onOpenSheet({ kind: "edit", id: savedEntry.id })}>
                 Edit
               </button>
             </>
@@ -244,18 +222,51 @@ export function AddressInput({ label, placeholder, value, onChange, saved, onSav
                   className="link"
                   onClick={() => {
                     // A wrong tap must not lose the address saved before.
-                    if (!saved[slot] || window.confirm(`Replace ${SLOT_NAME[slot]} (${saved[slot].place.name})?`)) onSave(slot, value);
+                    const old = planner.saved[slot];
+                    if (!old || window.confirm(`Replace ${SLOT_NAME[slot]} (${old.place.name})?`)) planner.onSave(slot, value);
                   }}
                 >
                   {SLOT_NAME[slot]}
                 </button>
               ))}
-              <button type="button" className="link" onClick={() => onOpenSheet({ kind: "new", place: value })}>
+              <button type="button" className="link" onClick={() => planner.onOpenSheet({ kind: "new", place: value })}>
                 Other…
               </button>
             </>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+function PlaceChips({ label, value, planner, onPick }: { label: string; value: Place | null; planner: NonNullable<Props["planner"]>; onPick: (place: Place) => void }) {
+  const entries = allSaved(planner.saved);
+  return (
+    <div className="place-chips-row">
+      <div className="place-chips" role="group" aria-label={`Quick choices for ${label}`}>
+        {[
+          { key: "here", icon: "📍", name: HERE.name, place: HERE },
+          ...entries.map((entry) => ({ key: entry.id, icon: iconOf(entry, planner.saved), name: entry.name, place: asPlace(entry) })),
+        ].map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            className="place-chip"
+            aria-pressed={value?.id === chip.place.id}
+            disabled={planner.other?.id === chip.place.id}
+            // Keep the tap on the button when the keyboard closes and the page moves.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(chip.place)}
+          >
+            <span aria-hidden="true">{chip.icon}</span> {chip.name}
+          </button>
+        ))}
+      </div>
+      {entries.length > 0 && (
+        <button type="button" className="place-chips-edit" aria-label="Edit saved places" title="Edit saved places" onClick={() => planner.onOpenSheet({ kind: "all" })}>
+          ✎
+        </button>
       )}
     </div>
   );

@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Place } from "@/lib/contract";
+import type { LatLon, Place } from "@/lib/contract";
 import {
   allSaved,
   DEFAULT_ICON,
   iconOf,
-  lastEmoji,
   newId,
   putList,
   putPlace,
@@ -17,27 +16,34 @@ import {
   type SavedList,
   type SavedPlace,
   type SavedPlaces,
+  type SavedSlot,
 } from "@/lib/saved-places";
+import { AddressInput } from "./AddressInput";
 
-/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. */
-const SUGGESTED_ICONS = ["🏠", "💼", "🏢", "🧽", "🧹", "🛠️", "🏫", "🏥", "🛒", "☕", "🍽️", "🏋️", "🌳", "🚲", "❤️", "⭐"];
+/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The last tile opens the rest. */
+const SUGGESTED_ICONS = ["⭐", "❤️", "🏠", "💼", "☕", "🛒", "🍽️", "🏢", "🏫", "🏋️", "🌳", "🚲", "🧽", "🛠️", "🏥"];
+const ALL_EMOJI_ICON = "😀";
+const EMOJI_URL = "/emoji.json";
 const NEW_LIST = "new";
 const NAME_MAX = 40;
 
 /** What the sheet opens on. */
-export type SheetRequest = { kind: "all" } | { kind: "new"; place: Place } | { kind: "edit"; id: string };
+export type SheetRequest = { kind: "all" } | { kind: "new"; place?: Place; slot?: SavedSlot } | { kind: "edit"; id: string };
 
 type View = SheetRequest | { kind: "list"; id?: string };
 
 interface Props {
   request: SheetRequest;
   saved: SavedPlaces;
+  /** Biases the address search towards what the map is showing. */
+  near?: LatLon;
   onChange: (next: SavedPlaces) => void;
   onClose: () => void;
 }
 
-export function SavedPlacesSheet({ request, saved, onChange, onClose }: Props) {
+export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Props) {
   const [view, setView] = useState<View>(request);
+  const [openLists, setOpenLists] = useState<ReadonlySet<string>>(new Set());
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -61,15 +67,27 @@ export function SavedPlacesSheet({ request, saved, onChange, onClose }: Props) {
         onClose();
       }}
     >
-      {view.kind === "all" && <AllPlaces saved={saved} onOpen={setView} onClose={onClose} />}
+      {view.kind === "all" && (
+        <AllPlaces
+          saved={saved}
+          openLists={openLists}
+          onToggleList={(id) => setOpenLists(toggled(openLists, id))}
+          onOpen={setView}
+          onClose={onClose}
+        />
+      )}
       {(view.kind === "new" || editing) && (
         <PlaceForm
           key={editing?.id ?? "new"}
           saved={saved}
           entry={editing}
-          place={view.kind === "new" ? view.place : editing!.place}
-          onSave={(next) => {
+          slot={view.kind === "new" ? view.slot : undefined}
+          initialPlace={view.kind === "new" ? view.place : undefined}
+          near={near}
+          onSave={(next, listId) => {
             onChange(next);
+            // Show where the place went.
+            if (listId && !openLists.has(listId)) setOpenLists(toggled(openLists, listId));
             back();
           }}
           onCancel={back}
@@ -91,7 +109,13 @@ export function SavedPlacesSheet({ request, saved, onChange, onClose }: Props) {
   );
 }
 
-function Header({ title, cancel, onCancel, done }: { title: string; cancel: string; onCancel: () => void; done?: boolean }) {
+function toggled(set: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+function Header({ title, cancel, onCancel, canSave }: { title: string; cancel: string; onCancel: () => void; canSave?: boolean }) {
   // Cancel comes first: the dialog focuses its first control, and a text field there would open the phone's keyboard.
   return (
     <header className="sheet-head">
@@ -99,12 +123,30 @@ function Header({ title, cancel, onCancel, done }: { title: string; cancel: stri
         {cancel}
       </button>
       <h2>{title}</h2>
-      {done ? <button type="submit" className="link sheet-done">Save</button> : <span />}
+      {canSave === undefined ? (
+        <span />
+      ) : (
+        <button type="submit" className="link sheet-done" disabled={!canSave}>
+          Save
+        </button>
+      )}
     </header>
   );
 }
 
-function AllPlaces({ saved, onOpen, onClose }: { saved: SavedPlaces; onOpen: (view: View) => void; onClose: () => void }) {
+function AllPlaces({
+  saved,
+  openLists,
+  onToggleList,
+  onOpen,
+  onClose,
+}: {
+  saved: SavedPlaces;
+  openLists: ReadonlySet<string>;
+  onToggleList: (id: string) => void;
+  onOpen: (view: View) => void;
+  onClose: () => void;
+}) {
   const row = (entry: SavedPlace) => (
     <li key={entry.id}>
       <button type="button" className="sheet-row" onClick={() => onOpen({ kind: "edit", id: entry.id })}>
@@ -116,32 +158,56 @@ function AllPlaces({ saved, onOpen, onClose }: { saved: SavedPlaces; onOpen: (vi
       </button>
     </li>
   );
-  const unset = SLOTS.filter((slot) => !saved[slot]);
   const inList = (id?: string) => saved.places.filter((e) => e.listId === id);
 
   return (
     <div className="sheet-body">
       <Header title="Saved places" cancel="Close" onCancel={onClose} />
       <ul className="sheet-rows">
-        {SLOTS.map((slot) => saved[slot] && row(saved[slot]))}
+        {SLOTS.map((slot) =>
+          saved[slot] ? (
+            row(saved[slot])
+          ) : (
+            <li key={slot}>
+              <button type="button" className="sheet-row" onClick={() => onOpen({ kind: "new", slot })}>
+                <span className="sheet-icon" aria-hidden="true">{iconOf({ id: slot }, saved)}</span>
+                <span className="sheet-text">
+                  <span>{SLOT_NAME[slot]}</span>
+                  <span className="muted small">Not set</span>
+                </span>
+              </button>
+            </li>
+          ),
+        )}
         {inList(undefined).map(row)}
       </ul>
-      {saved.lists.map((list) => (
-        <section key={list.id}>
-          <button type="button" className="sheet-list-head" onClick={() => onOpen({ kind: "list", id: list.id })}>
-            <span aria-hidden="true">{list.icon}</span> {list.name}
-            <span className="muted small">Edit</span>
-          </button>
-          <ul className="sheet-rows">{inList(list.id).map(row)}</ul>
-        </section>
-      ))}
-      <p className="muted small">
-        To save a place, look it up in From or To and tap Save.
-        {unset.length > 0 && ` ${unset.map((slot) => SLOT_NAME[slot]).join(" and ")} not set yet.`}
-      </p>
-      <button type="button" className="link" onClick={() => onOpen({ kind: "list" })}>
-        New list
-      </button>
+      {saved.lists.map((list) => {
+        const open = openLists.has(list.id);
+        const places = inList(list.id);
+        return (
+          <section key={list.id}>
+            <div className="sheet-list-head">
+              <button type="button" aria-expanded={open} onClick={() => onToggleList(list.id)}>
+                <span className="sheet-chevron" aria-hidden="true">›</span>
+                <span aria-hidden="true">{list.icon}</span> {list.name}
+                <span className="muted small">{places.length}</span>
+              </button>
+              <button type="button" className="link muted small" onClick={() => onOpen({ kind: "list", id: list.id })} aria-label={`Edit the list ${list.name}`}>
+                Edit
+              </button>
+            </div>
+            {open && <ul className="sheet-rows">{places.map(row)}</ul>}
+          </section>
+        );
+      })}
+      <div className="sheet-actions">
+        <button type="button" className="link" onClick={() => onOpen({ kind: "new" })}>
+          New place
+        </button>
+        <button type="button" className="link" onClick={() => onOpen({ kind: "list" })}>
+          New list
+        </button>
+      </div>
       <p className="muted small">Saved only in this browser.</p>
     </div>
   );
@@ -150,28 +216,44 @@ function AllPlaces({ saved, onOpen, onClose }: { saved: SavedPlaces; onOpen: (vi
 function PlaceForm({
   saved,
   entry,
-  place,
+  slot,
+  initialPlace,
+  near,
   onSave,
   onCancel,
 }: {
   saved: SavedPlaces;
   entry?: SavedPlace;
-  place: Place;
-  onSave: (next: SavedPlaces) => void;
+  /** Home or Work, when not set yet. */
+  slot?: SavedSlot;
+  initialPlace?: Place;
+  near?: LatLon;
+  onSave: (next: SavedPlaces, listId?: string) => void;
   onCancel: () => void;
 }) {
-  const fixedName = entry?.id === "home" || entry?.id === "work";
-  const [name, setName] = useState(entry?.name ?? place.name);
+  const id = entry?.id ?? slot;
+  const fixedName = id === "home" || id === "work";
+  const [place, setPlace] = useState<Place | null>(entry?.place ?? initialPlace ?? null);
+  const [name, setName] = useState(entry?.name ?? initialPlace?.name ?? "");
   const [icon, setIcon] = useState(entry?.icon);
   const [listId, setListId] = useState(entry?.listId ?? "");
   const [listName, setListName] = useState("");
+  // A name that is just the address follows a new address.
+  const addressName = useRef(place?.name);
   const list = saved.lists.find((l) => l.id === listId);
-  const shown = icon ?? (entry && !list ? iconOf({ ...entry, listId: undefined }, saved) : (list?.icon ?? DEFAULT_ICON));
-  const ready = name.trim() !== "" && (listId !== NEW_LIST || listName.trim() !== "");
+  const shown = iconOf({ id: id ?? "", icon, listId: list?.id }, saved);
+  const ready = place !== null && (fixedName || name.trim() !== "") && (listId !== NEW_LIST || listName.trim() !== "");
+
+  function changeAddress(next: Place | null) {
+    setPlace(next);
+    if (!next) return;
+    if (name.trim() === "" || name === addressName.current) setName(next.name);
+    addressName.current = next.name;
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!ready) return;
+    if (!ready || !place) return;
     let next = saved;
     let inList: string | undefined = list?.id;
     // A new list takes this place's icon, and the place then follows the list.
@@ -182,19 +264,20 @@ function PlaceForm({
     const own = listId === NEW_LIST ? undefined : icon;
     onSave(
       putPlace(next, {
-        id: entry?.id ?? newId(),
+        id: id ?? newId(),
         name: name.trim(),
         place,
         ...(own ? { icon: own } : {}),
         ...(inList ? { listId: inList } : {}),
       }),
+      inList,
     );
   }
 
   return (
     <form className="sheet-body" onSubmit={submit}>
-      <Header title={entry ? "Edit place" : "Save place"} cancel="Cancel" onCancel={onCancel} done />
-      <p className="muted small">{place.name}</p>
+      <Header title={entry ? `Edit ${fixedName ? entry.name : "place"}` : fixedName ? `Set ${SLOT_NAME[slot!]}` : "Save place"} cancel="Cancel" onCancel={onCancel} canSave={ready} />
+      <AddressInput label="Address" placeholder="Address or station" value={place} onChange={changeAddress} near={near} />
       {!fixedName && (
         <label className="sheet-field">
           Name
@@ -264,7 +347,7 @@ function ListForm({
 
   return (
     <form className="sheet-body" onSubmit={submit}>
-      <Header title={list ? "Edit list" : "New list"} cancel="Cancel" onCancel={onCancel} done />
+      <Header title={list ? "Edit list" : "New list"} cancel="Cancel" onCancel={onCancel} canSave={name.trim() !== ""} />
       <label className="sheet-field">
         Name
         <input required value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
@@ -287,42 +370,114 @@ function ListForm({
 }
 
 function IconPicker({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
-  const [notEmoji, setNotEmoji] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const other = !SUGGESTED_ICONS.includes(value);
 
   return (
     <div className="sheet-field">
       Icon
-      <div className="icon-grid" role="group" aria-label="Suggested icons">
+      <div className="icon-grid" role="group" aria-label="Icons">
         {SUGGESTED_ICONS.map((icon) => (
           <button
             key={icon}
             type="button"
             aria-pressed={icon === value}
             onClick={() => {
-              setNotEmoji(false);
+              setBrowsing(false);
               onChange(icon);
             }}
           >
             {icon}
           </button>
         ))}
+        <button type="button" aria-label="All emoji" aria-pressed={other} aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>
+          {other ? value : ALL_EMOJI_ICON}
+        </button>
       </div>
-      <label className="sheet-field">
-        <span className="muted small">Or any emoji: on an iPhone, tap the 😀 or 🌐 key on the keyboard</span>
-        <input
-          className="icon-input"
-          value={SUGGESTED_ICONS.includes(value) ? "" : value}
-          autoComplete="off"
-          aria-invalid={notEmoji}
-          onChange={(e) => {
-            // One emoji only: a new one replaces the old one, and anything else is ignored.
-            const emoji = lastEmoji(e.target.value);
-            setNotEmoji(!emoji && e.target.value !== "");
-            if (emoji) onChange(emoji);
+      {browsing && (
+        <EmojiBrowser
+          onPick={(icon) => {
+            setBrowsing(false);
+            onChange(icon);
           }}
         />
-      </label>
-      {notEmoji && <span className="error small">Only an emoji works here.</span>}
+      )}
+    </div>
+  );
+}
+
+interface EmojiGroup {
+  name: string;
+  emoji: string[];
+}
+
+/** Every emoji, as on the phone's emoji keyboard: a website can't open that keyboard itself. */
+function EmojiBrowser({ onPick }: { onPick: (icon: string) => void }) {
+  const [groups, setGroups] = useState<EmojiGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(EMOJI_URL, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<EmojiGroup[]>;
+      })
+      .then(setGroups)
+      .catch((err: Error) => {
+        if (err.name !== "AbortError") setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    rootRef.current?.scrollIntoView({ block: "nearest" });
+  }, [groups]);
+
+  if (failed) return <p className="error small">Couldn&apos;t load the emoji. Tap the icon to close this, then try again.</p>;
+  if (!groups) return <p className="muted small">Loading…</p>;
+
+  return (
+    <div className="emoji-browser" ref={rootRef}>
+      <div className="emoji-tabs">
+        {groups.map((group, i) => (
+          <button
+            key={group.name}
+            type="button"
+            aria-label={group.name}
+            onClick={() => {
+              const section = scrollRef.current?.children[i] as HTMLElement | undefined;
+              if (section && scrollRef.current) scrollRef.current.scrollTop = section.offsetTop;
+            }}
+          >
+            {group.emoji[0]}
+          </button>
+        ))}
+      </div>
+      <div
+        className="emoji-scroll"
+        ref={scrollRef}
+        // One listener for about 1,700 buttons.
+        onClick={(e) => {
+          const button = (e.target as HTMLElement).closest("button");
+          if (button?.textContent) onPick(button.textContent);
+        }}
+      >
+        {groups.map((group) => (
+          <section key={group.name} aria-label={group.name}>
+            <h3 className="muted small">{group.name}</h3>
+            <div className="emoji-grid">
+              {group.emoji.map((emoji) => (
+                <button key={emoji} type="button">
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
