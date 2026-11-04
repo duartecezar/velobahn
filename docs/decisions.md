@@ -493,6 +493,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 **After v1.0**, not ordered:
 
 - multi-stop trips (below);
+- train carriages: where to board and how full each one is (below), depending on data;
 - elevation profile and road-type breakdown (§14);
 - U-Bahn live elevator status, depending on the reply in §9;
 - "Learn my speed" (opt-in);
@@ -513,6 +514,11 @@ As in Google Maps, but simpler. Today Home and Work can be saved, but only appea
 - A place to rename, change or delete saved places.
 - Stored on the device only (P10), so nothing about these places reaches a server until a route is requested. They are lost if the browser's data is cleared, and the home-screen app and Safari may keep separate copies ⚠️. Sync across devices stays in Phase 2.
 
+**Icons, checked on 2026-11-04.** The owner wants to choose any icon, preferably in the iPhone style. Recommended: the device's own emoji, which the system draws, so the app ships no icon files; on an iPhone they appear in Apple's style.
+
+- ⚠️ Apple's SF Symbols appear to be limited to Apple platforms, so not usable on the web. This comes from a forum reply, not from the licence text.
+- ✅ Google's Material Symbols are free to use (Apache 2.0), but single-colour. They remain an option if emoji fall short.
+
 ### Departures (owner's request, 2026-11-04; v0.3.1)
 
 As in Google Maps: tap a station to see what leaves next.
@@ -524,6 +530,23 @@ As in Google Maps: tap a station to see what leaves next.
 - ⚠️ Some trams showed a real-time departure 20–25 min after the scheduled one. Compare with Google Maps or the BVG before trusting the delays (see R3).
 
 **To build:** a server route with its own cache and daily limit, like `/plan`; the network file already has every S-Bahn and U-Bahn station with its position. The Transitous usage question (§11, action 3) matters more with every new kind of call.
+
+### Train carriages (owner's idea, 2026-11-04; not scheduled until the checks below)
+
+Two wishes: where on the train to board so you get off next to the exit, and how full each carriage is (green: many seats; yellow: few seats; red: no seats and crowded).
+
+**Where to board.** No ready source found.
+
+- Transitous does not return this. The owner has seen it in Google Maps; our search only found a Japan example ⚠️, not one for Berlin.
+- Two iPhone apps offer it for Berlin (Berlin S+U Bahn Exit, Berlin Subway), but their data source is not stated, and we should not copy it without permission.
+- Option: estimate front, middle or end from OpenStreetMap, using the platform, the exit or elevator, and the direction of travel. This would point to the elevator, which matters more here than in Google Maps, so it fits after v0.5. ⚠️ Not checked: OpenStreetMap coverage, and where shorter trains stop along the platform.
+
+**How full each carriage is.** The data exists for part of the S-Bahn, but we found no way to get it.
+
+- ✅ S-Bahn Berlin measures this per carriage with its Lightgate sensors and shows the same three colours on platform displays. It covered 14 stations in September 2026, with 50 planned by the end of 2026.
+- Its page mentions no app, API or open data, and says the operators want to evaluate the data first. Do not scrape it. The way forward is to ask S-Bahn Berlin (§11).
+- Nothing found for the U-Bahn. Transitous returned no occupancy in the departures check.
+- ⚠️ Not checked: whether the VBB real-time feed fills the standard occupancy fields of GTFS-Realtime, which can hold one value per carriage.
 
 ### Multi-stop trips (owner's idea, 2026-11-04; after v1.0)
 
@@ -562,6 +585,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner | Open |
 | 6 | Pick the 3 real routes for the acceptance test. | Owner | Open |
 | 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Open |
+| 8 | Optional: ask S-Bahn Berlin whether its per-carriage occupancy data can be used (§10, Train carriages). Claude can draft the message. | Owner (Claude drafts) | Open |
 
 ## 12. Decision history
 
@@ -742,6 +766,12 @@ Checked on 2026-10-28 unless marked 🔎 (taken from research, not re-opened).
 - brokenlifts.org: https://brokenlifts.org/ and https://brokenlifts.org/contact
 - SOZIALHELDEN Impressum: https://sozialhelden.de/impressum/
 - accessibility.cloud API docs: https://github.com/sozialhelden/accessibility-cloud/blob/master/app/docs/json-api.md
+- S-Bahn Berlin Lightgate occupancy display (2026-11-04): https://sbahn.berlin/das-unternehmen/informations-verkehrstechnik/auslastung/
+- Google Material Symbols, Apache 2.0 (2026-11-04): https://github.com/google/material-design-icons
+- SF Symbols licence question, forum reply only (2026-11-04): https://developer.apple.com/forums/thread/757407
+- Berlin S+U Bahn Exit, App Store listing (2026-11-04): https://apps.apple.com/us/app/id1523307694
+- 🔎 Berlin Subway, App Store listing: https://apps.apple.com/us/app/-/id455969190
+- 🔎 GTFS-Realtime per-carriage occupancy: https://developers.google.com/transit/gtfs-realtime/examples/vehicle-positions
 - 🔎 VBB elevator information: https://www.vbb.de/barrierefrei-unterwegs/aufzuege/
 - 🔎 VBB GTFS-RT: https://production.gtfsrt.vbb.de
 - 🔎 VBB datasets: https://unternehmen.vbb.de/en/digital-services/datasets/
