@@ -6,6 +6,9 @@ import type * as maplibregl from "maplibre-gl";
 const SOURCE = "saved-places";
 const LAYER = "saved-places";
 const ICON_PX = 28;
+const EMOJI_PX = 16;
+/** Sharp on the newest phones, which draw 3 pixels per point. */
+const PIXEL_RATIO = 3;
 
 export interface MapSavedPlace {
   id: string;
@@ -15,9 +18,36 @@ export interface MapSavedPlace {
   lon: number;
 }
 
-/** The emoji on a white circle, so it reads on any part of the map. */
+/**
+ * The emoji, cropped to what it actually draws. Emoji fonts leave different space around
+ * each sign and sit differently on the text baseline, so text alignment can't centre them.
+ */
+function croppedEmoji(emoji: string): { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number } | null {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size * 2;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(emoji, size, size);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let [left, top, right, bottom] = [canvas.width, canvas.height, -1, -1];
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if (data[(y * canvas.width + x) * 4 + 3] < 16) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  return right < 0 ? null : { canvas, x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/** The emoji centred on a white circle, so it reads on any part of the map. */
 function iconImage(emoji: string): { width: number; height: number; data: Uint8ClampedArray } {
-  const ratio = 2;
+  const ratio = PIXEL_RATIO;
   const size = ICON_PX * ratio;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
@@ -29,10 +59,14 @@ function iconImage(emoji: string): { width: number; height: number; data: Uint8C
   ctx.arc(size / 2, size / 2, size / 2 - ratio, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  ctx.font = `${16 * ratio}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(emoji, size / 2, size / 2 + ratio);
+  const glyph = croppedEmoji(emoji);
+  if (glyph) {
+    // Scaled by its longest side, so any shape stays inside the circle.
+    const scale = (EMOJI_PX * ratio) / Math.max(glyph.width, glyph.height);
+    const [width, height] = [glyph.width * scale, glyph.height * scale];
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(glyph.canvas, glyph.x, glyph.y, glyph.width, glyph.height, (size - width) / 2, (size - height) / 2, width, height);
+  }
   return { width: size, height: size, data: ctx.getImageData(0, 0, size, size).data };
 }
 
@@ -67,7 +101,7 @@ export function addSavedPlacesLayer(map: maplibregl.Map, beforeRoute: string) {
 export function setSavedPlaces(map: maplibregl.Map, places: MapSavedPlace[]) {
   for (const { icon } of places) {
     const image = `saved-${icon}`;
-    if (!map.hasImage(image)) map.addImage(image, iconImage(icon), { pixelRatio: 2 });
+    if (!map.hasImage(image)) map.addImage(image, iconImage(icon), { pixelRatio: PIXEL_RATIO });
   }
   (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData({
     type: "FeatureCollection",
