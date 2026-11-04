@@ -13,6 +13,7 @@ v0.2.4 (2026-11-03): fixes the trip screen on iPhone (stretched map, banner and 
 v0.2.5 (2026-11-04): the train to take stands out from the other lines; the bike route is indigo, so it no longer looks like the S3.
 v0.2.6 (2026-11-04): S-Bahn and U-Bahn lines and signs stay on the map until the towns around Berlin appear, with bigger signs and no road numbers.
 v0.2.7 (2026-11-04): the S-Bahn and U-Bahn network follows Google Maps: thin lines first, small signs only when zoomed in.
+v0.2.8 (2026-11-04): saved places. Home, Work and your own places are one tap away under the address fields, each with a name and an emoji icon that also shows on the map, grouped in simple lists and stored only in your browser.
 
 ## Running locally
 
