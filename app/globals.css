@@ -108,6 +108,10 @@ input {
   .map {
     grid-row: 1;
   }
+  /* Above the sheet's rounded top, which overlaps the map by 14px. */
+  .app:not(.trip-mode) .maplibregl-ctrl-bottom-right {
+    bottom: 14px;
+  }
   .panel {
     grid-row: 2;
     position: relative;
@@ -336,6 +340,11 @@ header p {
   align-self: flex-start;
 }
 
+button.link:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .sheet-head {
   position: sticky;
   top: 0;
@@ -368,7 +377,7 @@ header p {
 }
 
 .sheet-row,
-.sheet-list-head {
+.sheet-list-head > button:first-child {
   width: 100%;
   display: flex;
   align-items: center;
@@ -382,14 +391,38 @@ header p {
 }
 
 .sheet-list-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sheet-list-head > button:first-child {
+  flex: 1;
+  min-width: 0;
   gap: 8px;
-  min-height: 44px;
   font-weight: 700;
 }
 
 .sheet-list-head .muted {
-  margin-left: auto;
   font-weight: 400;
+}
+
+/* Points right when closed, down when open. */
+.sheet-chevron {
+  width: 16px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 150ms ease;
+}
+
+[aria-expanded="true"] > .sheet-chevron {
+  transform: rotate(90deg);
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 20px;
 }
 
 .sheet-icon {
@@ -453,6 +486,56 @@ header p {
 
 .icon-grid button[aria-pressed="true"] {
   border-color: var(--accent);
+}
+
+/* All emoji, in the place of the phone's keyboard. */
+.emoji-browser {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  font-weight: 400;
+}
+
+.emoji-tabs {
+  display: flex;
+  background: var(--surface);
+}
+
+.emoji-tabs button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.emoji-scroll {
+  position: relative;
+  height: 260px;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.emoji-scroll h3 {
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+}
+
+.emoji-grid button {
+  aspect-ratio: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 26px;
+  cursor: pointer;
 }
 
 .sheet-delete {
@@ -543,20 +626,6 @@ button.link {
 .primary:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.commute {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pill {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 6px 12px;
-  cursor: pointer;
 }
 
 /* Results */

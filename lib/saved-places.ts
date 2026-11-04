@@ -54,11 +54,6 @@ export function singleEmoji(text: string): string | null {
   return all.length === 1 && isEmoji(all[0]) ? all[0] : null;
 }
 
-/** The last emoji typed, so a new one replaces the old one in the field. */
-export function lastEmoji(text: string): string | null {
-  return graphemes(text).filter(isEmoji).pop() ?? null;
-}
-
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
@@ -144,7 +139,7 @@ export function allSaved(saved: SavedPlaces): SavedPlace[] {
   return [saved.home, saved.work, ...own.map(({ e }) => e)].filter((e) => e !== undefined);
 }
 
-export function iconOf(entry: SavedPlace, saved: SavedPlaces): string {
+export function iconOf(entry: Pick<SavedPlace, "id" | "icon" | "listId">, saved: SavedPlaces): string {
   if (entry.icon) return entry.icon;
   if (entry.id === "home" || entry.id === "work") return SLOT_ICON[entry.id];
   return saved.lists.find((l) => l.id === entry.listId)?.icon ?? DEFAULT_ICON;

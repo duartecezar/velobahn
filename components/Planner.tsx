@@ -253,14 +253,6 @@ export function Planner() {
     setTripItinerary(null);
     setGps(null);
   }
-  const commute =
-    saved.home && saved.work
-      ? [
-          { label: "Home → Work", from: asPlace(saved.home), to: asPlace(saved.work) },
-          { label: "Work → Home", from: asPlace(saved.work), to: asPlace(saved.home) },
-        ]
-      : [];
-
   return (
     <div className={trip ? "app trip-mode" : "app"}>
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
@@ -271,25 +263,6 @@ export function Planner() {
             <p className="muted">Ride, take the train with your bike, ride again.</p>
           </header>
 
-          {commute.length > 0 && (
-            <div className="commute">
-              {commute.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  className="pill"
-                  onClick={() => {
-                    setFrom(c.from);
-                    setTo(c.to);
-                    clearResults();
-                  }}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          )}
-
           <form onSubmit={search} className="form">
             <AddressInput
               label="From"
@@ -299,11 +272,8 @@ export function Planner() {
                 setFrom(p);
                 clearResults();
               }}
-              saved={saved}
-              onSave={saveAs}
-              onOpenSheet={setSheet}
-              other={to}
               near={to && isLocated(to) ? to : center}
+              planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: to }}
             />
             <button type="button" className="swap" onClick={swap} aria-label="Swap start and destination" title="Swap">
               ⇅
@@ -316,11 +286,8 @@ export function Planner() {
                 setTo(p);
                 clearResults();
               }}
-              saved={saved}
-              onSave={saveAs}
-              onOpenSheet={setSheet}
-              other={from}
               near={from && isLocated(from) ? from : center}
+              planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: from }}
             />
             <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
             <button type="submit" className="primary" disabled={!from || !to || status.kind === "loading"}>
@@ -380,7 +347,7 @@ export function Planner() {
             </a>
             .
           </footer>
-          {sheet && <SavedPlacesSheet request={sheet} saved={saved} onChange={updateSaved} onClose={() => setSheet(null)} />}
+          {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
         </aside>
       )}
 
