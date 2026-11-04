@@ -507,7 +507,11 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 
 ### Saved places (owner's request, 2026-11-04; v0.2.8)
 
-As in Google Maps, but simpler. Today Home and Work can be saved, but only appear as a small shortcut.
+As in Google Maps, but simpler.
+
+**Shipped on 2026-11-04** (PR #14). Not yet checked on a real iPhone ⚠️. The emoji icons and simple lists were built as recommendations and still need the owner's confirmation. Limits for now: a new place can only be started from an address in From or To; Home and Work have fixed names; changing a place's address means saving it again.
+
+**As specified:**
 
 - One-tap choices right under the address fields, next to "Your location", so an address is never typed twice.
 - Save any place with a name and an icon (Home has a house; own places can use any emoji), grouped in simple lists. The icon shows on the map.
