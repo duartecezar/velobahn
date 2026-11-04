@@ -9,6 +9,7 @@ import {
   allSaved,
   asPlace,
   findByPlace,
+  iconOf,
   loadSavedPlaces,
   NO_SAVED_PLACES,
   setSlot,
@@ -19,6 +20,7 @@ import {
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
 import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
+import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
@@ -208,6 +210,16 @@ export function Planner() {
 
   const itineraries = status.kind === "done" ? status.itineraries : [];
   const selectedItinerary = itineraries[selected] ?? null;
+  // Not while riding, to keep that map clear; and not under the start and destination markers.
+  const savedOnMap = useMemo<MapSavedPlace[]>(
+    () =>
+      trip
+        ? []
+        : allSaved(saved)
+            .filter((e) => e.place.id !== from?.id && e.place.id !== to?.id)
+            .map((e) => ({ id: e.id, name: e.name, icon: iconOf(e, saved), lat: e.place.lat, lon: e.place.lon })),
+    [saved, from?.id, to?.id, trip],
+  );
   const alternatives = useMemo<Alternative[]>(
     () => itineraries.flatMap((itinerary, index) => (index === selected ? [] : [{ index, itinerary }])),
     [itineraries, selected],
@@ -378,6 +390,7 @@ export function Planner() {
         onSelect={setSelected}
         from={from && isLocated(from) ? from : null}
         to={to && isLocated(to) ? to : null}
+        savedPlaces={savedOnMap}
         onCenterChange={setCenter}
         rider={gps}
         trip={trip}

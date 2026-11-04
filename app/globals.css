@@ -332,6 +332,10 @@ header p {
   margin: 0;
 }
 
+.sheet-body > button.link {
+  align-self: flex-start;
+}
+
 .sheet-head {
   position: sticky;
   top: 0;
