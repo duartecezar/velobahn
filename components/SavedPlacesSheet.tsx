@@ -20,9 +20,8 @@ import {
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 
-/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The last tile opens the rest. */
+/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The smiley button opens the rest. */
 const SUGGESTED_ICONS = ["⭐", "❤️", "🏠", "💼", "☕", "🛒", "🍽️", "🏢", "🏫", "🏋️", "🌳", "🚲", "🧽", "🛠️", "🏥"];
-const ALL_EMOJI_ICON = "😀";
 const EMOJI_URL = "/emoji.json";
 const NEW_LIST = "new";
 const NAME_MAX = 40;
@@ -375,7 +374,10 @@ function IconPicker({ value, onChange }: { value: string; onChange: (icon: strin
 
   return (
     <div className="sheet-field">
-      Icon
+      <span>
+        Icon{" "}
+        {other && <span className="icon-current">{value}</span>}
+      </span>
       <div className="icon-grid" role="group" aria-label="Icons">
         {SUGGESTED_ICONS.map((icon) => (
           <button
@@ -390,8 +392,13 @@ function IconPicker({ value, onChange }: { value: string; onChange: (icon: strin
             {icon}
           </button>
         ))}
-        <button type="button" aria-label="All emoji" aria-pressed={other} aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>
-          {other ? value : ALL_EMOJI_ICON}
+        <button type="button" className="icon-more" aria-label="All emoji" aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <circle cx="9" cy="10" r="1.3" fill="currentColor" />
+            <circle cx="15" cy="10" r="1.3" fill="currentColor" />
+            <path d="M8 14.5c.9 1.6 2.3 2.4 4 2.4s3.1-.8 4-2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       {browsing && (

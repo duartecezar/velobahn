@@ -488,6 +488,28 @@ button.link:disabled {
   border-color: var(--accent);
 }
 
+/* Round and single-colour, like the edit button, so it reads as a button and not as one more icon to pick. */
+.icon-grid button.icon-more {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--fg);
+}
+
+.icon-more svg {
+  width: 24px;
+  height: 24px;
+}
+
+.icon-more[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+.icon-current {
+  font-size: 18px;
+  font-weight: 400;
+}
+
 /* All emoji, in the place of the phone's keyboard. */
 .emoji-browser {
   border: 1px solid var(--border);
