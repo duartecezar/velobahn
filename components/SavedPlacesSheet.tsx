@@ -20,12 +20,15 @@ import {
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 
-/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The last tile opens the rest. */
+/** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The smiley button opens the rest. */
 const SUGGESTED_ICONS = ["⭐", "❤️", "🏠", "💼", "☕", "🛒", "🍽️", "🏢", "🏫", "🏋️", "🌳", "🚲", "🧽", "🛠️", "🏥"];
-const ALL_EMOJI_ICON = "😀";
 const EMOJI_URL = "/emoji.json";
 const NEW_LIST = "new";
 const NAME_MAX = 40;
+/** How far a finger moves before the direction is decided. */
+const SWIPE_START_PX = 8;
+/** Dragged this share of the row's width, letting go asks to delete. */
+const SWIPE_DELETE_SHARE = 0.5;
 
 /** What the sheet opens on. */
 export type SheetRequest = { kind: "all" } | { kind: "new"; place?: Place; slot?: SavedSlot } | { kind: "edit"; id: string };
@@ -72,6 +75,7 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
           saved={saved}
           openLists={openLists}
           onToggleList={(id) => setOpenLists(toggled(openLists, id))}
+          onDelete={(id) => onChange(removePlace(saved, id))}
           onOpen={setView}
           onClose={onClose}
         />
@@ -138,24 +142,37 @@ function AllPlaces({
   saved,
   openLists,
   onToggleList,
+  onDelete,
   onOpen,
   onClose,
 }: {
   saved: SavedPlaces;
   openLists: ReadonlySet<string>;
   onToggleList: (id: string) => void;
+  onDelete: (id: string) => void;
   onOpen: (view: View) => void;
   onClose: () => void;
 }) {
+  // One row at a time asks for confirmation.
+  const [confirming, setConfirming] = useState<string | null>(null);
   const row = (entry: SavedPlace) => (
     <li key={entry.id}>
-      <button type="button" className="sheet-row" onClick={() => onOpen({ kind: "edit", id: entry.id })}>
-        <span className="sheet-icon" aria-hidden="true">{iconOf(entry, saved)}</span>
-        <span className="sheet-text">
-          <span>{entry.name}</span>
-          <span className="muted small">{entry.place.name}</span>
-        </span>
-      </button>
+      <SwipeRow
+        confirming={confirming === entry.id}
+        onConfirming={(asking) => setConfirming(asking ? entry.id : null)}
+        onDelete={() => {
+          setConfirming(null);
+          onDelete(entry.id);
+        }}
+      >
+        <button type="button" className="sheet-row" onClick={() => onOpen({ kind: "edit", id: entry.id })}>
+          <span className="sheet-icon" aria-hidden="true">{iconOf(entry, saved)}</span>
+          <span className="sheet-text">
+            <span>{entry.name}</span>
+            <span className="muted small">{entry.place.name}</span>
+          </span>
+        </button>
+      </SwipeRow>
     </li>
   );
   const inList = (id?: string) => saved.places.filter((e) => e.listId === id);
@@ -209,6 +226,117 @@ function AllPlaces({
         </button>
       </div>
       <p className="muted small">Saved only in this browser.</p>
+    </div>
+  );
+}
+
+/**
+ * Swipe left to delete, as in Gmail: the row follows the finger over a red panel, springs
+ * back if let go early, and asks before deleting if dragged far enough. Up and down stays
+ * with the browser (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
+ */
+function SwipeRow({
+  confirming,
+  onConfirming,
+  onDelete,
+  children,
+}: {
+  confirming: boolean;
+  onConfirming: (asking: boolean) => void;
+  onDelete: () => void;
+  children: React.ReactNode;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const noRef = useRef<HTMLButtonElement>(null);
+  const dragRef = useRef<{ pointer: number; x: number; y: number; swiping: boolean; dx: number } | null>(null);
+  // A swipe ends with a click on the row in some browsers; it must not open the place.
+  const swipedRef = useRef(false);
+
+  useEffect(() => {
+    if (confirming) noRef.current?.focus();
+  }, [confirming]);
+
+  // Set directly, without a React render for every finger movement.
+  const slideTo = (dx: number) => rootRef.current?.style.setProperty("--swipe-x", `${dx}px`);
+
+  function endDrag(ask: boolean) {
+    const swiping = dragRef.current?.swiping;
+    dragRef.current = null;
+    if (!swiping) return;
+    delete rootRef.current?.dataset.dragging;
+    slideTo(0);
+    if (ask) onConfirming(true);
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="swipe-row"
+      data-confirm={confirming || undefined}
+      onPointerDown={(e) => {
+        swipedRef.current = false;
+        if (confirming || e.button !== 0) return;
+        dragRef.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false, dx: 0 };
+      }}
+      onPointerMove={(e) => {
+        const drag = dragRef.current;
+        if (!drag || e.pointerId !== drag.pointer) return;
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (!drag.swiping) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_START_PX) return;
+          // The direction is decided here, once: anything but leftwards is not a swipe.
+          if (dx >= 0 || Math.abs(dy) >= Math.abs(dx)) {
+            dragRef.current = null;
+            return;
+          }
+          drag.swiping = true;
+          swipedRef.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          e.currentTarget.dataset.dragging = "";
+        }
+        drag.dx = Math.min(0, dx + SWIPE_START_PX);
+        slideTo(drag.dx);
+      }}
+      onPointerUp={(e) => {
+        const drag = dragRef.current;
+        if (drag?.pointer === e.pointerId) endDrag(-drag.dx >= e.currentTarget.clientWidth * SWIPE_DELETE_SHARE);
+      }}
+      onPointerCancel={() => endDrag(false)}
+      onClickCapture={(e) => {
+        if (!swipedRef.current) return;
+        swipedRef.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      <div className="swipe-panel" aria-hidden={!confirming}>
+        {confirming ? (
+          <div className="swipe-confirm" role="group" aria-label="Confirm delete">
+            <span>Delete this saved place?</span>
+            <button type="button" ref={noRef} onClick={() => onConfirming(false)}>
+              No
+            </button>
+            <button type="button" className="swipe-yes" onClick={onDelete}>
+              Yes
+            </button>
+          </div>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
+      </div>
+      <div className="swipe-front" inert={confirming}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -353,7 +481,7 @@ function ListForm({
         <input required value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
       </label>
       <IconPicker value={icon} onChange={setIcon} />
-      <p className="muted small">Places in this list use this icon unless they have their own.</p>
+      <p className="muted small">Changing this icon changes every place in the list.</p>
       {list && (
         <button
           type="button"
@@ -375,7 +503,10 @@ function IconPicker({ value, onChange }: { value: string; onChange: (icon: strin
 
   return (
     <div className="sheet-field">
-      Icon
+      <span>
+        Icon{" "}
+        {other && <span className="icon-current">{value}</span>}
+      </span>
       <div className="icon-grid" role="group" aria-label="Icons">
         {SUGGESTED_ICONS.map((icon) => (
           <button
@@ -390,8 +521,13 @@ function IconPicker({ value, onChange }: { value: string; onChange: (icon: strin
             {icon}
           </button>
         ))}
-        <button type="button" aria-label="All emoji" aria-pressed={other} aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>
-          {other ? value : ALL_EMOJI_ICON}
+        <button type="button" className="icon-more" aria-label="All emoji" aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <circle cx="9" cy="10" r="1.3" fill="currentColor" />
+            <circle cx="15" cy="10" r="1.3" fill="currentColor" />
+            <path d="M8 14.5c.9 1.6 2.3 2.4 4 2.4s3.1-.8 4-2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       {browsing && (

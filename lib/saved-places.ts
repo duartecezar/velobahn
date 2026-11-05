@@ -178,9 +178,21 @@ export function removePlace(saved: SavedPlaces, id: string): SavedPlaces {
   return { ...saved, places: saved.places.filter((e) => e.id !== id) };
 }
 
+/** A list's icon is for the whole list: changing it clears the icons its places had of their own. */
 export function putList(saved: SavedPlaces, list: SavedList): SavedPlaces {
-  const exists = saved.lists.some((l) => l.id === list.id);
-  return { ...saved, lists: exists ? saved.lists.map((l) => (l.id === list.id ? list : l)) : [...saved.lists, list] };
+  const old = saved.lists.find((l) => l.id === list.id);
+  return {
+    ...saved,
+    lists: old ? saved.lists.map((l) => (l.id === list.id ? list : l)) : [...saved.lists, list],
+    places:
+      old && old.icon !== list.icon
+        ? saved.places.map((e) => {
+            if (e.listId !== list.id) return e;
+            const { icon: _, ...rest } = e;
+            return rest;
+          })
+        : saved.places,
+  };
 }
 
 /** The places stay, out of the list, and keep the icon they were showing. */
