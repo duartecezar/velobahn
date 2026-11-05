@@ -353,7 +353,7 @@ function ListForm({
         <input required value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
       </label>
       <IconPicker value={icon} onChange={setIcon} />
-      <p className="muted small">Places in this list use this icon unless they have their own.</p>
+      <p className="muted small">Changing this icon changes every place in the list.</p>
       {list && (
         <button
           type="button"
