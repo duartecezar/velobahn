@@ -484,10 +484,11 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.7** | S-Bahn and U-Bahn network as in Google Maps: thin lines first, small signs only when zoomed in | ✅ |
 | **v0.2.8** | Saved places (below): Home, Work and own places as one-tap choices under the address fields, each with an icon, shown on the map, and easy to manage | ✅ |
 | **v0.2.9** | Saved places after a real iPhone test: edit the address of any place, New place in the sheet, all emoji inside the app, lists that fold, centred map icons, no more Home → Work buttons, map credit off the panel | ✅ |
+| **v0.2.10** | Saved places, second iPhone round: changing a list's icon changes every place in it, a smiley button opens all emoji, swipe left to delete with a Yes/No question | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14); small automated tests for the route and trip logic; pick the 3 acceptance-test routes and start logging predicted against actual times | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
 | **v0.3.1** | Departures (below): tap a station to see the next trains, with delays, platform and whether bikes are allowed | ✅ |
-| **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. To consider: maximum cycling time, choice of allowed transit (S-Bahn, U-Bahn, regional, tram) | ✅ |
+| **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. Filter asked for by the owner (2026-11-05): avoid a type of transport (S-Bahn, U-Bahn, regional, tram). To consider: maximum cycling time | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
 | **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
 
@@ -504,16 +505,16 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 - our own RAPTOR as a study;
 - native apps, other regions, translations.
 
-**No date:** name and logo (P14); a new design for saved places, which the owner finds too basic (2026-11-05). The owner puts bugs and filters before design. Which filters they mean is still open: the v0.3 profiles, the v0.5 elevators or something else.
+**No date:** name and logo (P14); a new design for saved places, which the owner finds too basic (2026-11-05). The owner puts bugs and filters before design. The filters are the elevators (v0.5) and avoiding a type of transport (v0.4).
 
 ### Saved places (owner's request, 2026-11-04; v0.2.8)
 
 As in Google Maps, but simpler.
 
-**Shipped:** v0.2.8 on 2026-11-04 (PR #14), v0.2.9 on 2026-11-05 (PR #16).
+**Shipped:** v0.2.8 on 2026-11-04 (PR #14), v0.2.9 (PR #16) and v0.2.10 (PR #18) on 2026-11-05.
 
 - ✅ The owner tested v0.2.8 on an iPhone: Home and Work survived, and emoji, map icons, rename and delete worked.
-- ⚠️ Still to check on the iPhone in v0.2.9: the centred map icons and scrolling in the emoji list.
+- ⚠️ Still to check on the iPhone: the centred map icons and scrolling in the emoji list (v0.2.9); the swipe, and Safari's own forward gesture at the right edge of the screen (v0.2.10).
 - A website cannot open the phone's emoji keyboard, so v0.2.9 lists all 1,898 emoji inside the app, without skin tone variants.
 - Home and Work keep fixed names.
 
@@ -596,6 +597,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | 6 | Pick the 3 real routes for the acceptance test. | Owner | Open |
 | 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Open |
 | 8 | Optional: ask S-Bahn Berlin whether its per-carriage occupancy data can be used (§10, Train carriages). Claude can draft the message. | Owner (Claude drafts) | Open |
+| 9 | Portfolio: decide on version tags and release pages, and whether the plan in §6 (private repository, app and screenshots on the personal site) still holds. Commit messages explain the change and the version from v0.2.10 on. | Owner | Open |
 
 ## 12. Decision history
 
