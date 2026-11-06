@@ -458,13 +458,13 @@ Before anyone besides the owner uses it:
   - show a visible attribution in the app, for example "Elevator data: brokenlifts.org / SOZIALHELDEN e. V.";
   - contact them again before any public or commercial use;
   - tell them about data errors we notice.
-- **Status:** sent by the owner on 2026-11-04. No reply yet. If there is none by 2026-11-25, send the follow-up (`docs/outreach/sozialhelden-followup.md`, local).
+- **Status:** sent by the owner on 2026-11-04. ✅ Replied on 2026-11-05: they welcome the project and passed the questions on access, licence and BVG restrictions to their CTO, because these need technical and contractual clarification. They will write again when they can say more. This is not yet a yes: access and terms are still open. If there is no news by 2026-12-03, ask for an update in the same thread (`docs/outreach/sozialhelden-followup.md`, local).
 - **Contacts** ✅:
   - `info@sozialhelden.de`, from their Impressum;
   - the contact form at `brokenlifts.org/contact`, which invites cooperation proposals;
   - `developers@sozialhelden.de`, listed in the accessibility.cloud API docs for NGO and commercial inquiries.
 - **Meanwhile:** v1 shows "live status unavailable" for U-Bahn stations.
-- **If the follow-up also gets no reply:** the app reads the BVG elevator-outage page at most once every 15 minutes, keeps a copy on the server, and serves every user from that copy. This is light, non-commercial use of factual data. It breaks if the page changes. ⚠️ Not legal advice.
+- **If they say no, or the follow-up gets no reply:** the app reads the BVG elevator-outage page at most once every 15 minutes, keeps a copy on the server, and serves every user from that copy. This is light, non-commercial use of factual data. It breaks if the page changes. ⚠️ Not legal advice.
 - **Optional, in parallel:** the owner signs up for a free accessibility.cloud token to check whether BVG elevators are already available through `/equipment-infos`.
 
 ## 10. Roadmap
@@ -590,7 +590,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | # | Action | Who | Status |
 |---|---|---|---|
 | 1 | Send the SOZIALHELDEN email | Owner | Done 2026-11-04 |
-| 2 | Follow up if there is no reply (§9) | Owner | From 2026-11-25 |
+| 2 | They replied on 2026-11-05 and passed it to their CTO. Ask for an update if there is no news (§9). | Owner | From 2026-12-03 |
 | 3 | Ask the Transitous team (Matrix) whether private personal prototype use is OK. Claude can draft the message. | Owner (Claude drafts) | Open |
 | 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner | Open |
 | 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner | Open |
