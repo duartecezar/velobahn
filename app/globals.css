@@ -564,6 +564,15 @@ button.link:disabled {
   color: #c5221f;
 }
 
+/* The same question as swipe to delete, for changing a list's icon. */
+.list-icon-confirm {
+  min-width: 0;
+  padding: 10px 8px 10px 12px;
+  border-radius: 12px;
+  background: #c5221f;
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .swipe-front,
   .swipe-panel,

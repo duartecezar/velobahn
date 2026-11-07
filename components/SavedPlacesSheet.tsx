@@ -525,10 +525,19 @@ function ListForm({
 }) {
   const [name, setName] = useState(list?.name ?? "");
   const [icon, setIcon] = useState(list?.icon ?? DEFAULT_ICON);
+  const [asking, setAsking] = useState(false);
+  const places = list ? saved.places.filter((e) => e.listId === list.id).length : 0;
+
+  function save() {
+    onSave(putList(saved, { id: list?.id ?? newId(), name: name.trim(), icon }));
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (name.trim() === "") return;
-    onSave(putList(saved, { id: list?.id ?? newId(), name: name.trim(), icon }));
+    // A new icon replaces the ones chosen for single places: say so first.
+    if (places > 0 && icon !== list?.icon) setAsking(true);
+    else save();
   }
 
   return (
@@ -539,7 +548,26 @@ function ListForm({
         <input required value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} />
       </label>
       <IconPicker value={icon} onChange={setIcon} />
-      <p className="muted small">Changing this icon changes every place in the list.</p>
+      {asking && (
+        <div className="swipe-confirm list-icon-confirm" role="group" aria-label="Confirm icon change">
+          <span>
+            Change the icon of {places === 1 ? "the 1 place" : `all ${places} places`} in this list to {icon}?
+          </span>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              setAsking(false);
+              if (list) setIcon(list.icon);
+            }}
+          >
+            No
+          </button>
+          <button type="button" className="swipe-yes" onClick={save}>
+            Yes
+          </button>
+        </div>
+      )}
       {list && (
         <button
           type="button"
