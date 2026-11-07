@@ -3,23 +3,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { plan } from "@/lib/api-client";
 import type { Itinerary, Leg, Place } from "@/lib/contract";
-import { formatClock, formatDistance } from "@/lib/format";
+import { formatClock, formatDistance, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import {
+  atDestination,
+  atDestinationSince,
+  BOARDING_M,
   buildTrack,
   estimateArrival,
+  hasArrived,
   locate,
+  nextCountdown,
   OFF_ROUTE_M,
   remainingDistanceM,
   SNAP_M,
-  STATION_LENGTH_M,
   stepText,
   STEP_NOW_M,
+  TRAIN_SNAP_M,
+  waitingForTrain,
+  type Countdown,
   type Progress,
   type Track,
 } from "@/lib/trip";
+import { ModeSign } from "./ItineraryList";
 import type { RiderFix } from "./RouteMap";
+import type { WakeState } from "./use-wake-lock";
 
 /** Off route for this long before a new route is fetched. */
 const REROUTE_AFTER_MS = 20_000;
@@ -37,6 +46,9 @@ interface Props {
   onReroute: (itinerary: Itinerary) => void;
   following: boolean;
   onRecenter: () => void;
+  wake: WakeState;
+  /** The rider reached the destination. */
+  onArrive: () => void;
   onEnd: () => void;
 }
 
@@ -48,35 +60,6 @@ export async function askCompassPermission(): Promise<void> {
   } catch {
     // Declined, or not from a tap: the arrow follows the GPS course while riding.
   }
-}
-
-/** Keep the screen on while riding, where the browser supports it. */
-function useWakeLock() {
-  useEffect(() => {
-    let lock: WakeLockSentinel | null = null;
-    const request = async () => {
-      try {
-        lock = (await navigator.wakeLock?.request("screen")) ?? null;
-      } catch {
-        // Not allowed (e.g. low battery mode): the screen just turns off as usual.
-      }
-    };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void request();
-    };
-    // In case the browser only allows it after a tap (the trip starts in a freshly loaded page).
-    const onTap = () => {
-      if (!lock || lock.released) void request();
-    };
-    void request();
-    document.addEventListener("visibilitychange", onVisible);
-    document.addEventListener("click", onTap);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      document.removeEventListener("click", onTap);
-      void lock?.release();
-    };
-  }, []);
 }
 
 /** Compass heading in degrees from north, or null. iPhones need the permission asked for in Planner.startTrip. */
@@ -104,7 +87,70 @@ function useCompass() {
 
 type RerouteState = { kind: "idle" } | { kind: "searching" } | { kind: "found" } | { kind: "failed" };
 
-export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, onEnd }: Props) {
+const BIKE_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="5.5" cy="16.5" r="3.5" />
+      <circle cx="18.5" cy="16.5" r="3.5" />
+      <path d="M5.5 16.5 9.5 9h6l3 7.5M9.5 9 8.5 6.5H6.5M15.5 9l-5 7.5H5.5" />
+    </g>
+  </svg>
+);
+
+const CLOCK_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7v5l3 2" />
+    </g>
+  </svg>
+);
+
+function minutesText(minutes: number): string {
+  return minutes === 0 ? "now" : `in ${minutes} min`;
+}
+
+/** The next thing that counts, in one line: the web version of a Dynamic Island. */
+function CountdownLine({ countdown }: { countdown: Countdown }) {
+  if (countdown.kind === "departure" || countdown.kind === "get-off") {
+    const what = countdown.kind === "departure" ? "Leaves" : "Get off";
+    return (
+      <div className="trip-countdown">
+        {CLOCK_ICON}
+        <b>
+          {what} {minutesText(countdown.minutes)}
+        </b>
+      </div>
+    );
+  }
+  const time = countdown.minutes === 0 ? "Under a minute" : `${countdown.minutes} min`;
+  if (countdown.kind === "to-destination") {
+    return (
+      <div className="trip-countdown">
+        {BIKE_ICON}
+        <b>{time}</b>
+        <span>to your destination</span>
+      </div>
+    );
+  }
+  const { line, missed } = countdown;
+  const style = lineStyle(line);
+  return (
+    <div className={missed ? "trip-countdown missed" : "trip-countdown"}>
+      {BIKE_ICON}
+      <b>{time}</b>
+      <span>to the station</span>
+      <span className="chip-group trip-countdown-line">
+        <ModeSign leg={line} />
+        <span className="chip" style={{ background: style.bg, color: style.fg }}>
+          {legLabel(line)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onArrive, onEnd }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
   const [measured, setMeasured] = useState<{ track: Track; progress: Progress } | null>(null);
@@ -122,10 +168,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const movingRef = useRef(false);
   const offSinceRef = useRef<number | null>(null);
   const reroutesRef = useRef({ count: 0, lastAt: 0, inFlight: false });
-  const latest = useRef({ onPosition, onReroute, destination });
-  latest.current = { onPosition, onReroute, destination };
-
-  useWakeLock();
+  const atDestinationSinceRef = useRef<number | null>(null);
+  const endedRef = useRef(false);
+  const latest = useRef({ onPosition, onReroute, onArrive, destination });
+  latest.current = { onPosition, onReroute, onArrive, destination };
 
   useEffect(() => {
     trackRef.current = track;
@@ -159,6 +205,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       const res = await plan({ from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon } });
       const next = res.itineraries[0];
       if (!next) throw new Error("no route");
+      // The trip ended while searching: a late answer must not bring it back.
+      if (endedRef.current) return;
       latest.current.onReroute(next);
       setReroute({ kind: "found" });
     } catch {
@@ -196,6 +244,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         shownRef.current = shown;
         latest.current.onPosition({ position: shown, heading });
 
+        const { lat, lon } = latest.current.destination;
+        const there = atDestination(current, p, [lon, lat], raw, pos.coords.accuracy, pos.coords.speed);
+        atDestinationSinceRef.current = atDestinationSince(atDestinationSinceRef.current, there, Date.now());
+
         // Off the route on a bike or push leg for a while: fetch a new route from here.
         if (onBikeLeg && p.offRouteM > OFF_ROUTE_M) {
           offSinceRef.current ??= Date.now();
@@ -218,6 +270,21 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       latest.current.onPosition(null);
     };
   }, [compass]);
+
+  useEffect(() => {
+    endedRef.current = false;
+    return () => {
+      endedRef.current = true;
+    };
+  }, []);
+
+  // Checked by the clock too: a phone lying still may stop sending positions.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (hasArrived(atDestinationSinceRef.current, Date.now())) latest.current.onArrive();
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
   // Standing still, the compass keeps turning the arrow. While riding, the GPS
   // course that comes with each fix is steadier, so this stays out of the way.
@@ -253,8 +320,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   let small = "";
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   if (progress) {
-    // Still on the platform: before departure and not yet moving along the line (a late train has left once it has).
-    if (leg.mode === "TRANSIT" && now < Date.parse(leg.startTime) && progress.alongM <= STATION_LENGTH_M) {
+    if (waitingForTrain(leg, progress, now)) {
       line = leg;
       big = towards(leg) || "Board here";
       small = `Departs ${formatClock(leg.startTime)} from ${leg.from.name}`;
@@ -262,7 +328,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       line = leg;
       big = `Get off at ${leg.to.name}`;
       small = `at ${formatClock(leg.endTime)}${leg.headsign ? ` · towards ${leg.headsign}` : ""}`;
-    } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < 40) {
+    } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < BOARDING_M) {
       line = nextLeg;
       big = towards(nextLeg) || "Board here";
       small = `Departs ${formatClock(nextLeg.startTime)} from ${nextLeg.from.name}`;
@@ -305,6 +371,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
             {small && <div className="trip-small">{small}</div>}
           </div>
         </div>
+        {progress && <CountdownLine countdown={nextCountdown(track, progress, now)} />}
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
@@ -317,6 +384,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
           </p>
         )}
         {gpsError && <p className="trip-note warn">{gpsError}</p>}
+        {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
+        {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
       </section>
 
       <section className="trip-bar">

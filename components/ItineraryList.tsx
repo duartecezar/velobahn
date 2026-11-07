@@ -18,7 +18,7 @@ function cyclingSeconds(it: Itinerary): number {
 }
 
 /** The S-Bahn / U-Bahn sign before the line badge, as in Google Maps. */
-function ModeSign({ leg }: { leg: Leg }) {
+export function ModeSign({ leg }: { leg: Leg }) {
   if (leg.transitMode === "SUBURBAN") return <span className="mode-sign mode-s" aria-hidden="true">S</span>;
   if (leg.transitMode === "SUBWAY") return <span className="mode-sign mode-u" aria-hidden="true">U</span>;
   return null;
