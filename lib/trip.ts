@@ -316,6 +316,35 @@ export function nextCountdown(track: Track, progress: Progress, nowMs: number, g
   return { kind: "to-destination", minutes: minutes(t - nowMs) };
 }
 
+/** Off route for this long before a new route is fetched. */
+const REROUTE_AFTER_MS = 20_000;
+/** At most one new route per minute and five per trip: each one is a Transitous /plan call. */
+const REROUTE_GAP_MS = 60_000;
+export const MAX_REROUTES = 5;
+
+export interface Reroutes {
+  count: number;
+  /** When the last one was fetched, in ms since the epoch. */
+  lastAt: number;
+  inFlight: boolean;
+}
+
+/** Since when the rider has been off the route, after one more fix. Only bike and push legs count: a train has no route to leave. */
+export function offRouteSince(since: number | null, track: Track, progress: Progress, nowMs: number): number | null {
+  const off = track.legs[progress.legIndex].leg.mode !== "TRANSIT" && progress.offRouteM > OFF_ROUTE_M;
+  return off ? (since ?? nowMs) : null;
+}
+
+/** Whether a new route may be fetched now. A tap on New route skips the one-a-minute wait, never the limit of five. */
+export function mayReroute(r: Reroutes, nowMs: number, asked = false): boolean {
+  return !r.inFlight && r.count < MAX_REROUTES && (asked || nowMs - r.lastAt >= REROUTE_GAP_MS);
+}
+
+/** Off the route long enough, and allowed: fetch a new route from here. */
+export function rerouteDue(since: number | null, r: Reroutes, nowMs: number): boolean {
+  return since !== null && nowMs - since >= REROUTE_AFTER_MS && mayReroute(r, nowMs);
+}
+
 export interface Arrival {
   /** Expected arrival at the destination, in ms since the epoch. */
   atMs: number;
