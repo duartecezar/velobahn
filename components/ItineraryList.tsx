@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import type { Itinerary, Leg } from "@/lib/contract";
-import { formatClock, formatDistance, formatDuration, legColor, legLabel } from "@/lib/format";
+import { useEffect, useRef, useState } from "react";
+import { departures } from "@/lib/api-client";
+import type { Departure, Itinerary, Leg } from "@/lib/contract";
+import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { lineStyle } from "@/lib/line-colors";
 
 interface Props {
@@ -11,7 +12,16 @@ interface Props {
   onSelect: (index: number) => void;
   /** Start the selected route in trip mode. */
   onStart: () => void;
+  /** Show one leg of the selected route on the map. */
+  onFocusLeg: (legIndex: number) => void;
 }
+
+/** How many of the line's next departures to list. */
+const DEPARTURES_SHOWN = 5;
+/** Look a little before the planned train too: the rider may be early. */
+const DEPARTURES_FROM_MS = 5 * 60_000;
+
+type DeparturesState = { kind: "loading" } | { kind: "done"; list: Departure[] } | { kind: "error" };
 
 function cyclingSeconds(it: Itinerary): number {
   return it.legs.filter((l) => l.mode === "BIKE").reduce((sum, l) => sum + l.durationSec, 0);
@@ -49,39 +59,138 @@ const START_ICON = (
   </svg>
 );
 
-function LegDetail({ leg }: { leg: Leg }) {
+/** A train leg opened: the stops it passes, then the next departures of the same line from the same platform. */
+function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undefined }) {
+  const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
+  return (
+    <div className="leg-details">
+      {leg.stops && leg.stops.length > 0 && (
+        <ol className="leg-stops" aria-label="Stops on the way">
+          {leg.stops.map((stop, i) => (
+            <li key={i}>
+              <span className="leg-stop-time">{formatClock(stop.departure ?? stop.arrival ?? leg.startTime)}</span>
+              {shortStationName(stop.name)}
+            </li>
+          ))}
+        </ol>
+      )}
+      <h4>
+        Next {leg.lineName ?? "trains"} from {leg.from.name}
+      </h4>
+      {!leg.from.stopId && <p className="muted small">No departure list for this stop.</p>}
+      {state?.kind === "loading" && <p className="muted small">Loading…</p>}
+      {state?.kind === "error" && <p className="muted small">Couldn&apos;t load the departures. Close and open this leg to try again.</p>}
+      {state?.kind === "done" && state.list.length === 0 && <p className="muted small">No other departures in the next hour.</p>}
+      {state?.kind === "done" && state.list.length > 0 && (
+        <ul className="departures">
+          {state.list.slice(0, DEPARTURES_SHOWN).map((d) => {
+            const late = Math.round((Date.parse(d.time) - Date.parse(d.scheduledTime)) / 60_000);
+            const yours = Math.abs(Date.parse(d.time) - Date.parse(leg.startTime)) < 60_000;
+            const inMin = minutesFromNow(d.time);
+            return (
+              <li key={d.scheduledTime + d.headsign} className={d.cancelled ? "cancelled" : yours ? "yours" : undefined}>
+                <span className="departure-time">
+                  {d.cancelled ? <s>{formatClock(d.scheduledTime)}</s> : formatClock(d.scheduledTime)}
+                  {!d.cancelled && late > 0 && <span className="late"> +{late}</span>}
+                </span>
+                <span className="departure-what">
+                  {d.cancelled ? <b>Cancelled</b> : inMin <= 0 ? "now" : `in ${inMin} min`}
+                  {d.track && ` · Pl. ${d.track}`}
+                  {d.bikesAllowed === false && " · no bikes"}
+                  {yours && !d.cancelled && " · your train"}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function LegDetail({ leg, open, onTap, details }: { leg: Leg; open: boolean; onTap: () => void; details?: React.ReactNode }) {
   let what: string;
   if (leg.mode === "BIKE") what = `Ride to ${leg.to.name}`;
   else if (leg.mode === "WALK") what = `Push your bike to ${leg.to.name}`;
   else what = `${leg.lineName ?? leg.transitMode ?? "Transit"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
+  const transit = leg.mode === "TRANSIT";
 
   return (
     <li className="leg">
       <span className="leg-bar" style={{ background: legColor(leg) }} />
       <div>
-        <div className="leg-time">
-          {formatClock(leg.startTime)} · {leg.from.name}
-        </div>
-        <div className="leg-what">
-          {what}
-          <span className="muted">
-            {" "}
-            · {formatDuration(leg.durationSec)}
-            {leg.distanceM != null && leg.mode !== "TRANSIT" && <> · {formatDistance(leg.distanceM)}</>}
-            {leg.mode === "TRANSIT" && leg.agencyName && <> · {leg.agencyName}</>}
-          </span>
-        </div>
-        {leg.mode === "TRANSIT" && (
-          <div className="leg-time muted">
-            {formatClock(leg.endTime)} · get off at {leg.to.name}
+        {/* A bike leg shows itself on the map; a train leg opens its stops and departures. */}
+        <button type="button" className="leg-tap" aria-expanded={transit ? open : undefined} onClick={onTap}>
+          <div className="leg-time">
+            {formatClock(leg.startTime)} · {leg.from.name}
           </div>
-        )}
+          <div className="leg-what">
+            {what}
+            <span className="muted">
+              {" "}
+              · {formatDuration(leg.durationSec)}
+              {leg.distanceM != null && !transit && <> · {formatDistance(leg.distanceM)}</>}
+              {transit && leg.agencyName && <> · {leg.agencyName}</>}
+            </span>
+            {transit && (
+              <span className="leg-chevron" aria-hidden="true">
+                ›
+              </span>
+            )}
+          </div>
+          {transit && (
+            <div className="leg-time muted">
+              {formatClock(leg.endTime)} · get off at {leg.to.name}
+            </div>
+          )}
+        </button>
+        {open && details}
       </div>
     </li>
   );
 }
 
-export function ItineraryList({ itineraries, selected, onSelect, onStart }: Props) {
+export function ItineraryList({ itineraries, selected, onSelect, onStart, onFocusLeg }: Props) {
+  const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
+  // Departures already fetched for a leg, so closing and opening it makes no new call.
+  const [fetched, setFetched] = useState<ReadonlyMap<string, DeparturesState>>(new Map());
+  const itinerary = itineraries[selected];
+
+  // Another route chosen, or a new search: its legs start closed.
+  useEffect(() => setOpenLegs(new Set()), [itinerary]);
+
+  function tapLeg(leg: Leg, j: number) {
+    if (leg.mode !== "TRANSIT") {
+      onFocusLeg(j);
+      return;
+    }
+    const next = new Set(openLegs);
+    if (!next.delete(j)) next.add(j);
+    setOpenLegs(next);
+    if (next.has(j)) void loadDepartures(leg);
+  }
+
+  /** One call, only on a tap, and only if this leg has none yet (a failed one may be tried again by hand). */
+  async function loadDepartures(leg: Leg) {
+    const stopId = leg.from.stopId;
+    const key = `${stopId}:${leg.lineName}:${leg.startTime}`;
+    if (!stopId || fetched.get(key)?.kind === "done" || fetched.get(key)?.kind === "loading") return;
+    const put = (state: DeparturesState) => setFetched((map) => new Map(map).set(key, state));
+    put({ kind: "loading" });
+    try {
+      const res = await departures({
+        stopId,
+        time: new Date(Date.parse(leg.startTime) - DEPARTURES_FROM_MS).toISOString(),
+        ...(leg.lineName ? { line: leg.lineName } : {}),
+        ...(leg.directionId ? { directionId: leg.directionId } : {}),
+        ...(leg.transitMode ? { mode: leg.transitMode } : {}),
+      });
+      put({ kind: "done", list: res.departures });
+    } catch {
+      put({ kind: "error" });
+    }
+  }
+
   // A route picked on the map: bring its card (and its Start button) into view.
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -118,7 +227,17 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart }: Prop
             {isSelected && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (
-                  <LegDetail key={j} leg={leg} />
+                  <LegDetail
+                    key={j}
+                    leg={leg}
+                    open={openLegs.has(j)}
+                    onTap={() => tapLeg(leg, j)}
+                    details={
+                      leg.mode === "TRANSIT" ? (
+                        <TrainDetails leg={leg} state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)} />
+                      ) : undefined
+                    }
+                  />
                 ))}
                 <li className="leg">
                   <span className="leg-bar end" />

@@ -119,6 +119,8 @@ export function Planner() {
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
+  const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
@@ -364,7 +366,13 @@ export function Planner() {
             )}
             {itineraries.length > 0 && (
               <>
-                <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} onStart={startTrip} />
+                <ItineraryList
+                  itineraries={itineraries}
+                  selected={selected}
+                  onSelect={setSelected}
+                  onStart={startTrip}
+                  onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
+                />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
                   are (when you search, or when you leave the route) and is not saved by this app.
@@ -436,6 +444,16 @@ export function Planner() {
         </div>
       )}
 
+        focusLeg={trip ? null : focusLeg}
+      />
+
+      <WeatherChip
+        trip={trip}
+        at={
+          trip
+            ? (gps?.position ?? null)
+            : (whereIAm ?? (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? null)))
+        }
       {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
           itinerary={tripItinerary}
