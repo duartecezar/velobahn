@@ -27,7 +27,7 @@ const NEW_LIST = "new";
 const NAME_MAX = 40;
 /** How far a finger moves before the direction is decided. */
 const SWIPE_START_PX = 8;
-/** Dragged this share of the row's width, letting go acts: left asks to delete, right copies. */
+/** Dragged this share of the row's width, letting go asks: left to delete, right to copy the address. */
 const SWIPE_ACT_SHARE = 0.5;
 /** How long "Copied" stays. */
 const COPIED_MS = 1500;
@@ -120,19 +120,30 @@ function addressText(place: Place): string {
   return place.detail ? `${place.name}, ${place.detail}` : place.name;
 }
 
-/** Older browsers, or a browser that doesn't count the end of a swipe as a tap for the clipboard. */
+/** Older browsers without the clipboard API. iPhones select only through a range on an editable field. */
 function copyTheOldWay(text: string): boolean {
+  const before = document.activeElement as HTMLElement | null;
   const field = document.createElement("textarea");
   field.value = text;
-  field.readOnly = true;
+  field.contentEditable = "true";
   field.className = "sr-only";
   // Inside the open dialog: the rest of the page doesn't accept a selection while it is open.
   (document.querySelector("dialog[open]") ?? document.body).append(field);
-  field.select();
-  field.setSelectionRange(0, text.length);
-  const copied = document.execCommand("copy");
-  field.remove();
-  return copied;
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(field);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    field.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    getSelection()?.removeAllRanges();
+    before?.focus({ preventScroll: true });
+  }
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -184,16 +195,16 @@ function AllPlaces({
   onOpen: (view: View) => void;
   onClose: () => void;
 }) {
-  // One row at a time asks for confirmation.
-  const [confirming, setConfirming] = useState<string | null>(null);
+  // One row at a time asks a question.
+  const [asking, setAsking] = useState<{ id: string; what: Asking } | null>(null);
   const row = (entry: SavedPlace) => (
     <li key={entry.id}>
       <SwipeRow
         copyText={addressText(entry.place)}
-        confirming={confirming === entry.id}
-        onConfirming={(asking) => setConfirming(asking ? entry.id : null)}
+        asking={asking?.id === entry.id ? asking.what : null}
+        onAsking={(what) => setAsking(what ? { id: entry.id, what } : null)}
         onDelete={() => {
-          setConfirming(null);
+          setAsking(null);
           onDelete(entry.id);
         }}
       >
@@ -262,35 +273,41 @@ function AllPlaces({
   );
 }
 
+type Asking = "delete" | "copy";
+
 /**
  * Swipe left to delete, as in Gmail: the row follows the finger over a red panel, springs
  * back if let go early, and asks before deleting if dragged far enough. Swipe right the same
- * way to copy the address, with no question. Up and down stays with the browser
+ * way for a Copy button: the end of a swipe doesn't count as a tap for the iPhone's
+ * clipboard, a tap on a button does. Up and down stays with the browser
  * (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
  */
 function SwipeRow({
   copyText: text,
-  confirming,
-  onConfirming,
+  asking,
+  onAsking,
   onDelete,
   children,
 }: {
   copyText: string;
-  confirming: boolean;
-  onConfirming: (asking: boolean) => void;
+  asking: Asking | null;
+  onAsking: (what: Asking | null) => void;
   onDelete: () => void;
   children: React.ReactNode;
 }) {
+  const confirming = asking !== null;
   const rootRef = useRef<HTMLDivElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{ pointer: number; x: number; y: number; swiping: boolean; right: boolean; dx: number } | null>(null);
   // A swipe ends with a click on the row in some browsers; it must not open the place.
   const swipedRef = useRef(false);
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
 
   useEffect(() => {
-    if (confirming) noRef.current?.focus();
-  }, [confirming]);
+    if (asking === "delete") noRef.current?.focus();
+    if (asking === "copy") copyRef.current?.focus();
+  }, [asking]);
 
   useEffect(() => {
     if (!copied) return;
@@ -307,17 +324,19 @@ function SwipeRow({
     if (!drag?.swiping) return;
     delete rootRef.current?.dataset.dragging;
     slideTo(0);
-    if (!act) return;
-    if (drag.dx < 0) onConfirming(true);
-    // Still inside the finger's release, which the clipboard asks for.
-    else void copyText(text).then((done) => setCopied(done ? "yes" : "no"));
+    if (act) onAsking(drag.dx < 0 ? "delete" : "copy");
+  }
+
+  function copy() {
+    onAsking(null);
+    void copyText(text).then((done) => setCopied(done ? "yes" : "no"));
   }
 
   return (
     <div
       ref={rootRef}
       className="swipe-row"
-      data-confirm={confirming || undefined}
+      data-confirm={asking ?? undefined}
       onPointerDown={(e) => {
         swipedRef.current = false;
         if (confirming || e.button !== 0) return;
@@ -356,19 +375,31 @@ function SwipeRow({
         e.stopPropagation();
       }}
     >
-      <div className="swipe-panel-copy" aria-hidden="true">
-        <svg viewBox="0 0 24 24">
-          <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="9" width="11" height="11" rx="2" />
-            <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
-          </g>
-        </svg>
+      <div className="swipe-panel-copy" aria-hidden={asking !== "copy"}>
+        {asking === "copy" ? (
+          <div className="swipe-confirm" role="group" aria-label="Copy the address">
+            <span>{text}</span>
+            <button type="button" onClick={() => onAsking(null)}>
+              Cancel
+            </button>
+            <button type="button" ref={copyRef} className="swipe-yes" onClick={copy}>
+              Copy
+            </button>
+          </div>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
+            </g>
+          </svg>
+        )}
       </div>
-      <div className="swipe-panel" aria-hidden={!confirming}>
-        {confirming ? (
+      <div className="swipe-panel" aria-hidden={asking !== "delete"}>
+        {asking === "delete" ? (
           <div className="swipe-confirm" role="group" aria-label="Confirm delete">
             <span>Delete this saved place?</span>
-            <button type="button" ref={noRef} onClick={() => onConfirming(false)}>
+            <button type="button" ref={noRef} onClick={() => onAsking(null)}>
               No
             </button>
             <button type="button" className="swipe-yes" onClick={onDelete}>

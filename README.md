@@ -20,6 +20,7 @@ v0.2.11 (2026-11-07): the trip ends by itself on arrival, a countdown to the nex
 v0.2.12 (2026-11-07): Find route always answers, one tap on a saved place sets the destination, and the map shows only your own line while riding.
 v0.2.13 (2026-11-07): swipe right to copy the address of a saved place, and a question before a list's new icon replaces the icons of its places.
 v0.2.14 (2026-11-08): the trip banner changes with each moment of the trip: green while riding, blue while waiting for the train, dark on the train with the stops left, and orange when it is time to get off.
+v0.2.15 (2026-11-08): on the train, stops and minutes come from where the train really is, swipe right on a saved place shows a Copy button, a blue dot shows where you are on the planner map, and a station as destination keeps its short name.
 
 ## Running locally
 

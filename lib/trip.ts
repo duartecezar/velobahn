@@ -185,13 +185,49 @@ export function waitingForTrain(leg: Leg, progress: Progress, nowMs: number): bo
 export type Moment =
   | { kind: "riding" }
   | { kind: "waiting"; leg: Leg; startMs: number }
-  | { kind: "on-train"; leg: Leg; stopsLeft: number | null }
+  | { kind: "on-train"; leg: Leg; stopsLeft: number | null; minutes: number; arrivalMs: number }
   | { kind: "get-off"; leg: Leg; here: boolean };
 
 export interface Gps {
   /** A recent, usable fix: false with no fix, an old one (a tunnel) or a very imprecise one. */
   fresh: boolean;
   speedMps?: number | null;
+}
+
+const NO_FIX: Gps = { fresh: false };
+
+/** The planned time at a point along a train leg, between the times of the stops around it. */
+function plannedAtMs(current: TrackLeg, alongM: number): number {
+  const { leg } = current;
+  const points: [number, number][] = [[0, Date.parse(leg.startTime)]];
+  (leg.stops ?? []).forEach((stop, i) => {
+    const t = Date.parse(stop.departure ?? stop.arrival ?? "");
+    const [lastM, lastT] = points[points.length - 1];
+    // A stop out of order (a line that bends back on itself) would make time run backwards.
+    if (Number.isFinite(t) && current.stopAlongM[i] > lastM && t >= lastT) points.push([current.stopAlongM[i], t]);
+  });
+  points.push([Math.max(current.lengthM, points[points.length - 1][0]), Date.parse(leg.endTime)]);
+  for (let i = 1; i < points.length; i++) {
+    const [m1, t1] = points[i];
+    if (alongM <= m1) {
+      const [m0, t0] = points[i - 1];
+      return m1 > m0 ? t0 + ((t1 - t0) * (Math.max(alongM, m0) - m0)) / (m1 - m0) : t1;
+    }
+  }
+  return Date.parse(leg.endTime);
+}
+
+/**
+ * When the train being ridden reaches the station to get off at. With a fresh fix,
+ * from where the train is on the line and the stop times still ahead, so an earlier
+ * or a later train than planned shows as such. Otherwise from the timetable.
+ */
+function trainArrivalMs(track: Track, index: number, progress: Progress | null, nowMs: number, gps: Gps): number {
+  const current = track.legs[index];
+  const endMs = Date.parse(current.leg.endTime);
+  const onIt = progress?.legIndex === index && (progress.alongM > STATION_LENGTH_M || nowMs >= Date.parse(current.leg.startTime));
+  if (!gps.fresh || !progress || !onIt) return Math.max(nowMs, endMs);
+  return nowMs + Math.max(0, endMs - plannedAtMs(current, progress.alongM));
 }
 
 /** The leg the timetable says the rider is on. */
@@ -224,16 +260,25 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
     return { kind: "waiting", leg, startMs };
   }
 
+  // With a fresh fix, where the train is decides, so an earlier or later train counts right; otherwise the timetable.
   const stops = leg.stops ?? [];
   const stopMs = (i: number) => Date.parse(stops[i].departure ?? stops[i].arrival ?? "");
-  let passed = stops.filter((_, i) => stopMs(i) <= nowMs).length;
-  if (along) passed = Math.max(passed, current.stopAlongM.filter((m) => m < along.alongM - PAST_STOP_M).length);
+  const passed = along
+    ? current.stopAlongM.filter((m) => m < along.alongM - PAST_STOP_M).length
+    : stops.filter((_, i) => stopMs(i) <= nowMs).length;
+  const arrivalMs = trainArrivalMs(track, index, progress, nowMs, gps);
   const remainingM = along ? current.lengthM - along.alongM : null;
   const lastStopLeft = stops.length > 0 && passed >= stops.length;
-  if (nowMs >= endMs - GET_OFF_BEFORE_MS || lastStopLeft || (remainingM !== null && remainingM <= GET_OFF_WITHIN_M)) {
+  if (nowMs >= arrivalMs - GET_OFF_BEFORE_MS || lastStopLeft || (remainingM !== null && remainingM <= GET_OFF_WITHIN_M)) {
     return { kind: "get-off", leg, here: nowMs >= endMs || (remainingM !== null && remainingM <= STATION_LENGTH_M / 2) };
   }
-  return { kind: "on-train", leg, stopsLeft: stops.length > 0 ? stops.length - passed + 1 : null };
+  return {
+    kind: "on-train",
+    leg,
+    stopsLeft: stops.length > 0 ? stops.length - passed + 1 : null,
+    minutes: Math.max(1, Math.ceil((arrivalMs - nowMs) / 60_000)),
+    arrivalMs,
+  };
 }
 
 export type Countdown =
@@ -249,13 +294,13 @@ function legTimeLeftMs(current: TrackLeg, progress: Progress): number {
 }
 
 /** Minutes to the next thing that matters: the station, the destination, the departure or getting off. */
-export function nextCountdown(track: Track, progress: Progress, nowMs: number): Countdown {
+export function nextCountdown(track: Track, progress: Progress, nowMs: number, gps: Gps = NO_FIX): Countdown {
   const minutes = (ms: number) => Math.max(0, Math.ceil(ms / 60_000));
   const current = track.legs[progress.legIndex];
   if (current.leg.mode === "TRANSIT") {
     return waitingForTrain(current.leg, progress, nowMs)
       ? { kind: "departure", minutes: minutes(Date.parse(current.leg.startTime) - nowMs) }
-      : { kind: "get-off", minutes: minutes(Date.parse(current.leg.endTime) - nowMs) };
+      : { kind: "get-off", minutes: minutes(trainArrivalMs(track, progress.legIndex, progress, nowMs, gps) - nowMs) };
   }
   const next = track.legs[progress.legIndex + 1]?.leg;
   if (next?.mode === "TRANSIT" && progress.remainingLegM < BOARDING_M && nowMs < Date.parse(next.startTime)) {
@@ -282,15 +327,16 @@ export interface Arrival {
 
 /**
  * When the rider will arrive, from where they are now. Bike and push legs use
- * the planned pace for the distance left; trains keep their timetable (no live
- * delays, which would cost a Transitous call). Runs on the device only.
+ * the planned pace for the distance left. The train being ridden goes by where it
+ * is on the line when the fix is fresh; later trains keep their timetable (live
+ * delays would cost a Transitous call). Runs on the device only.
  */
-export function estimateArrival(track: Track, progress: Progress, nowMs: number): Arrival {
+export function estimateArrival(track: Track, progress: Progress, nowMs: number, gps: Gps = NO_FIX): Arrival {
   const legs = track.legs;
   const current = legs[progress.legIndex];
   let t: number;
   if (current.leg.mode === "TRANSIT") {
-    t = Math.max(nowMs, Date.parse(current.leg.endTime));
+    t = trainArrivalMs(track, progress.legIndex, progress, nowMs, gps);
   } else {
     t = nowMs + legTimeLeftMs(current, progress);
   }

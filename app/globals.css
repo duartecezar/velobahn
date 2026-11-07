@@ -524,11 +524,30 @@ button.link:disabled {
   transition: none;
 }
 
-.swipe-row[data-confirm] .swipe-front {
+.swipe-row[data-confirm="copy"] .swipe-front {
+  transform: translateX(100%);
+}
+
+.swipe-row[data-confirm="copy"] .swipe-panel-copy {
+  width: 100%;
+}
+
+.swipe-panel-copy .swipe-confirm span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.swipe-panel-copy .swipe-yes {
+  color: #1a73e8;
+}
+
+.swipe-row[data-confirm="delete"] .swipe-front {
   transform: translateX(-100%);
 }
 
-.swipe-row[data-confirm] .swipe-panel {
+.swipe-row[data-confirm="delete"] .swipe-panel {
   width: 100%;
 }
 
@@ -1280,6 +1299,17 @@ footer {
   margin: 0;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Where the user is, on the planner map: a small blue dot, as in Google Maps. */
+.me-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a73e8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 6px rgb(26 115 232 / 0.2), 0 1px 4px rgb(0 0 0 / 0.35);
+  pointer-events: none;
 }
 
 /* The rider: a blue puck with a white arrow pointing where they are heading (Apple / Google Maps style). */

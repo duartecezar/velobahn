@@ -337,10 +337,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const nextLeg = itinerary.legs[legIndex + 1];
 
   const fix = lastFixRef.current;
-  const moment: Moment = tripMoment(track, progress, now, {
-    fresh: fix !== null && now - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M,
-    speedMps: fix?.speedMps,
-  });
+  const gps = { fresh: fix !== null && now - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M, speedMps: fix?.speedMps };
+  const moment: Moment = tripMoment(track, progress, now, gps);
 
   // Banner: Apple/Google style, in a colour of its own for each moment of the trip, so
   // a change is noticed: green riding, blue waiting, dark on the train, orange to get off.
@@ -359,13 +357,13 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
     if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
     pulse = minutes <= 1;
   } else if (moment.kind === "on-train") {
-    const { leg: train, stopsLeft } = moment;
+    const { leg: train, stopsLeft, minutes } = moment;
     icon = <LineBadge line={train} />;
-    big =
+    big = `Get off at ${train.to.name}`;
+    small =
       stopsLeft === null
-        ? `Get off at ${formatClock(train.endTime)}`
-        : `${stopsLeft} ${stopsLeft === 1 ? "stop" : "stops"} left`;
-    small = `Get off at ${train.to.name} · ${formatClock(train.endTime)}`;
+        ? `${minutes} min · at ${formatClock(new Date(moment.arrivalMs).toISOString())}`
+        : `${stopsLeft} ${stopsLeft === 1 ? "stop" : "stops"} · ${minutes} min`;
   } else if (moment.kind === "get-off") {
     icon = <span className="trip-exit">{EXIT_ICON}</span>;
     big = moment.here ? "Get off here" : "Get off at the next stop";
@@ -384,7 +382,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
     }
   }
 
-  const arrival = progress ? estimateArrival(track, progress, now) : null;
+  const arrival = progress ? estimateArrival(track, progress, now, gps) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - now) / 60_000));
   const kmLeft = (progress ? remainingDistanceM(track, progress) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
@@ -408,7 +406,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
             {small && <div className="trip-small">{small}</div>}
           </div>
         </div>
-        {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now)} />}
+        {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now, gps)} />}
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
