@@ -24,6 +24,7 @@ import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
+import { useWakeLock } from "./use-wake-lock";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
@@ -53,8 +54,9 @@ type Status =
 
 // A trip in progress, kept for this tab. Typing in the address fields leaves entries
 // in the iPhone's undo history, and shaking the phone while riding then asks "Undo
-// Typing?". Only loading the page again clears that history, so Start saves the trip
-// here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
+// Typing?". Only loading the page again clears that history, so after typing Start saves
+// the trip here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
+// Without typing it doesn't reload: a fresh page may only keep the screen on after a tap.
 const TRIP_KEY = "bike.trip";
 /** A saved trip this long after its planned arrival is over. */
 const TRIP_EXPIRES_MS = 3 * 3600_000;
@@ -111,6 +113,17 @@ export function Planner() {
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const typedRef = useRef(false);
+  const wake = useWakeLock(trip);
+
+  // Anything typed on this page, in any field (see TRIP_KEY).
+  useEffect(() => {
+    const onInput = () => {
+      typedRef.current = true;
+    };
+    document.addEventListener("input", onInput, true);
+    return () => document.removeEventListener("input", onInput, true);
+  }, []);
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
@@ -237,7 +250,7 @@ export function Planner() {
       to: status.to,
       itinerary: selectedItinerary,
     });
-    if (saved) {
+    if (saved && typedRef.current) {
       history.scrollRestoration = "manual";
       location.reload();
       return;
@@ -253,6 +266,7 @@ export function Planner() {
     setTripItinerary(null);
     setGps(null);
   }
+
   return (
     <div className={trip ? "app trip-mode" : "app"}>
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
@@ -377,6 +391,7 @@ export function Planner() {
           }}
           following={following}
           onRecenter={() => setFollowing(true)}
+          wake={wake}
           onEnd={endTrip}
         />
       )}

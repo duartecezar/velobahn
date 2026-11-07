@@ -3,23 +3,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { plan } from "@/lib/api-client";
 import type { Itinerary, Leg, Place } from "@/lib/contract";
-import { formatClock, formatDistance } from "@/lib/format";
+import { formatClock, formatDistance, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import {
+  atDestination,
+  atDestinationSince,
+  BOARDING_M,
   buildTrack,
   estimateArrival,
+  hasArrived,
   locate,
+  nextCountdown,
   OFF_ROUTE_M,
   remainingDistanceM,
   SNAP_M,
-  STATION_LENGTH_M,
   stepText,
   STEP_NOW_M,
+  TRAIN_SNAP_M,
+  waitingForTrain,
+  type Countdown,
   type Progress,
   type Track,
 } from "@/lib/trip";
+import { ModeSign } from "./ItineraryList";
 import type { RiderFix } from "./RouteMap";
+import type { WakeState } from "./use-wake-lock";
 
 /** Off route for this long before a new route is fetched. */
 const REROUTE_AFTER_MS = 20_000;
@@ -37,6 +46,7 @@ interface Props {
   onReroute: (itinerary: Itinerary) => void;
   following: boolean;
   onRecenter: () => void;
+  wake: WakeState;
   onEnd: () => void;
 }
 
@@ -48,35 +58,6 @@ export async function askCompassPermission(): Promise<void> {
   } catch {
     // Declined, or not from a tap: the arrow follows the GPS course while riding.
   }
-}
-
-/** Keep the screen on while riding, where the browser supports it. */
-function useWakeLock() {
-  useEffect(() => {
-    let lock: WakeLockSentinel | null = null;
-    const request = async () => {
-      try {
-        lock = (await navigator.wakeLock?.request("screen")) ?? null;
-      } catch {
-        // Not allowed (e.g. low battery mode): the screen just turns off as usual.
-      }
-    };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void request();
-    };
-    // In case the browser only allows it after a tap (the trip starts in a freshly loaded page).
-    const onTap = () => {
-      if (!lock || lock.released) void request();
-    };
-    void request();
-    document.addEventListener("visibilitychange", onVisible);
-    document.addEventListener("click", onTap);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      document.removeEventListener("click", onTap);
-      void lock?.release();
-    };
-  }, []);
 }
 
 /** Compass heading in degrees from north, or null. iPhones need the permission asked for in Planner.startTrip. */
@@ -104,7 +85,7 @@ function useCompass() {
 
 type RerouteState = { kind: "idle" } | { kind: "searching" } | { kind: "found" } | { kind: "failed" };
 
-export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, onEnd }: Props) {
+export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onEnd }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
   const [measured, setMeasured] = useState<{ track: Track; progress: Progress } | null>(null);
@@ -124,8 +105,6 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const reroutesRef = useRef({ count: 0, lastAt: 0, inFlight: false });
   const latest = useRef({ onPosition, onReroute, destination });
   latest.current = { onPosition, onReroute, destination };
-
-  useWakeLock();
 
   useEffect(() => {
     trackRef.current = track;
@@ -253,8 +232,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   let small = "";
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   if (progress) {
-    // Still on the platform: before departure and not yet moving along the line (a late train has left once it has).
-    if (leg.mode === "TRANSIT" && now < Date.parse(leg.startTime) && progress.alongM <= STATION_LENGTH_M) {
+    if (waitingForTrain(leg, progress, now)) {
       line = leg;
       big = towards(leg) || "Board here";
       small = `Departs ${formatClock(leg.startTime)} from ${leg.from.name}`;
@@ -262,7 +240,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       line = leg;
       big = `Get off at ${leg.to.name}`;
       small = `at ${formatClock(leg.endTime)}${leg.headsign ? ` · towards ${leg.headsign}` : ""}`;
-    } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < 40) {
+    } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < BOARDING_M) {
       line = nextLeg;
       big = towards(nextLeg) || "Board here";
       small = `Departs ${formatClock(nextLeg.startTime)} from ${nextLeg.from.name}`;
@@ -317,6 +295,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
           </p>
         )}
         {gpsError && <p className="trip-note warn">{gpsError}</p>}
+        {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
+        {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
       </section>
 
       <section className="trip-bar">
