@@ -452,7 +452,7 @@ button.link:disabled {
   top: 3px;
   right: 0;
   bottom: 3px;
-  width: calc(var(--swipe-x, 0px) * -1);
+  width: max(0px, calc(var(--swipe-x, 0px) * -1));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -463,14 +463,64 @@ button.link:disabled {
   transition: width 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.swipe-panel svg {
+/* The other way, to copy the address. */
+.swipe-panel-copy {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  bottom: 3px;
+  width: max(0px, var(--swipe-x, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #1a73e8;
+  color: #ffffff;
+  transition: width 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.swipe-copied {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  bottom: 3px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  background: #1a73e8;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  animation: swipe-copied 1500ms ease-out both;
+  pointer-events: none;
+}
+
+.swipe-copied.failed {
+  background: #c5221f;
+}
+
+@keyframes swipe-copied {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.swipe-panel svg,
+.swipe-panel-copy svg {
   flex: none;
   width: 24px;
   height: 24px;
 }
 
 .swipe-row[data-dragging] .swipe-front,
-.swipe-row[data-dragging] .swipe-panel {
+.swipe-row[data-dragging] .swipe-panel,
+.swipe-row[data-dragging] .swipe-panel-copy {
   transition: none;
 }
 
@@ -514,9 +564,19 @@ button.link:disabled {
   color: #c5221f;
 }
 
+/* The same question as swipe to delete, for changing a list's icon. */
+.list-icon-confirm {
+  min-width: 0;
+  padding: 10px 8px 10px 12px;
+  border-radius: 12px;
+  background: #c5221f;
+  color: #ffffff;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .swipe-front,
   .swipe-panel,
+  .swipe-panel-copy,
   .sheet-chevron {
     transition: none;
   }
