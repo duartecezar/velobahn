@@ -10,6 +10,8 @@ import {
   hasArrived,
   locate,
   nextCountdown,
+  tripMoment,
+  type Gps,
   type Track,
 } from "../lib/trip";
 
@@ -154,4 +156,98 @@ test("countdown on the last leg goes to the destination", () => {
   const track = bikeTrainBike();
   const lastLeg = locate(track, at(13.025), 2);
   assert.deepEqual(nextCountdown(track, lastLeg, T0 + 25 * 60_000), { kind: "to-destination", minutes: 5 });
+});
+
+// ---- The moment of the trip, which decides how the banner looks.
+
+const GOOD: Gps = { fresh: true, speedMps: 0 };
+const MOVING: Gps = { fresh: true, speedMps: 12 };
+const NO_GPS: Gps = { fresh: false };
+
+// A longer train ride than above: bike to 13.01, train to 13.05 (about 2.7 km, minutes 12 to 20), bike to 13.06.
+const longRide = () => trackOf(leg("BIKE", 13.0, 13.01, 0, 10), leg("TRANSIT", 13.01, 13.05, 12, 20), leg("BIKE", 13.05, 13.06, 20, 30));
+
+/** The same, with three stops on the way at 13.02, 13.03 and 13.04, left at minutes 14, 16 and 18. */
+function withStops(track: Track): Track {
+  const legs = track.legs.map((t) => t.leg);
+  legs[1] = {
+    ...legs[1],
+    stops: [13.02, 13.03, 13.04].map((lon, i) => ({ name: `Stop ${i + 1}`, lat: LAT, lon, departure: iso(14 + i * 2) })),
+  };
+  return trackOf(...legs);
+}
+
+test("moment: riding on the first bike leg", () => {
+  const track = longRide();
+  assert.equal(tripMoment(track, locate(track, at(13.003), 0), T0 + 3 * 60_000, GOOD).kind, "riding");
+});
+
+test("moment: at the station before the train leaves is waiting", () => {
+  const track = longRide();
+  const m = tripMoment(track, locate(track, at(13.01 - 0.0003), 0), T0 + 9 * 60_000, GOOD);
+  assert.equal(m.kind, "waiting");
+  assert.equal(m.kind === "waiting" && m.leg.lineName, "S1");
+});
+
+test("moment: with no GPS, the timetable says waiting between the bike and the train", () => {
+  const track = longRide();
+  assert.equal(tripMoment(track, null, T0 + 11 * 60_000, NO_GPS).kind, "waiting");
+  assert.equal(tripMoment(track, null, T0 + 5 * 60_000, NO_GPS).kind, "riding");
+});
+
+test("moment: a late train, rider still standing on the platform, is still awaited", () => {
+  const track = longRide();
+  const platform = locate(track, at(13.0102), 1);
+  assert.equal(tripMoment(track, platform, T0 + 14 * 60_000, GOOD).kind, "waiting");
+  // Moving at train speed, it has left.
+  assert.equal(tripMoment(track, platform, T0 + 14 * 60_000, MOVING).kind, "on-train");
+});
+
+test("moment: on the train, stops left by position", () => {
+  const track = withStops(longRide());
+  const m = tripMoment(track, locate(track, at(13.025), 1, 12), T0 + 13 * 60_000, MOVING);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, 3);
+});
+
+test("moment: in a tunnel with no fix, stops left by time", () => {
+  const track = withStops(longRide());
+  const lastFix = locate(track, at(13.015), 1, 12);
+  const m = tripMoment(track, lastFix, T0 + 16.5 * 60_000, NO_GPS);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, 2);
+});
+
+test("moment: leaving the last stop before yours is time to get off, with or without GPS", () => {
+  const track = withStops(longRide());
+  assert.equal(tripMoment(track, null, T0 + 18 * 60_000, NO_GPS).kind, "get-off");
+  const pastLastStop = locate(track, at(13.0405), 1, 12);
+  assert.equal(tripMoment(track, pastLastStop, T0 + 15 * 60_000, MOVING).kind, "get-off");
+});
+
+test("moment: with no stop list, the time is shown and 90 seconds before arrival is time to get off", () => {
+  const track = longRide();
+  const m = tripMoment(track, locate(track, at(13.02), 1, 12), T0 + 13 * 60_000, MOVING);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, null);
+  assert.equal(tripMoment(track, null, T0 + 18 * 60_000 + 20_000, NO_GPS).kind, "on-train");
+  assert.equal(tripMoment(track, null, T0 + 18 * 60_000 + 40_000, NO_GPS).kind, "get-off");
+});
+
+test("moment: an early train near the station to get off at warns by position", () => {
+  const track = longRide();
+  // About 600 m before the end, with 6 minutes left on the timetable.
+  const m = tripMoment(track, locate(track, at(13.041), 1, 12), T0 + 14 * 60_000, MOVING);
+  assert.equal(m.kind, "get-off");
+  assert.equal(m.kind === "get-off" && m.here, false);
+  const atStation = tripMoment(track, locate(track, at(13.0495), 1, 0), T0 + 14 * 60_000, GOOD);
+  assert.equal(atStation.kind === "get-off" && atStation.here, true);
+});
+
+test("moment: a delayed train with no fix still warns at the planned time, early rather than late", () => {
+  const track = longRide();
+  assert.equal(tripMoment(track, locate(track, at(13.015), 1, 12), T0 + 19 * 60_000, NO_GPS).kind, "get-off");
+});
+
+test("moment: after the train, the last bike leg is riding again", () => {
+  const track = longRide();
+  assert.equal(tripMoment(track, locate(track, at(13.055), 2), T0 + 25 * 60_000, GOOD).kind, "riding");
+  assert.equal(tripMoment(track, null, T0 + 25 * 60_000, NO_GPS).kind, "riding");
 });

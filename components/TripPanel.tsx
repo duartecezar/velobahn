@@ -21,8 +21,9 @@ import {
   stepText,
   STEP_NOW_M,
   TRAIN_SNAP_M,
-  waitingForTrain,
+  tripMoment,
   type Countdown,
+  type Moment,
   type Progress,
   type Track,
 } from "@/lib/trip";
@@ -37,6 +38,9 @@ const REROUTE_GAP_MS = 60_000;
 const MAX_REROUTES = 5;
 /** Below this speed (about 7 km/h) the GPS course is unreliable, so the compass gives the heading. */
 const COURSE_MIN_MPS = 2;
+/** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
+const FRESH_FIX_MS = 30_000;
+const FRESH_FIX_M = 150;
 
 interface Props {
   itinerary: Itinerary;
@@ -106,6 +110,24 @@ const CLOCK_ICON = (
   </svg>
 );
 
+const EXIT_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10" />
+      <path d="M14 8l4 4-4 4M18 12H9" />
+    </g>
+  </svg>
+);
+
+function LineBadge({ line }: { line: Leg }) {
+  const style = lineStyle(line);
+  return (
+    <span className="trip-line" style={{ background: style.bg, color: style.fg }}>
+      {line.lineName ?? "Train"}
+    </span>
+  );
+}
+
 function minutesText(minutes: number): string {
   return minutes === 0 ? "now" : `in ${minutes} min`;
 }
@@ -169,6 +191,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const offSinceRef = useRef<number | null>(null);
   const reroutesRef = useRef({ count: 0, lastAt: 0, inFlight: false });
   const atDestinationSinceRef = useRef<number | null>(null);
+  const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
   const latest = useRef({ onPosition, onReroute, onArrive, destination });
   latest.current = { onPosition, onReroute, onArrive, destination };
@@ -188,7 +211,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
 
   // The arrival estimate also moves while the rider stands still.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 10_000);
+    const id = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(id);
   }, []);
 
@@ -230,6 +253,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         const p = locate(current, raw, legIndexRef.current, pos.coords.speed);
         legIndexRef.current = p.legIndex;
         positionRef.current = raw;
+        lastFixRef.current = { atMs: Date.now(), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p });
         setNow(Date.now());
         setGpsError(null);
@@ -312,33 +336,49 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const leg = itinerary.legs[legIndex];
   const nextLeg = itinerary.legs[legIndex + 1];
 
-  // Banner: Apple/Google style. The big line is the distance to the next turn
-  // (or the train), the small line says what to do there.
-  let arrow = "…";
-  let line: Leg | null = null;
+  const fix = lastFixRef.current;
+  const moment: Moment = tripMoment(track, progress, now, {
+    fresh: fix !== null && now - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M,
+    speedMps: fix?.speedMps,
+  });
+
+  // Banner: Apple/Google style, in a colour of its own for each moment of the trip, so
+  // a change is noticed: green riding, blue waiting, dark on the train, orange to get off.
+  // The big line says what matters now, the small line where and when.
+  let icon: React.ReactNode = "…";
   let big = "Waiting for your location…";
   let small = "";
+  let pulse = false;
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
-  if (progress) {
-    if (waitingForTrain(leg, progress, now)) {
-      line = leg;
-      big = towards(leg) || "Board here";
-      small = `Departs ${formatClock(leg.startTime)} from ${leg.from.name}`;
-    } else if (leg.mode === "TRANSIT") {
-      line = leg;
-      big = `Get off at ${leg.to.name}`;
-      small = `at ${formatClock(leg.endTime)}${leg.headsign ? ` · towards ${leg.headsign}` : ""}`;
-    } else if (nextLeg?.mode === "TRANSIT" && progress.remainingLegM < BOARDING_M) {
-      line = nextLeg;
-      big = towards(nextLeg) || "Board here";
-      small = `Departs ${formatClock(nextLeg.startTime)} from ${nextLeg.from.name}`;
-    } else if (progress.nextStep && progress.distanceToNextStepM != null) {
-      const step = stepText(progress.nextStep);
-      arrow = step.arrow;
+  if (moment.kind === "waiting") {
+    const { leg: train } = moment;
+    const minutes = Math.ceil((moment.startMs - now) / 60_000);
+    icon = <LineBadge line={train} />;
+    big = minutes > 1 ? `Train in ${minutes} min` : now < moment.startMs ? "Train arriving" : "Train due now";
+    small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
+    if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
+    pulse = minutes <= 1;
+  } else if (moment.kind === "on-train") {
+    const { leg: train, stopsLeft } = moment;
+    icon = <LineBadge line={train} />;
+    big =
+      stopsLeft === null
+        ? `Get off at ${formatClock(train.endTime)}`
+        : `${stopsLeft} ${stopsLeft === 1 ? "stop" : "stops"} left`;
+    small = `Get off at ${train.to.name} · ${formatClock(train.endTime)}`;
+  } else if (moment.kind === "get-off") {
+    icon = <span className="trip-exit">{EXIT_ICON}</span>;
+    big = moment.here ? "Get off here" : "Get off at the next stop";
+    small = moment.leg.to.name;
+    pulse = true;
+  } else if (progress) {
+    const step = progress.nextStep && progress.distanceToNextStepM != null ? stepText(progress.nextStep) : null;
+    if (step && progress.distanceToNextStepM != null) {
+      icon = step.arrow;
       big = progress.distanceToNextStepM <= STEP_NOW_M ? "Now" : formatDistance(progress.distanceToNextStepM);
       small = step.text;
     } else {
-      arrow = nextLeg ? "↑" : "◎";
+      icon = nextLeg ? "↑" : "◎";
       big = formatDistance(progress.remainingLegM);
       small = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
     }
@@ -351,27 +391,24 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const offRoute = progress != null && leg.mode !== "TRANSIT" && progress.offRouteM > OFF_ROUTE_M;
   const r = reroutesRef.current;
   const canReroute = reroute.kind !== "searching" && r.count < MAX_REROUTES;
-  const badge = line ? lineStyle(line) : null;
 
   return (
     <>
-      <section className="trip-banner" aria-live="polite">
+      <section className={`trip-banner moment-${moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
         <div className="trip-instruction">
-          {line && badge ? (
-            <span className="trip-line" style={{ background: badge.bg, color: badge.fg }}>
-              {line.lineName ?? "Train"}
+          {typeof icon === "string" ? (
+            <span className="trip-arrow" aria-hidden="true">
+              {icon}
             </span>
           ) : (
-            <span className="trip-arrow" aria-hidden="true">
-              {arrow}
-            </span>
+            icon
           )}
           <div>
             <div className="trip-big">{big}</div>
             {small && <div className="trip-small">{small}</div>}
           </div>
         </div>
-        {progress && <CountdownLine countdown={nextCountdown(track, progress, now)} />}
+        {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now)} />}
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}

@@ -1058,6 +1058,52 @@ footer {
   gap: 8px;
 }
 
+/* One colour per moment of the trip, so a change is noticed. White text on each
+   passes WCAG AA: green 5.9:1, blue 6.7:1, dark 17.7:1, orange 5.2:1. */
+.trip-banner.moment-waiting {
+  background: #1d4ed8;
+}
+
+.trip-banner.moment-on-train {
+  background: #111827;
+  border: 1px solid rgb(255 255 255 / 0.25);
+}
+
+.trip-banner.moment-get-off {
+  background: #c2410c;
+}
+
+/* A few slow pulses when the train arrives and when it is time to get off, then steady. */
+.trip-banner.pulse {
+  animation: trip-pulse 1600ms ease-in-out 3;
+}
+
+@keyframes trip-pulse {
+  0%,
+  100% {
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.3), 0 0 0 0 rgb(255 255 255 / 0);
+  }
+  50% {
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.3), 0 0 0 6px rgb(255 255 255 / 0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-banner.pulse {
+    animation: none;
+  }
+}
+
+.trip-exit {
+  justify-self: center;
+  display: grid;
+}
+
+.trip-exit svg {
+  width: 46px;
+  height: 46px;
+}
+
 .trip-instruction {
   display: grid;
   grid-template-columns: 56px 1fr;

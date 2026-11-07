@@ -79,6 +79,14 @@ export interface Step {
   at: [number, number];
 }
 
+/** A stop a train or bus passes between boarding and getting off. */
+export interface TransitStop extends LatLon {
+  name: string;
+  /** ISO 8601, with live data when the feed has it. */
+  arrival?: string;
+  departure?: string;
+}
+
 export interface Leg {
   mode: LegMode;
   /** Only for TRANSIT legs. */
@@ -101,6 +109,8 @@ export interface Leg {
   geometry: [number, number][];
   /** True if times include real-time data. */
   realTime: boolean;
+  /** Stops passed on the way, without the boarding and alighting stops. Only for TRANSIT legs, when the feed has them. */
+  stops?: TransitStop[];
   /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
   steps?: Step[];
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */
