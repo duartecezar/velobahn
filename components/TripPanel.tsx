@@ -240,7 +240,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         const heading = moving && course != null && !Number.isNaN(course) ? course : compass.current;
         // Close to the route, draw the rider on the line; GPS wanders a few metres either way.
         const onBikeLeg = current.legs[p.legIndex].leg.mode !== "TRANSIT";
-        const shown = onBikeLeg && p.offRouteM <= SNAP_M ? p.point : raw;
+        const shown = p.offRouteM <= (onBikeLeg ? SNAP_M : TRAIN_SNAP_M) ? p.point : raw;
         shownRef.current = shown;
         latest.current.onPosition({ position: shown, heading });
 
