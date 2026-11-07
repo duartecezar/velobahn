@@ -1,6 +1,8 @@
 import "server-only";
 
 import type {
+  DeparturesRequest,
+  DeparturesResponse,
   GeocodeResponse,
   Itinerary,
   LatLon,
@@ -12,6 +14,7 @@ import type {
   PlanResponse,
   TransitStop,
 } from "@/lib/contract";
+import { toDepartures } from "@/lib/departures";
 import { decodePolyline } from "@/lib/server/polyline";
 import { mapSteps } from "@/lib/server/steps";
 
@@ -26,8 +29,13 @@ const TIMEOUT_MS = 30_000;
 const MAX_CACHE_ENTRIES = 500;
 const PLAN_TTL_MS = 5 * 60 * 1_000;
 const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;
+const DEPARTURES_TTL_MS = 60 * 1_000;
 const PLAN_DAILY_LIMIT = 200;
 const GEOCODE_DAILY_LIMIT = 1_000;
+/** Departures are fetched only when a train leg is opened, by hand. */
+const DEPARTURES_DAILY_LIMIT = 100;
+/** How far ahead to look for the next trains of one line from one platform. */
+const DEPARTURES_WINDOW_S = 3600;
 const BERLIN_CENTRE: LatLon = { lat: 52.52, lon: 13.405 };
 // Rough bounding box of Berlin + Brandenburg (the VBB area, docs/decisions.md P8).
 const VBB_MIN = "51.35,11.26";
@@ -60,9 +68,12 @@ interface DailyCounter {
   count: number;
 }
 
-const counters: Record<"plan" | "geocode", DailyCounter> = {
+type CallKind = "plan" | "geocode" | "departures";
+
+const counters: Record<CallKind, DailyCounter> = {
   plan: { day: "", count: 0 },
   geocode: { day: "", count: 0 },
+  departures: { day: "", count: 0 },
 };
 
 function getCached<T>(key: string): T | undefined {
@@ -88,7 +99,7 @@ function setCached<T>(key: string, value: T, ttlMs: number): void {
   }
 }
 
-function countCall(kind: "plan" | "geocode", limit: number): number {
+function countCall(kind: CallKind, limit: number): number {
   const today = new Date().toISOString().slice(0, 10);
   const counter = counters[kind];
   if (counter.day !== today) {
@@ -102,7 +113,7 @@ function countCall(kind: "plan" | "geocode", limit: number): number {
   return counter.count;
 }
 
-async function fetchJson(path: string, kind: "plan" | "geocode", limit: number): Promise<unknown> {
+async function fetchJson(path: string, kind: CallKind, limit: number): Promise<unknown> {
   const callNumber = countCall(kind, limit);
   console.info(`[transitous] ${kind} call #${callNumber} today (cache miss)`);
 
@@ -256,6 +267,7 @@ interface MotisLeg {
   routeShortName?: unknown;
   displayName?: unknown;
   headsign?: unknown;
+  directionId?: unknown;
   routeColor?: unknown;
   agencyName?: unknown;
   realTime?: unknown;
@@ -339,6 +351,7 @@ function mapLeg(value: unknown): Leg {
     ...(mode === "TRANSIT" ? { transitMode: leg.mode } : {}),
     ...(mode === "TRANSIT" && lineName ? { lineName } : {}),
     ...(mode === "TRANSIT" && typeof leg.headsign === "string" ? { headsign: leg.headsign } : {}),
+    ...(mode === "TRANSIT" && typeof leg.directionId === "string" ? { directionId: leg.directionId } : {}),
     ...(mode === "TRANSIT" && typeof leg.routeColor === "string" && leg.routeColor
       ? { color: `#${leg.routeColor.replace(/^#/, "")}` }
       : {}),
@@ -427,4 +440,22 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
   } catch {
     throw new TransitousError("upstream_error", "Transitous returned an invalid plan response", 502);
   }
+}
+
+export async function departures(request: DeparturesRequest): Promise<DeparturesResponse> {
+  const key = `departures:${request.stopId}:${request.time}:${request.line ?? ""}:${request.directionId ?? ""}:${request.mode ?? ""}`;
+  const cached = getCached<DeparturesResponse>(key);
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    stopId: request.stopId,
+    time: request.time,
+    n: "10",
+    window: String(DEPARTURES_WINDOW_S),
+    ...(request.mode ? { mode: request.mode } : {}),
+  });
+  const raw = await fetchJson(`/api/v6/stoptimes?${params}`, "departures", DEPARTURES_DAILY_LIMIT);
+  const response: DeparturesResponse = { departures: toDepartures(raw, request.line, request.directionId) };
+  setCached(key, response, DEPARTURES_TTL_MS);
+  return response;
 }
