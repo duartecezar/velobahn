@@ -28,6 +28,16 @@ const ARRIVE_RADIUS_M = 30;
 const ARRIVE_MAX_ACCURACY_M = 50;
 /** The route must be nearly over: it can pass close to its own destination earlier on. */
 const ARRIVE_ROUTE_LEFT_M = 100;
+/** Planned time this close to getting off: warn even without a position (GPS is poor on trains and in tunnels). */
+const GET_OFF_BEFORE_MS = 90_000;
+/** This close to the station to get off at, along the line, warn too: the train may be early, or an earlier one. */
+const GET_OFF_WITHIN_M = 800;
+/** Past a stop by this much counts as having left it. */
+const PAST_STOP_M = 50;
+/** Within this, a train that hasn't come yet is still awaited rather than missed. */
+const LATE_TRAIN_MS = 15 * 60_000;
+/** Slower than this, the rider is standing, not on a moving train. */
+const STANDING_MPS = 2;
 /** A minute of slack before a train counts as missed: trains in Berlin rarely leave early, and the rider can run. */
 const MISSED_AFTER_MS = 60_000;
 /** Staying there this long ends the trip, so riding past it or one wild fix doesn't. */
@@ -39,6 +49,8 @@ interface TrackLeg {
   lengthM: number;
   /** Distance from the leg start to each step's manoeuvre. */
   stepAlongM: number[];
+  /** Distance from the leg start to each stop the train passes. */
+  stopAlongM: number[];
 }
 
 export interface Track {
@@ -54,6 +66,8 @@ export function buildTrack(itinerary: Itinerary): Track {
         cumulative,
         lengthM: cumulative[cumulative.length - 1] ?? 0,
         stepAlongM: (leg.steps ?? []).map((s) => cumulative[nearestIndex(leg.geometry, s.at)] ?? 0),
+        // Stops sit between the points of a simplified line, so they are projected onto it.
+        stopAlongM: (leg.stops ?? []).map((s) => projectOnLine(leg.geometry, cumulative, [s.lon, s.lat]).alongM),
       };
     }),
   };
@@ -162,6 +176,64 @@ export function hasArrived(since: number | null, nowMs: number): boolean {
 /** On the platform: before departure and not yet moving along the line (a late train has left once it has). */
 export function waitingForTrain(leg: Leg, progress: Progress, nowMs: number): boolean {
   return leg.mode === "TRANSIT" && nowMs < Date.parse(leg.startTime) && progress.alongM <= STATION_LENGTH_M;
+}
+
+/**
+ * The moment of the trip, which decides how the banner looks. Position decides when it
+ * is fresh; otherwise the timetable does. Errors lean early: getting off too late is worse.
+ */
+export type Moment =
+  | { kind: "riding" }
+  | { kind: "waiting"; leg: Leg; startMs: number }
+  | { kind: "on-train"; leg: Leg; stopsLeft: number | null }
+  | { kind: "get-off"; leg: Leg; here: boolean };
+
+export interface Gps {
+  /** A recent, usable fix: false with no fix, an old one (a tunnel) or a very imprecise one. */
+  fresh: boolean;
+  speedMps?: number | null;
+}
+
+/** The leg the timetable says the rider is on. */
+function legAtTime(track: Track, nowMs: number): number {
+  const i = track.legs.findIndex((t) => nowMs < Date.parse(t.leg.endTime));
+  return i === -1 ? track.legs.length - 1 : i;
+}
+
+export function tripMoment(track: Track, progress: Progress | null, nowMs: number, gps: Gps): Moment {
+  const byTime = legAtTime(track, nowMs);
+  // Progress only moves forward, so without a fresh fix the timetable can move it on, never back.
+  const index = progress && gps.fresh ? progress.legIndex : Math.max(progress?.legIndex ?? 0, byTime);
+  const along = progress && gps.fresh && progress.legIndex === index ? progress : null;
+  const current = track.legs[index];
+  const leg = current.leg;
+
+  if (leg.mode !== "TRANSIT") {
+    const next = track.legs[index + 1]?.leg;
+    if (next?.mode !== "TRANSIT") return { kind: "riding" };
+    const startMs = Date.parse(next.startTime);
+    const atStation = along ? along.remainingLegM < BOARDING_M : nowMs >= Date.parse(leg.endTime);
+    return atStation && nowMs < startMs ? { kind: "waiting", leg: next, startMs } : { kind: "riding" };
+  }
+
+  const startMs = Date.parse(leg.startTime);
+  const endMs = Date.parse(leg.endTime);
+  // A late train: standing at the boarding station, the rider is still waiting for it.
+  const standing = along !== null && along.alongM <= STATION_LENGTH_M && (gps.speedMps ?? 0) < STANDING_MPS;
+  if (along ? along.alongM <= STATION_LENGTH_M && (nowMs < startMs || (standing && nowMs < startMs + LATE_TRAIN_MS)) : nowMs < startMs) {
+    return { kind: "waiting", leg, startMs };
+  }
+
+  const stops = leg.stops ?? [];
+  const stopMs = (i: number) => Date.parse(stops[i].departure ?? stops[i].arrival ?? "");
+  let passed = stops.filter((_, i) => stopMs(i) <= nowMs).length;
+  if (along) passed = Math.max(passed, current.stopAlongM.filter((m) => m < along.alongM - PAST_STOP_M).length);
+  const remainingM = along ? current.lengthM - along.alongM : null;
+  const lastStopLeft = stops.length > 0 && passed >= stops.length;
+  if (nowMs >= endMs - GET_OFF_BEFORE_MS || lastStopLeft || (remainingM !== null && remainingM <= GET_OFF_WITHIN_M)) {
+    return { kind: "get-off", leg, here: nowMs >= endMs || (remainingM !== null && remainingM <= STATION_LENGTH_M / 2) };
+  }
+  return { kind: "on-train", leg, stopsLeft: stops.length > 0 ? stops.length - passed + 1 : null };
 }
 
 export type Countdown =
