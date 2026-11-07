@@ -87,6 +87,69 @@ function useCompass() {
 
 type RerouteState = { kind: "idle" } | { kind: "searching" } | { kind: "found" } | { kind: "failed" };
 
+const BIKE_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="5.5" cy="16.5" r="3.5" />
+      <circle cx="18.5" cy="16.5" r="3.5" />
+      <path d="M5.5 16.5 9.5 9h6l3 7.5M9.5 9 8.5 6.5H6.5M15.5 9l-5 7.5H5.5" />
+    </g>
+  </svg>
+);
+
+const CLOCK_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7v5l3 2" />
+    </g>
+  </svg>
+);
+
+function minutesText(minutes: number): string {
+  return minutes === 0 ? "now" : `in ${minutes} min`;
+}
+
+/** The next thing that counts, in one line: the web version of a Dynamic Island. */
+function CountdownLine({ countdown }: { countdown: Countdown }) {
+  if (countdown.kind === "departure" || countdown.kind === "get-off") {
+    const what = countdown.kind === "departure" ? "Leaves" : "Get off";
+    return (
+      <div className="trip-countdown">
+        {CLOCK_ICON}
+        <b>
+          {what} {minutesText(countdown.minutes)}
+        </b>
+      </div>
+    );
+  }
+  const time = countdown.minutes === 0 ? "Under a minute" : `${countdown.minutes} min`;
+  if (countdown.kind === "to-destination") {
+    return (
+      <div className="trip-countdown">
+        {BIKE_ICON}
+        <b>{time}</b>
+        <span>to your destination</span>
+      </div>
+    );
+  }
+  const { line, missed } = countdown;
+  const style = lineStyle(line);
+  return (
+    <div className={missed ? "trip-countdown missed" : "trip-countdown"}>
+      {BIKE_ICON}
+      <b>{time}</b>
+      <span>to the station</span>
+      <span className="chip-group trip-countdown-line">
+        <ModeSign leg={line} />
+        <span className="chip" style={{ background: style.bg, color: style.fg }}>
+          {legLabel(line)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onArrive, onEnd }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
@@ -308,6 +371,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
             {small && <div className="trip-small">{small}</div>}
           </div>
         </div>
+        {progress && <CountdownLine countdown={nextCountdown(track, progress, now)} />}
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}

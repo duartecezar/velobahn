@@ -1037,6 +1037,49 @@ footer {
   margin-top: 2px;
 }
 
+/* The next thing that counts: minutes to the station, the destination, the departure or getting off. */
+.trip-countdown {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.25);
+  font-size: 16px;
+}
+
+.trip-countdown svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.trip-countdown b {
+  font-size: 18px;
+}
+
+.trip-countdown span {
+  opacity: 0.92;
+}
+
+.trip-countdown .trip-countdown-line {
+  margin-left: auto;
+  opacity: 1;
+}
+
+.trip-countdown .chip {
+  opacity: 1;
+}
+
+/* The train leaves before the rider gets there. */
+.trip-countdown.missed {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-top: none;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #78350f;
+}
+
 .trip-note {
   margin: 0;
   padding: 7px 10px;
