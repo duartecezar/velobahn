@@ -30,11 +30,13 @@ import { useWhereIAm } from "./use-where-i-am";
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
 function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itinerary[] {
+  // A start or destination that is itself a station is shortened like the other stations.
+  const nameOf = (place: Place) => (place.kind === "stop" ? shortStationName(place.name) : place.name);
   const rename = <T extends { name: string }>(p: T): T =>
     p.name === "START"
-      ? { ...p, name: from.name }
+      ? { ...p, name: nameOf(from) }
       : p.name === "END"
-        ? { ...p, name: to.name }
+        ? { ...p, name: nameOf(to) }
         : { ...p, name: shortStationName(p.name) };
   return itineraries.map((it) => ({
     ...it,
@@ -121,10 +123,10 @@ export function Planner() {
   const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
   const wake = useWakeLock(trip);
-
-  // Anything typed on this page, in any field (see TRIP_KEY).
   // During a trip the trip's own position is drawn instead.
   const whereIAm = useWhereIAm(!trip);
+
+  // Anything typed on this page, in any field (see TRIP_KEY).
   useEffect(() => {
     const onInput = () => {
       typedRef.current = true;
@@ -308,7 +310,7 @@ export function Planner() {
   }
 
   function arrive() {
-    const name = status.kind === "done" ? status.to.name : "";
+    const name = status.kind === "done" ? (status.to.kind === "stop" ? shortStationName(status.to.name) : status.to.name) : "";
     endTrip();
     setFrom(HERE);
     setTo(null);
@@ -424,9 +426,9 @@ export function Planner() {
         follow={trip && following}
         onUserPan={() => setFollowing(false)}
         onSavedPlace={goToSaved}
+        me={whereIAm}
       />
 
-        me={whereIAm}
       {arrivedAt !== null && (
         <div className="arrived" role="status">
           <b>You have arrived</b>
