@@ -116,6 +116,8 @@ export function Planner() {
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const resultsRef = useRef<HTMLElement>(null);
+  const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
   const wake = useWakeLock(trip);
 
@@ -127,6 +129,13 @@ export function Planner() {
     document.addEventListener("input", onInput, true);
     return () => document.removeEventListener("input", onInput, true);
   }, []);
+
+  // The form can fill the screen on a phone; a message under it must not go unseen.
+  useEffect(() => {
+    if (status.kind === "error" || (status.kind === "done" && status.itineraries.length === 0)) {
+      resultsRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [status]);
 
   useEffect(() => {
     if (arrivedAt === null) return;
@@ -183,9 +192,28 @@ export function Planner() {
     setStatus({ kind: "idle" });
   }
 
+  function changeTo(place: Place | null) {
+    setTo(place);
+    // One tap on a place is enough: the trip starts from where the user is.
+    if (place) setFrom((current) => (!current || current.id === place.id ? HERE : current));
+    clearResults();
+  }
+
+  function goToSaved(id: string) {
+    const entry = allSaved(saved).find((e) => e.id === id);
+    if (!entry) return;
+    changeTo(asPlace(entry));
+    findRouteRef.current?.scrollIntoView({ block: "nearest" });
+  }
+
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!from || !to) return;
+    if (!from || !to) {
+      // The button always answers: a silent grey button looks broken.
+      const missing = to ? "start" : "destination";
+      setStatus({ kind: "error", message: `Choose a ${missing} first: tap a saved place, or pick an address from the list.` });
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -314,20 +342,17 @@ export function Planner() {
               label="To"
               placeholder="Destination address or station"
               value={to}
-              onChange={(p) => {
-                setTo(p);
-                clearResults();
-              }}
+              onChange={changeTo}
               near={from && isLocated(from) ? from : center}
               planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: from }}
             />
             <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
-            <button type="submit" className="primary" disabled={!from || !to || status.kind === "loading"}>
+            <button ref={findRouteRef} type="submit" className="primary" disabled={status.kind === "loading"}>
               {status.kind === "loading" ? "Searching…" : "Find route"}
             </button>
           </form>
 
-          <section className="results" aria-live="polite">
+          <section ref={resultsRef} className="results" aria-live="polite">
             {status.kind === "error" && <p className="error">{status.message}</p>}
             {status.kind === "done" && itineraries.length === 0 && (
               <p>No route found where every train or bus allows bikes. Try another time.</p>
@@ -395,6 +420,7 @@ export function Planner() {
         trip={trip}
         follow={trip && following}
         onUserPan={() => setFollowing(false)}
+        onSavedPlace={goToSaved}
       />
 
       {arrivedAt !== null && (

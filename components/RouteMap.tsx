@@ -6,8 +6,8 @@ import type { Itinerary, LatLon, Place } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
-import { addSavedPlacesLayer, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
-import { addTransitNetwork, setTransitNetworkVisible } from "./transit-network";
+import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
+import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
@@ -55,6 +55,12 @@ function width(px: number | maplibregl.ExpressionSpecification): maplibregl.Expr
 
 /** The train or bus to take is wider than the bike legs and the S/U network under it. */
 const TRANSIT_PX = 9;
+/** During a trip it is the only line on the map, and wider still. */
+const TRANSIT_TRIP_PX = 12;
+
+function casingWidth(transitPx: number) {
+  return width(["match", ["get", "mode"], "TRANSIT", transitPx + 3, 9] as maplibregl.ExpressionSpecification);
+}
 
 /** 3D and S/U buttons, under the zoom buttons. */
 class TogglesControl implements maplibregl.IControl {
@@ -123,6 +129,8 @@ interface Props {
   follow?: boolean;
   /** The user dragged the map, so it should stop following. */
   onUserPan?: () => void;
+  /** The user tapped a saved place on the map. */
+  onSavedPlace?: (id: string) => void;
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -164,6 +172,7 @@ export function RouteMap({
   trip = false,
   follow = false,
   onUserPan,
+  onSavedPlace,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -177,14 +186,26 @@ export function RouteMap({
   followRef.current = follow;
   const [view3d, setView3d] = useState(false);
   const [network, setNetwork] = useState(true);
+  // A trip shows only the rider's own line, unless asked; that choice lasts for the trip and isn't stored.
+  const [networkOnTrip, setNetworkOnTrip] = useState(false);
+  const showNetwork = trip ? networkOnTrip : network;
   const view3dRef = useRef(view3d);
   view3dRef.current = view3d;
-  const networkRef = useRef(network);
-  networkRef.current = network;
+  const showNetworkRef = useRef(showNetwork);
+  showNetworkRef.current = showNetwork;
   const togglesRef = useRef<TogglesControl | null>(null);
   const pitch = () => (view3dRef.current ? PITCH_3D : 0);
-  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, trip });
-  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, trip };
+  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip });
+  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip };
+
+  /** What the network and railways look like now; while riding, the rider's line stands out. */
+  function applyLines(map: maplibregl.Map) {
+    setTransitNetworkVisible(map, showNetworkRef.current);
+    setBaseMapRailVisible(map, !latest.current.trip || showNetworkRef.current);
+    const transitPx = latest.current.trip ? TRANSIT_TRIP_PX : TRANSIT_PX;
+    map.setPaintProperty("route-transit", "line-width", width(transitPx));
+    map.setPaintProperty("route-casing", "line-width", casingWidth(transitPx));
+  }
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -199,7 +220,7 @@ export function RouteMap({
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const toggles = new TogglesControl(
       () => setView3d((v) => !v),
-      () => setNetwork((v) => !v),
+      () => (latest.current.trip ? setNetworkOnTrip : setNetwork)((v) => !v),
     );
     togglesRef.current = toggles;
     map.addControl(toggles, "top-right");
@@ -243,7 +264,7 @@ export function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ["match", ["get", "mode"], "TRANSIT", "#ffffff", BIKE_CASING_COLOR],
-          "line-width": width(["match", ["get", "mode"], "TRANSIT", TRANSIT_PX + 3, 9]),
+          "line-width": casingWidth(TRANSIT_PX),
         },
       });
       map.addLayer({
@@ -290,9 +311,15 @@ export function RouteMap({
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
       }
       addTransitNetwork(map, "route-alt");
-      setTransitNetworkVisible(map, networkRef.current);
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
+      map.on("click", SAVED_PLACES_LAYER, (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === "string") latest.current.onSavedPlace?.(id);
+      });
+      map.on("mouseenter", SAVED_PLACES_LAYER, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", SAVED_PLACES_LAYER, () => (map.getCanvas().style.cursor = ""));
+      applyLines(map);
       if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3dRef.current ? "visible" : "none");
       readyRef.current = true;
     });
@@ -335,10 +362,13 @@ export function RouteMap({
   // S-Bahn and U-Bahn network.
   useEffect(() => {
     const map = mapRef.current;
-    togglesRef.current?.network.setAttribute("aria-pressed", String(network));
-    if (!map) return;
-    storeFlag(NETWORK_KEY, network);
-    if (readyRef.current) setTransitNetworkVisible(map, network);
+    togglesRef.current?.network.setAttribute("aria-pressed", String(showNetwork));
+    if (map && readyRef.current) applyLines(map);
+    if (!trip) setNetworkOnTrip(false);
+  }, [showNetwork, trip]);
+
+  useEffect(() => {
+    if (mapRef.current) storeFlag(NETWORK_KEY, network);
   }, [network]);
 
   // Route lines.

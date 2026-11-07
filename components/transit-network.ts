@@ -9,6 +9,10 @@ const LINES_LAYER = "transit-network-lines";
 const S_STATIONS_LAYER = "transit-network-stations-s";
 const U_STATIONS_LAYER = "transit-network-stations-u";
 export const NETWORK_LAYERS = [LINES_LAYER, S_STATIONS_LAYER, U_STATIONS_LAYER] as const;
+// The base map's own railways, from its "liberty" style.
+const BASE_MAP_RAIL_LAYERS = ["tunnel", "road", "bridge"].flatMap((place) =>
+  ["major", "transit"].flatMap((kind) => [`${place}_${kind}_rail`, `${place}_${kind}_rail_hatching`]),
+);
 
 // Same signs as in the route cards (.mode-s / .mode-u).
 const S_GREEN = "#008d4f";
@@ -122,5 +126,11 @@ export function setTransitNetworkVisible(map: maplibregl.Map, visible: boolean) 
   if (map.getLayer("poi_transit")) {
     const classes = visible ? ["airport", "bus"] : ["airport", "bus", "rail"];
     map.setFilter("poi_transit", ["match", ["get", "class"], classes, true, false]);
+  }
+}
+
+export function setBaseMapRailVisible(map: maplibregl.Map, visible: boolean) {
+  for (const id of BASE_MAP_RAIL_LAYERS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 }
