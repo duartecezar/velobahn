@@ -9,6 +9,7 @@ import {
   buildTrack,
   hasArrived,
   locate,
+  estimateArrival,
   nextCountdown,
   tripMoment,
   type Gps,
@@ -207,6 +208,42 @@ test("moment: on the train, stops left by position", () => {
   const track = withStops(longRide());
   const m = tripMoment(track, locate(track, at(13.025), 1, 12), T0 + 13 * 60_000, MOVING);
   assert.equal(m.kind === "on-train" && m.stopsLeft, 3);
+});
+
+test("moment: an earlier train than planned counts stops and minutes from where it is", () => {
+  const track = withStops(longRide());
+  // At minute 13 the timetable has the train just past its first kilometre; it is already past the second stop.
+  const progress = locate(track, at(13.035), 1, 12);
+  const m = tripMoment(track, progress, T0 + 13 * 60_000, MOVING);
+  assert.equal(m.kind, "on-train");
+  assert.equal(m.kind === "on-train" && m.stopsLeft, 2);
+  // Halfway from the second stop (minute 16) to the third (18): planned minute 17, so 3 minutes to the end (20).
+  assert.equal(m.kind === "on-train" && m.minutes, 3);
+  const arrival = estimateArrival(track, progress, T0 + 13 * 60_000, MOVING);
+  // 3 minutes on the train, then 10 on the bike: 7 minutes earlier than planned.
+  assert.equal(Math.round((arrival.atMs - T0) / 60_000), 26);
+  assert.equal(arrival.delayMin, 0);
+});
+
+test("moment: a later train than planned counts from where it is too", () => {
+  const track = withStops(longRide());
+  // At minute 17 the timetable has it past the third stop; it is only just past the first.
+  const progress = locate(track, at(13.025), 1, 12);
+  const m = tripMoment(track, progress, T0 + 17 * 60_000, MOVING);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, 3);
+  // Planned minute 15 there, so 5 minutes to the end.
+  assert.equal(m.kind === "on-train" && m.minutes, 5);
+  assert.equal(estimateArrival(track, progress, T0 + 17 * 60_000, MOVING).delayMin, 2);
+  assert.deepEqual(nextCountdown(track, progress, T0 + 17 * 60_000, MOVING), { kind: "get-off", minutes: 5 });
+});
+
+test("moment: with no fresh fix, minutes and arrival come from the timetable", () => {
+  const track = withStops(longRide());
+  const progress = locate(track, at(13.035), 1, 12);
+  const m = tripMoment(track, progress, T0 + 13 * 60_000, NO_GPS);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, 4);
+  assert.equal(m.kind === "on-train" && m.minutes, 7);
+  assert.equal(Math.round((estimateArrival(track, progress, T0 + 13 * 60_000).atMs - T0) / 60_000), 30);
 });
 
 test("moment: in a tunnel with no fix, stops left by time", () => {
