@@ -2,7 +2,7 @@
 // Everything here runs on the device; positions are never sent anywhere.
 
 import type { Itinerary, Leg, Step } from "./contract";
-import { cumulativeDistances, nearestIndex, projectOnLine, type LonLat } from "./geo";
+import { cumulativeDistances, distanceM, nearestIndex, projectOnLine, type LonLat } from "./geo";
 
 /** Within this distance of the current leg we don't look at other legs (avoids jumping to a train line next to the bike path). */
 const STAY_ON_LEG_M = 30;
@@ -12,12 +12,26 @@ export const OFF_ROUTE_M = 60;
 export const STEP_NOW_M = 15;
 /** This close to the train line at the boarding station counts as being at the station. */
 const AT_STATION_M = 40;
+/** This close to the end of a bike leg before a train, the rider is at the station and only has to board. */
+export const BOARDING_M = 40;
 /** Only the first part of a transit leg is the station; further along the rider is on the train. */
 export const STATION_LENGTH_M = 400;
 /** Faster than this (about 30 km/h) near a train line, the rider is on the train, not on the bike. */
 const ON_TRAIN_MPS = 8.5;
 /** Closer than this to the route, the position is drawn on the route line instead of where GPS puts it. */
 export const SNAP_M = 25;
+/** On a train, closer than this to the line, the position is drawn on the line: GPS is poor inside a moving train. */
+export const TRAIN_SNAP_M = 200;
+/** This close to the destination, or to the end of the route, the rider is there. */
+const ARRIVE_RADIUS_M = 30;
+/** A less precise fix says nothing about arriving, in either direction. */
+const ARRIVE_MAX_ACCURACY_M = 50;
+/** The route must be nearly over: it can pass close to its own destination earlier on. */
+const ARRIVE_ROUTE_LEFT_M = 100;
+/** A minute of slack before a train counts as missed: trains in Berlin rarely leave early, and the rider can run. */
+const MISSED_AFTER_MS = 60_000;
+/** Staying there this long ends the trip, so riding past it or one wild fix doesn't. */
+export const ARRIVE_AFTER_MS = 5_000;
 
 interface TrackLeg {
   leg: Leg;
@@ -71,7 +85,9 @@ export function locate(track: Track, position: LonLat, fromLegIndex: number, spe
   };
 
   let best = project(fromLegIndex);
-  if (best.offsetM > STAY_ON_LEG_M) {
+  // At train speed on a train leg, a poor fix must not jump ahead to the bike leg after it.
+  const onMovingTrain = track.legs[fromLegIndex].leg.mode === "TRANSIT" && (speedMps ?? 0) > ON_TRAIN_MPS;
+  if (!onMovingTrain && best.offsetM > STAY_ON_LEG_M) {
     for (let i = fromLegIndex + 1; i < track.legs.length; i++) {
       const candidate = project(i);
       if (candidate.offsetM < best.offsetM) best = candidate;
@@ -112,6 +128,77 @@ export function remainingDistanceM(track: Track, progress: Progress): number {
   return track.legs.slice(progress.legIndex + 1).reduce((sum, l) => sum + l.lengthM, progress.remainingLegM);
 }
 
+/**
+ * Whether this fix puts the rider at the destination: true, false, or null when the
+ * fix is too imprecise to tell. Only ever true on the final leg.
+ */
+export function atDestination(
+  track: Track,
+  progress: Progress,
+  destination: LonLat,
+  position: LonLat,
+  accuracyM: number,
+  speedMps?: number | null,
+): boolean | null {
+  if (progress.legIndex !== track.legs.length - 1) return false;
+  if (accuracyM > ARRIVE_MAX_ACCURACY_M) return null;
+  if ((speedMps ?? 0) > ON_TRAIN_MPS || progress.remainingLegM > ARRIVE_ROUTE_LEFT_M) return false;
+  const routeEnd = track.legs[progress.legIndex].leg.geometry.at(-1);
+  // The route ends on the nearest path, which can be far from a pin in a park or a big building.
+  const distance = Math.min(distanceM(position, destination), routeEnd ? distanceM(position, routeEnd) : Infinity);
+  return distance <= ARRIVE_RADIUS_M;
+}
+
+/** Since when the rider has been at the destination, after one more fix. An imprecise fix changes nothing. */
+export function atDestinationSince(since: number | null, at: boolean | null, nowMs: number): number | null {
+  if (at === null) return since;
+  return at ? (since ?? nowMs) : null;
+}
+
+export function hasArrived(since: number | null, nowMs: number): boolean {
+  return since !== null && nowMs - since >= ARRIVE_AFTER_MS;
+}
+
+/** On the platform: before departure and not yet moving along the line (a late train has left once it has). */
+export function waitingForTrain(leg: Leg, progress: Progress, nowMs: number): boolean {
+  return leg.mode === "TRANSIT" && nowMs < Date.parse(leg.startTime) && progress.alongM <= STATION_LENGTH_M;
+}
+
+export type Countdown =
+  | { kind: "to-station"; minutes: number; line: Leg; missed: boolean }
+  | { kind: "to-destination"; minutes: number }
+  | { kind: "departure"; minutes: number }
+  | { kind: "get-off"; minutes: number };
+
+/** Time left on the leg being ridden, at its planned pace. */
+function legTimeLeftMs(current: TrackLeg, progress: Progress): number {
+  const secPerM = current.lengthM > 0 ? current.leg.durationSec / current.lengthM : 0;
+  return progress.remainingLegM * secPerM * 1000;
+}
+
+/** Minutes to the next thing that matters: the station, the destination, the departure or getting off. */
+export function nextCountdown(track: Track, progress: Progress, nowMs: number): Countdown {
+  const minutes = (ms: number) => Math.max(0, Math.ceil(ms / 60_000));
+  const current = track.legs[progress.legIndex];
+  if (current.leg.mode === "TRANSIT") {
+    return waitingForTrain(current.leg, progress, nowMs)
+      ? { kind: "departure", minutes: minutes(Date.parse(current.leg.startTime) - nowMs) }
+      : { kind: "get-off", minutes: minutes(Date.parse(current.leg.endTime) - nowMs) };
+  }
+  const next = track.legs[progress.legIndex + 1]?.leg;
+  if (next?.mode === "TRANSIT" && progress.remainingLegM < BOARDING_M && nowMs < Date.parse(next.startTime)) {
+    return { kind: "departure", minutes: minutes(Date.parse(next.startTime) - nowMs) };
+  }
+  let t = nowMs + legTimeLeftMs(current, progress);
+  for (const { leg } of track.legs.slice(progress.legIndex + 1)) {
+    if (leg.mode === "TRANSIT") {
+      return { kind: "to-station", minutes: minutes(t - nowMs), line: leg, missed: t > Date.parse(leg.startTime) + MISSED_AFTER_MS };
+    }
+    t += leg.durationSec * 1000;
+  }
+  return { kind: "to-destination", minutes: minutes(t - nowMs) };
+}
+
 export interface Arrival {
   /** Expected arrival at the destination, in ms since the epoch. */
   atMs: number;
@@ -133,16 +220,14 @@ export function estimateArrival(track: Track, progress: Progress, nowMs: number)
   if (current.leg.mode === "TRANSIT") {
     t = Math.max(nowMs, Date.parse(current.leg.endTime));
   } else {
-    const secPerM = current.lengthM > 0 ? current.leg.durationSec / current.lengthM : 0;
-    t = nowMs + progress.remainingLegM * secPerM * 1000;
+    t = nowMs + legTimeLeftMs(current, progress);
   }
   let missed: Leg | undefined;
   for (const { leg } of legs.slice(progress.legIndex + 1)) {
     if (leg.mode === "TRANSIT") {
-      // A minute of slack: trains in Berlin rarely leave early, and the rider can run.
       const start = Date.parse(leg.startTime);
       const end = Date.parse(leg.endTime);
-      if (t > start + 60_000) {
+      if (t > start + MISSED_AFTER_MS) {
         missed ??= leg;
         // The next train's time is unknown without a new search; assume one leaves on arrival (optimistic).
         t += end - start;
