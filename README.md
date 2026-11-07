@@ -21,6 +21,7 @@ v0.2.12 (2026-11-07): Find route always answers, one tap on a saved place sets t
 v0.2.13 (2026-11-07): swipe right to copy the address of a saved place, and a question before a list's new icon replaces the icons of its places.
 v0.2.14 (2026-11-08): the trip banner changes with each moment of the trip: green while riding, blue while waiting for the train, dark on the train with the stops left, and orange when it is time to get off.
 v0.2.15 (2026-11-08): on the train, stops and minutes come from where the train really is, swipe right on a saved place shows a Copy button, a blue dot shows where you are on the planner map, and a station as destination keeps its short name.
+v0.2.16 (2026-11-08): legs in a route card open with a tap: a bike leg shows itself on the map, a train leg lists its stops and the next departures of the same line, cancelled ones struck through. A small weather chip on the map shows the temperature and the chance of rain or snow.
 
 ## Running locally
 

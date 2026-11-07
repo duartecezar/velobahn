@@ -95,6 +95,8 @@ export interface Leg {
   lineName?: string;
   /** Direction, e.g. "Potsdam Hbf". Only for TRANSIT legs. */
   headsign?: string;
+  /** The feed's direction of the line (GTFS direction_id), to find other trains going the same way. */
+  directionId?: string;
   /** Line colour as "#rrggbb" when the feed provides one. */
   color?: string;
   agencyName?: string;
@@ -132,6 +134,40 @@ export interface PlanResponse {
 }
 
 // ---------------------------------------------------------------------------
+// GET /api/departures?stopId=<id>&time=<ISO>[&line=<name>][&mode=<MOTIS mode>]
+// ---------------------------------------------------------------------------
+
+export interface DeparturesRequest {
+  /** The boarding stop, as in LegPlace.stopId: one platform, so one direction. */
+  stopId: string;
+  /** From when, ISO 8601. */
+  time: string;
+  /** Only this line, e.g. "S8". */
+  line?: string;
+  /** Only this direction of the line, as in Leg.directionId: a station's platforms may serve both. */
+  directionId?: string;
+  /** Only this MOTIS transit mode, e.g. "SUBURBAN", to keep the answer small. */
+  mode?: TransitMode;
+}
+
+export interface Departure {
+  line: string;
+  headsign: string;
+  /** ISO 8601, with live data when the feed has it. */
+  time: string;
+  scheduledTime: string;
+  realTime: boolean;
+  /** The train, or its stop here, is cancelled. */
+  cancelled: boolean;
+  track?: string;
+  bikesAllowed?: boolean;
+}
+
+export interface DeparturesResponse {
+  departures: Departure[];
+}
+
+// ---------------------------------------------------------------------------
 // Query-string helpers, so both ends encode requests the same way.
 // ---------------------------------------------------------------------------
 
@@ -157,5 +193,13 @@ export function planQuery(req: PlanRequest): string {
   const params = new URLSearchParams({ from: formatLatLon(req.from), to: formatLatLon(req.to) });
   if (req.time) params.set("time", req.time);
   if (req.arriveBy) params.set("arriveBy", "true");
+  return params.toString();
+}
+
+export function departuresQuery(req: DeparturesRequest): string {
+  const params = new URLSearchParams({ stopId: req.stopId, time: req.time });
+  if (req.line) params.set("line", req.line);
+  if (req.directionId) params.set("directionId", req.directionId);
+  if (req.mode) params.set("mode", req.mode);
   return params.toString();
 }

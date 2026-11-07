@@ -26,6 +26,7 @@ import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 import { useWakeLock } from "./use-wake-lock";
 import { useWhereIAm } from "./use-where-i-am";
+import { WeatherChip } from "./WeatherChip";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
@@ -118,6 +119,8 @@ export function Planner() {
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
+  // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
+  const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const findRouteRef = useRef<HTMLButtonElement>(null);
@@ -364,7 +367,13 @@ export function Planner() {
             )}
             {itineraries.length > 0 && (
               <>
-                <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} onStart={startTrip} />
+                <ItineraryList
+                  itineraries={itineraries}
+                  selected={selected}
+                  onSelect={setSelected}
+                  onStart={startTrip}
+                  onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
+                />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
                   are (when you search, or when you leave the route) and is not saved by this app.
@@ -407,7 +416,15 @@ export function Planner() {
             <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
               OpenMapTiles
             </a>
-            .
+            . Weather by{" "}
+            <a href="https://open-meteo.com/" target="_blank" rel="noopener">
+              Open-Meteo.com
+            </a>{" "}
+            (
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
+              CC BY 4.0
+            </a>
+            ).
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
         </aside>
@@ -427,6 +444,16 @@ export function Planner() {
         onUserPan={() => setFollowing(false)}
         onSavedPlace={goToSaved}
         me={whereIAm}
+        focusLeg={trip ? null : focusLeg}
+      />
+
+      <WeatherChip
+        trip={trip}
+        at={
+          trip
+            ? (gps?.position ?? null)
+            : (whereIAm ?? (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? null)))
+        }
       />
 
       {arrivedAt !== null && (

@@ -133,6 +133,8 @@ interface Props {
   onSavedPlace?: (id: string) => void;
   /** Where the user is, outside a trip: a small blue dot. */
   me?: LonLat | null;
+  /** A leg of the route to show on its own; a new count shows it again. */
+  focusLeg?: { legIndex: number; count: number } | null;
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -176,6 +178,7 @@ export function RouteMap({
   onUserPan,
   onSavedPlace,
   me,
+  focusLeg,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -463,6 +466,16 @@ export function RouteMap({
       duration: 600,
     });
   }, [follow]);
+
+  // One leg tapped in the route card.
+  useEffect(() => {
+    const map = mapRef.current;
+    const points = focusLeg ? itinerary?.legs[focusLeg.legIndex]?.geometry : undefined;
+    if (!map || !points?.length) return;
+    const bounds = points.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(points[0], points[0]));
+    map.fitBounds(bounds, { padding: 50, maxZoom: 17 });
+    // Only a new tap moves the map, not a new route, so the route isn't a dependency.
+  }, [focusLeg]);
 
   // Where the user is, outside a trip: an HTML marker, so it shows at every zoom, as in Google Maps.
   useEffect(() => {

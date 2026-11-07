@@ -1,9 +1,12 @@
 // Browser-side calls to our own API routes (never to Transitous directly).
 
 import {
+  departuresQuery,
   geocodeQuery,
   planQuery,
   type ApiError,
+  type DeparturesRequest,
+  type DeparturesResponse,
   type GeocodeRequest,
   type GeocodeResponse,
   type PlanRequest,
@@ -46,4 +49,9 @@ export async function geocode(req: GeocodeRequest, signal?: AbortSignal): Promis
 export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   if (USE_MOCK) return mockPlan(req);
   return getJson<PlanResponse>(`/api/plan?${planQuery(req)}`, signal);
+}
+
+export async function departures(req: DeparturesRequest, signal?: AbortSignal): Promise<DeparturesResponse> {
+  if (USE_MOCK) return { departures: [] };
+  return getJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, signal);
 }
