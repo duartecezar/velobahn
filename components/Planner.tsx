@@ -60,6 +60,8 @@ type Status =
 const TRIP_KEY = "bike.trip";
 /** A saved trip this long after its planned arrival is over. */
 const TRIP_EXPIRES_MS = 3 * 3600_000;
+/** How long "You have arrived" stays on the map. */
+const ARRIVED_NOTE_MS = 5000;
 
 interface SavedTrip {
   itineraries: Itinerary[];
@@ -112,6 +114,7 @@ export function Planner() {
   const [gps, setGps] = useState<RiderFix | null>(null);
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
+  const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const typedRef = useRef(false);
   const wake = useWakeLock(trip);
@@ -124,6 +127,12 @@ export function Planner() {
     document.addEventListener("input", onInput, true);
     return () => document.removeEventListener("input", onInput, true);
   }, []);
+
+  useEffect(() => {
+    if (arrivedAt === null) return;
+    const id = setTimeout(() => setArrivedAt(null), ARRIVED_NOTE_MS);
+    return () => clearTimeout(id);
+  }, [arrivedAt]);
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
@@ -267,6 +276,15 @@ export function Planner() {
     setGps(null);
   }
 
+  function arrive() {
+    const name = status.kind === "done" ? status.to.name : "";
+    endTrip();
+    setFrom(HERE);
+    setTo(null);
+    clearResults();
+    setArrivedAt(name);
+  }
+
   return (
     <div className={trip ? "app trip-mode" : "app"}>
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
@@ -379,6 +397,13 @@ export function Planner() {
         onUserPan={() => setFollowing(false)}
       />
 
+      {arrivedAt !== null && (
+        <div className="arrived" role="status">
+          <b>You have arrived</b>
+          {arrivedAt && <span>{arrivedAt}</span>}
+        </div>
+      )}
+
       {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
           itinerary={tripItinerary}
@@ -392,6 +417,7 @@ export function Planner() {
           following={following}
           onRecenter={() => setFollowing(true)}
           wake={wake}
+          onArrive={arrive}
           onEnd={endTrip}
         />
       )}

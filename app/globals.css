@@ -944,6 +944,41 @@ footer {
   position: relative;
 }
 
+/* The trip is over: a short note on the map, gone by itself. */
+.arrived {
+  position: absolute;
+  z-index: 6;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 18px;
+  background: #137333;
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+  animation: arrived 5000ms ease-out both;
+  pointer-events: none;
+}
+
+.arrived b {
+  font-size: 22px;
+}
+
+@keyframes arrived {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* Top banner: what to do next, in Google Maps navigation green. */
 .trip-banner {
   position: absolute;

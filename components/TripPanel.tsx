@@ -47,6 +47,8 @@ interface Props {
   following: boolean;
   onRecenter: () => void;
   wake: WakeState;
+  /** The rider reached the destination. */
+  onArrive: () => void;
   onEnd: () => void;
 }
 
@@ -85,7 +87,7 @@ function useCompass() {
 
 type RerouteState = { kind: "idle" } | { kind: "searching" } | { kind: "found" } | { kind: "failed" };
 
-export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onEnd }: Props) {
+export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onArrive, onEnd }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
   const [measured, setMeasured] = useState<{ track: Track; progress: Progress } | null>(null);
@@ -103,8 +105,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const movingRef = useRef(false);
   const offSinceRef = useRef<number | null>(null);
   const reroutesRef = useRef({ count: 0, lastAt: 0, inFlight: false });
-  const latest = useRef({ onPosition, onReroute, destination });
-  latest.current = { onPosition, onReroute, destination };
+  const atDestinationSinceRef = useRef<number | null>(null);
+  const endedRef = useRef(false);
+  const latest = useRef({ onPosition, onReroute, onArrive, destination });
+  latest.current = { onPosition, onReroute, onArrive, destination };
 
   useEffect(() => {
     trackRef.current = track;
@@ -138,6 +142,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       const res = await plan({ from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon } });
       const next = res.itineraries[0];
       if (!next) throw new Error("no route");
+      // The trip ended while searching: a late answer must not bring it back.
+      if (endedRef.current) return;
       latest.current.onReroute(next);
       setReroute({ kind: "found" });
     } catch {
@@ -175,6 +181,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         shownRef.current = shown;
         latest.current.onPosition({ position: shown, heading });
 
+        const { lat, lon } = latest.current.destination;
+        const there = atDestination(current, p, [lon, lat], raw, pos.coords.accuracy, pos.coords.speed);
+        atDestinationSinceRef.current = atDestinationSince(atDestinationSinceRef.current, there, Date.now());
+
         // Off the route on a bike or push leg for a while: fetch a new route from here.
         if (onBikeLeg && p.offRouteM > OFF_ROUTE_M) {
           offSinceRef.current ??= Date.now();
@@ -197,6 +207,21 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       latest.current.onPosition(null);
     };
   }, [compass]);
+
+  useEffect(() => {
+    endedRef.current = false;
+    return () => {
+      endedRef.current = true;
+    };
+  }, []);
+
+  // Checked by the clock too: a phone lying still may stop sending positions.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (hasArrived(atDestinationSinceRef.current, Date.now())) latest.current.onArrive();
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
   // Standing still, the compass keeps turning the arrow. While riding, the GPS
   // course that comes with each fix is steadier, so this stays out of the way.
