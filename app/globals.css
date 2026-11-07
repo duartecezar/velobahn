@@ -1050,6 +1050,44 @@ button.link {
   color: #c5221f;
 }
 
+/* Temperature and the chance of rain or snow, in the map's top-left corner (bottom-left during a trip). */
+.weather {
+  position: absolute;
+  z-index: 3;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 410px;
+  padding: 5px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.92);
+  color: #111827;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+  line-height: 1.15;
+}
+
+.weather b {
+  font-size: 17px;
+}
+
+.weather span {
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .weather {
+    left: 10px;
+  }
+}
+
+.weather.on-trip {
+  top: auto;
+  left: 10px;
+  bottom: calc(132px + env(safe-area-inset-bottom));
+}
+
 .leg-what {
   font-weight: 600;
   margin: 2px 0;

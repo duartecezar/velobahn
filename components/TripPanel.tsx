@@ -464,6 +464,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
           Routes by{" "}
           <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
             Transitous
+          </a>{" "}
+          · Weather by{" "}
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">
+            Open-Meteo
           </a>
         </p>
       </section>

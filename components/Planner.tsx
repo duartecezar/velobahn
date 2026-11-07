@@ -26,6 +26,7 @@ import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 import { useWakeLock } from "./use-wake-lock";
 import { useWhereIAm } from "./use-where-i-am";
+import { WeatherChip } from "./WeatherChip";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
@@ -118,9 +119,9 @@ export function Planner() {
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
@@ -415,7 +416,15 @@ export function Planner() {
             <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">
               OpenMapTiles
             </a>
-            .
+            . Weather by{" "}
+            <a href="https://open-meteo.com/" target="_blank" rel="noopener">
+              Open-Meteo.com
+            </a>{" "}
+            (
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
+              CC BY 4.0
+            </a>
+            ).
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
         </aside>
@@ -435,15 +444,6 @@ export function Planner() {
         onUserPan={() => setFollowing(false)}
         onSavedPlace={goToSaved}
         me={whereIAm}
-      />
-
-      {arrivedAt !== null && (
-        <div className="arrived" role="status">
-          <b>You have arrived</b>
-          {arrivedAt && <span>{arrivedAt}</span>}
-        </div>
-      )}
-
         focusLeg={trip ? null : focusLeg}
       />
 
@@ -454,6 +454,15 @@ export function Planner() {
             ? (gps?.position ?? null)
             : (whereIAm ?? (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? null)))
         }
+      />
+
+      {arrivedAt !== null && (
+        <div className="arrived" role="status">
+          <b>You have arrived</b>
+          {arrivedAt && <span>{arrivedAt}</span>}
+        </div>
+      )}
+
       {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
           itinerary={tripItinerary}

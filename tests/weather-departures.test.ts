@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toDepartures } from "../lib/departures";
+import { getWeather, parseWeather, roundCoord, WEATHER_TTL_MS, weatherUrl, type WeatherStore } from "../lib/weather";
 
 // ---- Departures
 
@@ -63,3 +64,67 @@ test("departures: bikes not allowed is kept, and a broken answer gives none", ()
   assert.deepEqual(toDepartures({ stopTimes: [{ routeShortName: "S1" }] }), []);
 });
 
+// ---- Weather
+
+test("weather: positions are rounded to two decimals before leaving the phone", () => {
+  assert.equal(roundCoord(52.516789), 52.52);
+  assert.equal(roundCoord(13.404321), 13.4);
+  const url = new URL(weatherUrl(52.516789, 13.404321));
+  assert.equal(url.searchParams.get("latitude"), "52.52");
+  assert.equal(url.searchParams.get("longitude"), "13.40");
+  assert.ok(!url.toString().includes("516789"));
+});
+
+test("weather: rain or snow chance is the highest of the next hours", () => {
+  const w = parseWeather({ current: { temperature_2m: 7.4 }, hourly: { precipitation_probability: [10, 55, 30], snowfall: [0, 0, 0] } });
+  assert.deepEqual(w, { temperatureC: 7.4, chance: 55, kind: "rain" });
+  assert.equal(parseWeather({ current: { temperature_2m: 1 }, hourly: { precipitation_probability: [80], snowfall: [0.4] } })?.kind, "snow");
+  assert.equal(parseWeather({ current: { temperature_2m: -2 }, hourly: { precipitation_probability: [0] } })?.kind, "snow");
+  assert.equal(parseWeather({}), null);
+});
+
+function memoryStore(): WeatherStore {
+  const map = new Map<string, string>();
+  return { get: (k) => map.get(k) ?? null, set: (k, v) => void map.set(k, v) };
+}
+
+const answer = { current: { temperature_2m: 12 }, hourly: { precipitation_probability: [20, 40, 0], snowfall: [0, 0, 0] } };
+
+function countingFetch(body: unknown = answer, ok = true) {
+  const calls: string[] = [];
+  const fetcher = (async (url: string) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify(body), { status: ok ? 200 : 500 });
+  }) as unknown as typeof fetch;
+  return { calls, fetcher };
+}
+
+test("weather: one call per 1 km square every 30 minutes", async () => {
+  const store = memoryStore();
+  const { calls, fetcher } = countingFetch();
+  const t0 = Date.parse("2026-01-01T12:00:00Z");
+  assert.equal((await getWeather(52.5161, 13.4049, { store, nowMs: t0, fetcher }))?.chance, 40);
+  // A few hundred metres away, in the same rounded square: no new call.
+  await getWeather(52.5189, 13.4011, { store, nowMs: t0 + 60_000, fetcher });
+  await getWeather(52.5161, 13.4049, { store, nowMs: t0 + WEATHER_TTL_MS - 1, fetcher });
+  assert.equal(calls.length, 1);
+  // Later, or elsewhere: a new call.
+  await getWeather(52.5161, 13.4049, { store, nowMs: t0 + WEATHER_TTL_MS, fetcher });
+  await getWeather(52.4, 13.3, { store, nowMs: t0, fetcher });
+  assert.equal(calls.length, 3);
+});
+
+test("weather: a failure shows nothing and isn't kept", async () => {
+  const store = memoryStore();
+  const failing = countingFetch({}, false);
+  assert.equal(await getWeather(52.5, 13.4, { store, fetcher: failing.fetcher }), null);
+  const broken = countingFetch({ nope: true });
+  assert.equal(await getWeather(52.5, 13.4, { store, fetcher: broken.fetcher }), null);
+  const offline = (async () => {
+    throw new TypeError("offline");
+  }) as unknown as typeof fetch;
+  assert.equal(await getWeather(52.5, 13.4, { store, fetcher: offline }), null);
+  const good = countingFetch();
+  await getWeather(52.5, 13.4, { store, fetcher: good.fetcher });
+  assert.equal(good.calls.length, 1);
+});
