@@ -15,16 +15,11 @@ import type {
   TransitStop,
 } from "@/lib/contract";
 import { toDepartures } from "@/lib/departures";
+import { USER_AGENT } from "@/lib/server/app";
 import { decodePolyline } from "@/lib/server/polyline";
 import { mapSteps } from "@/lib/server/steps";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
-const APP = {
-  name: "bike-project",
-  version: "0.2.16",
-  contact: "duartecezar51@gmail.com",
-} as const;
-const USER_AGENT = `${APP.name}/${APP.version} (contact: ${APP.contact})`;
 const TIMEOUT_MS = 30_000;
 const MAX_CACHE_ENTRIES = 500;
 const PLAN_TTL_MS = 5 * 60 * 1_000;

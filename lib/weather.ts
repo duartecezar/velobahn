@@ -1,6 +1,7 @@
-// The weather where the rider is, from Open-Meteo (free for non-commercial use, CC BY 4.0).
-// Called from the browser; the position is rounded to about 1 km first, so an exact
-// position never leaves the phone, and each answer is kept for 30 minutes.
+// The weather where the rider is, from Open-Meteo (free for non-commercial use, CC BY 4.0),
+// through our own /api/weather (docs/decisions.md, P10): the browser rounds the position to
+// about 1 km, the server rounds it again and is the only one to call Open-Meteo, so neither an
+// exact position nor the phone's address reaches it. Answers are kept 30 minutes on both sides.
 
 const OPEN_METEO = "https://api.open-meteo.com/v1/forecast";
 export const WEATHER_TTL_MS = 30 * 60_000;
@@ -42,7 +43,13 @@ export function cachedWeather(store: WeatherStore, lat: number, lon: number, now
   }
 }
 
-export function weatherUrl(lat: number, lon: number): string {
+/** Our own route, as the browser calls it. */
+export function apiWeatherUrl(lat: number, lon: number): string {
+  return `/api/weather?${new URLSearchParams({ lat: roundCoord(lat).toFixed(2), lon: roundCoord(lon).toFixed(2) })}`;
+}
+
+/** Open-Meteo, as the server calls it, rounding once more: the client is never trusted with it. */
+export function openMeteoUrl(lat: number, lon: number): string {
   const params = new URLSearchParams({
     latitude: roundCoord(lat).toFixed(2),
     longitude: roundCoord(lon).toFixed(2),
@@ -72,7 +79,7 @@ export function parseWeather(raw: unknown): Weather | null {
   };
 }
 
-/** The weather near (lat, lon): from the store if it is recent, otherwise one Open-Meteo call. Null on any failure. */
+/** The weather near (lat, lon): from the store if it is recent, otherwise one call to /api/weather. Null on any failure. */
 export async function getWeather(
   lat: number,
   lon: number,
@@ -81,9 +88,9 @@ export async function getWeather(
   const cached = cachedWeather(store, lat, lon, nowMs);
   if (cached) return cached;
   try {
-    const res = await fetcher(weatherUrl(lat, lon));
+    const res = await fetcher(apiWeatherUrl(lat, lon));
     if (!res.ok) return null;
-    const weather = parseWeather(await res.json());
+    const weather = ((await res.json()) as { weather?: Weather | null }).weather ?? null;
     if (weather) store.set(keyOf(lat, lon), JSON.stringify({ atMs: nowMs, weather } satisfies Entry));
     return weather;
   } catch {
