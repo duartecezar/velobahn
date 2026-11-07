@@ -14,9 +14,13 @@ import {
   estimateArrival,
   hasArrived,
   locate,
+  MAX_REROUTES,
+  mayReroute,
   nextCountdown,
+  offRouteSince,
   OFF_ROUTE_M,
   remainingDistanceM,
+  rerouteDue,
   SNAP_M,
   stepText,
   STEP_NOW_M,
@@ -25,17 +29,13 @@ import {
   type Countdown,
   type Moment,
   type Progress,
+  type Reroutes,
   type Track,
 } from "@/lib/trip";
 import { ModeSign } from "./ItineraryList";
 import type { RiderFix } from "./RouteMap";
 import type { WakeState } from "./use-wake-lock";
 
-/** Off route for this long before a new route is fetched. */
-const REROUTE_AFTER_MS = 20_000;
-/** At most one new route per minute and five per trip: each one is a Transitous /plan call. */
-const REROUTE_GAP_MS = 60_000;
-const MAX_REROUTES = 5;
 /** Below this speed (about 7 km/h) the GPS course is unreliable, so the compass gives the heading. */
 const COURSE_MIN_MPS = 2;
 /** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
@@ -189,7 +189,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const shownRef = useRef<LonLat | null>(null);
   const movingRef = useRef(false);
   const offSinceRef = useRef<number | null>(null);
-  const reroutesRef = useRef({ count: 0, lastAt: 0, inFlight: false });
+  const reroutesRef = useRef<Reroutes>({ count: 0, lastAt: 0, inFlight: false });
   const atDestinationSinceRef = useRef<number | null>(null);
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
@@ -215,10 +215,11 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
     return () => clearInterval(id);
   }, []);
 
-  async function findNewRoute() {
+  /** `asked`: the rider tapped New route. */
+  async function findNewRoute(asked = false) {
     const r = reroutesRef.current;
     const from = positionRef.current;
-    if (!from || r.inFlight || r.count >= MAX_REROUTES || Date.now() - r.lastAt < REROUTE_GAP_MS) return;
+    if (!from || !mayReroute(r, Date.now(), asked)) return;
     r.inFlight = true;
     r.count += 1;
     r.lastAt = Date.now();
@@ -273,12 +274,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         atDestinationSinceRef.current = atDestinationSince(atDestinationSinceRef.current, there, Date.now());
 
         // Off the route on a bike or push leg for a while: fetch a new route from here.
-        if (onBikeLeg && p.offRouteM > OFF_ROUTE_M) {
-          offSinceRef.current ??= Date.now();
-          if (Date.now() - offSinceRef.current >= REROUTE_AFTER_MS) void findNewRouteRef.current();
-        } else {
-          offSinceRef.current = null;
-        }
+        offSinceRef.current = offRouteSince(offSinceRef.current, current, p, Date.now());
+        if (rerouteDue(offSinceRef.current, reroutesRef.current, Date.now())) void findNewRouteRef.current();
       },
       (err) => {
         setGpsError(
@@ -444,8 +441,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
               type="button"
               className="pill"
               onClick={() => {
-                reroutesRef.current.lastAt = 0;
-                void findNewRoute();
+                void findNewRoute(true);
               }}
             >
               New route

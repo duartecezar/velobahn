@@ -1,0 +1,234 @@
+// What a real ride depends on: moving from leg to leg, leaving the route and
+// getting a new one, and the train's time from where it is.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Itinerary, Leg, Step } from "../lib/contract";
+import { distanceM, projectOnLine, cumulativeDistances, turnAt, type LonLat } from "../lib/geo";
+import {
+  buildTrack,
+  estimateArrival,
+  locate,
+  MAX_REROUTES,
+  mayReroute,
+  nextCountdown,
+  offRouteSince,
+  remainingDistanceM,
+  rerouteDue,
+  tripMoment,
+  type Gps,
+  type Reroutes,
+  type Track,
+} from "../lib/trip";
+
+// A made-up ride going east along one line of latitude: about 68 m per 0.001° of longitude.
+const LAT = 52.5;
+const at = (lon: number, dLat = 0): LonLat => [lon, LAT + dLat];
+const T0 = Date.parse("2026-01-01T12:00:00Z");
+const iso = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+const MIN = 60_000;
+
+function leg(mode: Leg["mode"], fromLon: number, toLon: number, startMin: number, endMin: number, extra: Partial<Leg> = {}): Leg {
+  const place = (lon: number) => ({ name: `Place ${lon}`, lat: LAT, lon });
+  return {
+    mode,
+    ...(mode === "TRANSIT" ? { lineName: "S1", transitMode: "SUBURBAN" } : {}),
+    from: place(fromLon),
+    to: place(toLon),
+    startTime: iso(startMin),
+    endTime: iso(endMin),
+    durationSec: (endMin - startMin) * 60,
+    geometry: [at(fromLon), at(toLon)],
+    realTime: false,
+    ...extra,
+  };
+}
+
+function trackOf(...legs: Leg[]): Track {
+  const itinerary: Itinerary = { startTime: legs[0].startTime, endTime: legs.at(-1)!.endTime, durationSec: 0, transfers: 0, legs };
+  return buildTrack(itinerary);
+}
+
+// Bike 13.00 → 13.01 (minutes 0–10), train to 13.05 (12–20), bike to 13.06 (20–30).
+const ride = (trainExtra: Partial<Leg> = {}) =>
+  trackOf(leg("BIKE", 13.0, 13.01, 0, 10), leg("TRANSIT", 13.01, 13.05, 12, 20, trainExtra), leg("BIKE", 13.05, 13.06, 20, 30));
+
+const FRESH: Gps = { fresh: true, speedMps: 12 };
+
+// ---- Moving from leg to leg
+
+test("progress only moves forward: a later leg passing an earlier spot doesn't send the rider back", () => {
+  // The last bike leg rides back west past the first one.
+  const track = trackOf(leg("BIKE", 13.0, 13.01, 0, 10), leg("TRANSIT", 13.01, 13.05, 12, 20), leg("BIKE", 13.05, 13.0, 20, 40));
+  assert.equal(locate(track, at(13.005), 2).legIndex, 2);
+  assert.equal(locate(track, at(13.005), 0).legIndex, 0);
+});
+
+test("close to the current leg, a nearer later leg doesn't take over", () => {
+  // The train line runs 20 m beside the bike path.
+  const besideTrack = trackOf(
+    leg("BIKE", 13.0, 13.02, 0, 10),
+    leg("TRANSIT", 13.0, 13.02, 12, 20, { geometry: [at(13.0, 0.00018), at(13.02, 0.00018)] }),
+  );
+  assert.equal(locate(besideTrack, at(13.01, 0.00015), 0, 4).legIndex, 0);
+});
+
+test("standing at the platform at the end of the bike leg switches to the train", () => {
+  const track = ride();
+  const p = locate(track, at(13.0102), 0, 0);
+  assert.equal(p.legIndex, 1);
+});
+
+test("moving at train speed next to the line switches to the train even before the bike leg's end", () => {
+  const track = ride();
+  assert.equal(locate(track, at(13.0098, 0.0002), 0, 15).legIndex, 1);
+  // The same place at riding speed stays on the bike.
+  assert.equal(locate(track, at(13.0098, 0.0002), 0, 4).legIndex, 0);
+});
+
+test("after the train the rider moves on to the last bike leg", () => {
+  const track = ride();
+  assert.equal(locate(track, at(13.055), 1, 4).legIndex, 2);
+});
+
+test("the next turn skips the departure step and counts down to the next one", () => {
+  const steps: Step[] = [
+    { direction: "DEPART", streetName: "A", distanceM: 0, at: at(13.0) },
+    { direction: "LEFT", streetName: "B", distanceM: 0, at: at(13.005) },
+    { direction: "RIGHT", streetName: "C", distanceM: 0, at: at(13.008) },
+  ];
+  const track = trackOf(leg("BIKE", 13.0, 13.01, 0, 10, { steps, geometry: [at(13.0), at(13.005), at(13.008), at(13.01)] }));
+  let p = locate(track, at(13.001), 0);
+  assert.equal(p.nextStep?.streetName, "B");
+  assert.ok(Math.abs(p.distanceToNextStepM! - distanceM(at(13.001), at(13.005))) < 2);
+  // Just past the left turn, the right one is next.
+  p = locate(track, at(13.0055), 0);
+  assert.equal(p.nextStep?.streetName, "C");
+  p = locate(track, at(13.009), 0);
+  assert.equal(p.nextStep, undefined);
+});
+
+test("distance left adds up the rest of this leg and every later leg", () => {
+  const track = ride();
+  const p = locate(track, at(13.005), 0);
+  const expected = distanceM(at(13.005), at(13.01)) + distanceM(at(13.01), at(13.05)) + distanceM(at(13.05), at(13.06));
+  assert.ok(Math.abs(remainingDistanceM(track, p) - expected) < 3);
+});
+
+// ---- Off the route and a new one
+
+test("off route: counted only on bike legs, beyond 60 m", () => {
+  const track = ride();
+  const near = locate(track, at(13.005, 0.0004), 0); // about 45 m off
+  const far = locate(track, at(13.005, 0.0009), 0); // about 100 m off
+  assert.equal(offRouteSince(null, track, near, T0), null);
+  assert.equal(offRouteSince(null, track, far, T0), T0);
+  // Already off: the first moment stays.
+  assert.equal(offRouteSince(T0, track, far, T0 + 5000), T0);
+  // Back on the route: forgotten.
+  assert.equal(offRouteSince(T0, track, near, T0 + 6000), null);
+  // A train leg has no route to leave, however far the fix.
+  const onTrain = locate(track, at(13.03, 0.0015), 1, 15);
+  assert.equal(onTrain.legIndex, 1);
+  assert.equal(offRouteSince(null, track, onTrain, T0), null);
+});
+
+test("a new route only after 20 s off the route", () => {
+  const fresh: Reroutes = { count: 0, lastAt: 0, inFlight: false };
+  assert.equal(rerouteDue(T0, fresh, T0 + 19_999), false);
+  assert.equal(rerouteDue(T0, fresh, T0 + 20_000), true);
+  assert.equal(rerouteDue(null, fresh, T0 + 60_000), false);
+});
+
+test("at most one new route a minute, five a trip, and never two at once", () => {
+  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 59_999), false);
+  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 60_000), true);
+  assert.equal(mayReroute({ count: MAX_REROUTES, lastAt: 0, inFlight: false }, T0), false);
+  assert.equal(mayReroute({ count: 0, lastAt: 0, inFlight: true }, T0), false);
+});
+
+test("tapping New route skips the minute's wait but not the limit of five", () => {
+  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 5000, true), true);
+  assert.equal(mayReroute({ count: MAX_REROUTES, lastAt: 0, inFlight: false }, T0, true), false);
+  assert.equal(mayReroute({ count: 1, lastAt: 0, inFlight: true }, T0, true), false);
+});
+
+// ---- Arrival estimate
+
+test("arrival: bikes go at the planned pace, a train that would be missed is flagged and costs its ride", () => {
+  const track = ride();
+  // Halfway along the first bike leg at minute 5: on time.
+  const onTime = estimateArrival(track, locate(track, at(13.005), 0), T0 + 5 * MIN);
+  assert.equal(Math.round((onTime.atMs - T0) / MIN), 30);
+  assert.equal(onTime.missed, undefined);
+  assert.equal(onTime.delayMin, 0);
+  // At the start at minute 8: 10 minutes of riding, the train leaves at 12.
+  const late = estimateArrival(track, locate(track, at(13.0), 0), T0 + 8 * MIN);
+  assert.equal(late.missed?.lineName, "S1");
+  // Arrive at the station at 18, an assumed train at once (8 min), then 10 on the bike: 36.
+  assert.equal(Math.round((late.atMs - T0) / MIN), 36);
+  assert.equal(late.delayMin, 6);
+});
+
+// ---- The train's time from where it is
+
+const stops = (...list: [number, number][]) => list.map(([lon, min], i) => ({ name: `Stop ${i + 1}`, lat: LAT, lon, departure: iso(min) }));
+
+test("train time: without a stop list, the planned time runs evenly along the line", () => {
+  const track = ride();
+  // A quarter of the way at minute 12: planned minute 14, so 6 minutes left.
+  const p = locate(track, at(13.02), 1, 12);
+  assert.deepEqual(nextCountdown(track, p, T0 + 12 * MIN, FRESH), { kind: "get-off", minutes: 6 });
+});
+
+test("train time: standing at a stop longer than planned makes the arrival later", () => {
+  const track = ride({ stops: stops([13.03, 16]) });
+  const atStop = locate(track, at(13.03), 1, 0);
+  const now = estimateArrival(track, atStop, T0 + 16 * MIN, { fresh: true, speedMps: 0 });
+  const later = estimateArrival(track, atStop, T0 + 18 * MIN, { fresh: true, speedMps: 0 });
+  assert.equal(later.atMs - now.atMs, 2 * MIN);
+});
+
+test("train time: a stop out of order in the data is ignored, not run backwards", () => {
+  // The second stop's time is before the first one's: bad data.
+  const track = ride({ stops: stops([13.02, 15], [13.03, 14], [13.04, 18]) });
+  const m = tripMoment(track, locate(track, at(13.035), 1, 12), T0 + 16 * MIN, FRESH);
+  assert.equal(m.kind, "on-train");
+  // Between 13.02 (minute 15) and 13.04 (minute 18): planned 17.25, so 3 minutes to the end at 20.
+  assert.equal(m.kind === "on-train" && m.minutes, 3);
+});
+
+test("train time: before it leaves, the platform keeps the timetable, not the position", () => {
+  const track = ride();
+  const platform = locate(track, at(13.0102), 1, 0);
+  const a = estimateArrival(track, platform, T0 + 11 * MIN, FRESH);
+  assert.equal(Math.round((a.atMs - T0) / MIN), 30);
+});
+
+test("train time: an old fix falls back to the timetable", () => {
+  const track = ride();
+  const p = locate(track, at(13.045), 1, 12);
+  const fresh = estimateArrival(track, p, T0 + 13 * MIN, FRESH);
+  const stale = estimateArrival(track, p, T0 + 13 * MIN, { fresh: false });
+  assert.ok(fresh.atMs < stale.atMs);
+  assert.equal(Math.round((stale.atMs - T0) / MIN), 30);
+});
+
+// ---- Geometry under all of it
+
+test("projection: the closest point, how far along and how far off", () => {
+  const line: LonLat[] = [at(13.0), at(13.01), at(13.01, 0.01)];
+  const cumulative = cumulativeDistances(line);
+  const p = projectOnLine(line, cumulative, at(13.005, 0.0005));
+  assert.ok(Math.abs(p.alongM - distanceM(at(13.0), at(13.005))) < 2);
+  assert.ok(Math.abs(p.offsetM - distanceM(at(13.005), at(13.005, 0.0005))) < 2);
+  // Beyond the end it clamps to the last point.
+  const beyond = projectOnLine(line, cumulative, at(13.01, 0.02));
+  assert.ok(Math.abs(beyond.alongM - cumulative.at(-1)!) < 1);
+});
+
+test("turns are read from the shape of the line", () => {
+  const north = 0.001;
+  assert.equal(turnAt([at(13.0), at(13.001), at(13.001, north)], 1), "LEFT");
+  assert.equal(turnAt([at(13.0), at(13.001), at(13.001, -north)], 1), "RIGHT");
+  assert.equal(turnAt([at(13.0), at(13.001), at(13.002)], 1), "CONTINUE");
+});
