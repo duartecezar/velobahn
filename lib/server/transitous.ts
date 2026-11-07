@@ -10,6 +10,7 @@ import type {
   PlaceKind,
   PlanRequest,
   PlanResponse,
+  TransitStop,
 } from "@/lib/contract";
 import { decodePolyline } from "@/lib/server/polyline";
 import { mapSteps } from "@/lib/server/steps";
@@ -17,7 +18,7 @@ import { mapSteps } from "@/lib/server/steps";
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const APP = {
   name: "bike-project",
-  version: "0.2.13",
+  version: "0.2.14",
   contact: "duartecezar51@gmail.com",
 } as const;
 const USER_AGENT = `${APP.name}/${APP.version} (contact: ${APP.contact})`;
@@ -234,6 +235,8 @@ interface MotisPlace {
   lat?: unknown;
   lon?: unknown;
   stopId?: unknown;
+  arrival?: unknown;
+  departure?: unknown;
 }
 
 interface MotisGeometry {
@@ -257,6 +260,7 @@ interface MotisLeg {
   agencyName?: unknown;
   realTime?: unknown;
   steps?: unknown;
+  intermediateStops?: unknown;
 }
 
 
@@ -286,6 +290,23 @@ function mapLegPlace(value: unknown): LegPlace {
   };
 }
 
+/** The stops between boarding and getting off; a stop without a name or position is left out. */
+function mapStops(value: unknown): TransitStop[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  return (value as MotisPlace[]).flatMap((stop) => {
+    if (typeof stop?.name !== "string" || typeof stop.lat !== "number" || typeof stop.lon !== "number") return [];
+    return [
+      {
+        name: stop.name,
+        lat: stop.lat,
+        lon: stop.lon,
+        ...(typeof stop.arrival === "string" ? { arrival: stop.arrival } : {}),
+        ...(typeof stop.departure === "string" ? { departure: stop.departure } : {}),
+      },
+    ];
+  });
+}
+
 function mapLeg(value: unknown): Leg {
   const leg = value as MotisLeg;
   if (
@@ -305,6 +326,7 @@ function mapLeg(value: unknown): Leg {
   const mode = leg.mode === "BIKE" ? "BIKE" : leg.mode === "WALK" ? "WALK" : "TRANSIT";
   const legGeometry = decodePolyline(geometry.points, geometry.precision);
   const street = mode === "TRANSIT" ? undefined : mapSteps(leg.steps, legGeometry);
+  const stops = mode === "TRANSIT" ? mapStops(leg.intermediateStops) : undefined;
   const lineName =
     typeof leg.routeShortName === "string" && leg.routeShortName
       ? leg.routeShortName
@@ -329,6 +351,7 @@ function mapLeg(value: unknown): Leg {
     ...(typeof leg.distance === "number" ? { distanceM: leg.distance } : {}),
     geometry: legGeometry,
     realTime: leg.realTime,
+    ...(stops ? { stops } : {}),
     ...(street
       ? { steps: street.steps, elevationUpM: street.elevationUpM, elevationDownM: street.elevationDownM }
       : {}),
