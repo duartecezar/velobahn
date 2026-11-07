@@ -22,6 +22,8 @@ const ROUTE_SOURCE = "route";
 const ALT_SOURCE = "route-alternatives";
 /** Camera while following the rider: close, map turned to the direction of travel; tilted in 3D. */
 const FOLLOW_ZOOM = 17;
+/** After a trip, the planner opens around the rider at street level. */
+const AFTER_TRIP_ZOOM = 15;
 const PITCH_3D = 45;
 /** The base map's extruded buildings, shown only in 3D. */
 const BUILDINGS_3D = "building-3d";
@@ -188,6 +190,8 @@ export function RouteMap({
   const meMarkerRef = useRef<maplibregl.Marker | null>(null);
   // The rider glides from the last drawn position to each new GPS fix instead of jumping.
   const shownRef = useRef<{ position: LonLat; heading: number | null } | null>(null);
+  // The rider's last position in this trip; unlike shownRef it outlives the end of the trip.
+  const lastRiderRef = useRef<LonLat | null>(null);
   const frameRef = useRef(0);
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -446,10 +450,13 @@ export function RouteMap({
     // happens right after the page loads (a trip resumed after reload), and the map is drawn stretched.
     map.resize();
     if (trip) {
+      lastRiderRef.current = null;
       map.setPadding({ top: Math.round(map.getContainer().clientHeight * 0.4), bottom: 130, left: 0, right: 0 });
     } else {
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      map.easeTo({ pitch: pitch(), bearing: 0, duration: 400 });
+      // Where the trip ended, if the rider was ever seen; otherwise as before.
+      const last = lastRiderRef.current;
+      map.easeTo({ pitch: pitch(), bearing: 0, duration: 400, ...(last ? { center: last, zoom: AFTER_TRIP_ZOOM } : {}) });
     }
   }, [trip]);
 
@@ -508,6 +515,7 @@ export function RouteMap({
       return;
     }
 
+    lastRiderRef.current = rider.position;
     if (!userMarkerRef.current) {
       const puck = document.createElement("div");
       puck.className = "user-puck";
