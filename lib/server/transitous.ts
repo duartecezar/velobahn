@@ -21,7 +21,7 @@ import { mapSteps } from "@/lib/server/steps";
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const APP = {
   name: "bike-project",
-  version: "0.2.15",
+  version: "0.2.16",
   contact: "duartecezar51@gmail.com",
 } as const;
 const USER_AGENT = `${APP.name}/${APP.version} (contact: ${APP.contact})`;
