@@ -18,6 +18,7 @@ v0.2.9 (2026-11-05): fixes after using saved places on a real iPhone: edit the a
 v0.2.10 (2026-11-05): swipe left to delete a saved place, a clear smiley button for the full emoji list, and a list's icon now applies to every place in it.
 v0.2.11 (2026-11-07): the trip ends by itself on arrival, a countdown to the next step in the trip banner, and the screen stays on while riding and while planning.
 v0.2.12 (2026-11-07): Find route always answers, one tap on a saved place sets the destination, and the map shows only your own line while riding.
+v0.2.13 (2026-11-07): swipe right to copy the address of a saved place, and a question before a list's new icon replaces the icons of its places.
 
 ## Running locally
 
