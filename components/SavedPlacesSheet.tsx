@@ -27,8 +27,10 @@ const NEW_LIST = "new";
 const NAME_MAX = 40;
 /** How far a finger moves before the direction is decided. */
 const SWIPE_START_PX = 8;
-/** Dragged this share of the row's width, letting go asks to delete. */
-const SWIPE_DELETE_SHARE = 0.5;
+/** Dragged this share of the row's width, letting go acts: left asks to delete, right copies. */
+const SWIPE_ACT_SHARE = 0.5;
+/** How long "Copied" stays. */
+const COPIED_MS = 1500;
 
 /** What the sheet opens on. */
 export type SheetRequest = { kind: "all" } | { kind: "new"; place?: Place; slot?: SavedSlot } | { kind: "edit"; id: string };
@@ -113,6 +115,35 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
   );
 }
 
+/** The text a pasted address should be. */
+function addressText(place: Place): string {
+  return place.detail ? `${place.name}, ${place.detail}` : place.name;
+}
+
+/** Older browsers, or a browser that doesn't count the end of a swipe as a tap for the clipboard. */
+function copyTheOldWay(text: string): boolean {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.className = "sr-only";
+  // Inside the open dialog: the rest of the page doesn't accept a selection while it is open.
+  (document.querySelector("dialog[open]") ?? document.body).append(field);
+  field.select();
+  field.setSelectionRange(0, text.length);
+  const copied = document.execCommand("copy");
+  field.remove();
+  return copied;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copyTheOldWay(text);
+  }
+}
+
 function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(set);
   if (!next.delete(id)) next.add(id);
@@ -158,6 +189,7 @@ function AllPlaces({
   const row = (entry: SavedPlace) => (
     <li key={entry.id}>
       <SwipeRow
+        copyText={addressText(entry.place)}
         confirming={confirming === entry.id}
         onConfirming={(asking) => setConfirming(asking ? entry.id : null)}
         onDelete={() => {
@@ -232,15 +264,18 @@ function AllPlaces({
 
 /**
  * Swipe left to delete, as in Gmail: the row follows the finger over a red panel, springs
- * back if let go early, and asks before deleting if dragged far enough. Up and down stays
- * with the browser (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
+ * back if let go early, and asks before deleting if dragged far enough. Swipe right the same
+ * way to copy the address, with no question. Up and down stays with the browser
+ * (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
  */
 function SwipeRow({
+  copyText: text,
   confirming,
   onConfirming,
   onDelete,
   children,
 }: {
+  copyText: string;
   confirming: boolean;
   onConfirming: (asking: boolean) => void;
   onDelete: () => void;
@@ -248,24 +283,34 @@ function SwipeRow({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
-  const dragRef = useRef<{ pointer: number; x: number; y: number; swiping: boolean; dx: number } | null>(null);
+  const dragRef = useRef<{ pointer: number; x: number; y: number; swiping: boolean; right: boolean; dx: number } | null>(null);
   // A swipe ends with a click on the row in some browsers; it must not open the place.
   const swipedRef = useRef(false);
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
 
   useEffect(() => {
     if (confirming) noRef.current?.focus();
   }, [confirming]);
 
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(null), COPIED_MS);
+    return () => clearTimeout(id);
+  }, [copied]);
+
   // Set directly, without a React render for every finger movement.
   const slideTo = (dx: number) => rootRef.current?.style.setProperty("--swipe-x", `${dx}px`);
 
-  function endDrag(ask: boolean) {
-    const swiping = dragRef.current?.swiping;
+  function endDrag(act: boolean) {
+    const drag = dragRef.current;
     dragRef.current = null;
-    if (!swiping) return;
+    if (!drag?.swiping) return;
     delete rootRef.current?.dataset.dragging;
     slideTo(0);
-    if (ask) onConfirming(true);
+    if (!act) return;
+    if (drag.dx < 0) onConfirming(true);
+    // Still inside the finger's release, which the clipboard asks for.
+    else void copyText(text).then((done) => setCopied(done ? "yes" : "no"));
   }
 
   return (
@@ -276,7 +321,7 @@ function SwipeRow({
       onPointerDown={(e) => {
         swipedRef.current = false;
         if (confirming || e.button !== 0) return;
-        dragRef.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false, dx: 0 };
+        dragRef.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false, right: false, dx: 0 };
       }}
       onPointerMove={(e) => {
         const drag = dragRef.current;
@@ -285,22 +330,23 @@ function SwipeRow({
         const dy = e.clientY - drag.y;
         if (!drag.swiping) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_START_PX) return;
-          // The direction is decided here, once: anything but leftwards is not a swipe.
-          if (dx >= 0 || Math.abs(dy) >= Math.abs(dx)) {
+          // The direction is decided here, once: anything but sideways is not a swipe.
+          if (Math.abs(dy) >= Math.abs(dx)) {
             dragRef.current = null;
             return;
           }
           drag.swiping = true;
+          drag.right = dx > 0;
           swipedRef.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
           e.currentTarget.dataset.dragging = "";
         }
-        drag.dx = Math.min(0, dx + SWIPE_START_PX);
+        drag.dx = drag.right ? Math.max(0, dx - SWIPE_START_PX) : Math.min(0, dx + SWIPE_START_PX);
         slideTo(drag.dx);
       }}
       onPointerUp={(e) => {
         const drag = dragRef.current;
-        if (drag?.pointer === e.pointerId) endDrag(-drag.dx >= e.currentTarget.clientWidth * SWIPE_DELETE_SHARE);
+        if (drag?.pointer === e.pointerId) endDrag(Math.abs(drag.dx) >= e.currentTarget.clientWidth * SWIPE_ACT_SHARE);
       }}
       onPointerCancel={() => endDrag(false)}
       onClickCapture={(e) => {
@@ -310,6 +356,14 @@ function SwipeRow({
         e.stopPropagation();
       }}
     >
+      <div className="swipe-panel-copy" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="9" y="9" width="11" height="11" rx="2" />
+            <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
+          </g>
+        </svg>
+      </div>
       <div className="swipe-panel" aria-hidden={!confirming}>
         {confirming ? (
           <div className="swipe-confirm" role="group" aria-label="Confirm delete">
@@ -337,6 +391,11 @@ function SwipeRow({
       <div className="swipe-front" inert={confirming}>
         {children}
       </div>
+      {copied && (
+        <div className={copied === "yes" ? "swipe-copied" : "swipe-copied failed"} role="status">
+          {copied === "yes" ? "Copied" : "Couldn't copy"}
+        </div>
+      )}
     </div>
   );
 }
@@ -466,7 +525,6 @@ function ListForm({
 }) {
   const [name, setName] = useState(list?.name ?? "");
   const [icon, setIcon] = useState(list?.icon ?? DEFAULT_ICON);
-
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (name.trim() === "") return;
