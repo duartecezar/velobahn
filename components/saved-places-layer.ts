@@ -4,7 +4,7 @@ import type * as maplibregl from "maplibre-gl";
 // other when zoomed out. MapLibre's own text can't draw colour emoji, and HTML markers
 // would sit on top of the route, so each icon is drawn once to an image for a symbol layer.
 const SOURCE = "saved-places";
-const LAYER = "saved-places";
+export const SAVED_PLACES_LAYER = "saved-places";
 const ICON_PX = 28;
 const EMOJI_PX = 16;
 /** Sharp on the newest phones, which draw 3 pixels per point. */
@@ -75,7 +75,7 @@ export function addSavedPlacesLayer(map: maplibregl.Map, beforeRoute: string) {
   map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer(
     {
-      id: LAYER,
+      id: SAVED_PLACES_LAYER,
       type: "symbol",
       source: SOURCE,
       minzoom: 10,
@@ -107,7 +107,7 @@ export function setSavedPlaces(map: maplibregl.Map, places: MapSavedPlace[]) {
     type: "FeatureCollection",
     features: places.map((p, order) => ({
       type: "Feature",
-      properties: { name: p.name, image: `saved-${p.icon}`, order },
+      properties: { id: p.id, name: p.name, image: `saved-${p.icon}`, order },
       geometry: { type: "Point", coordinates: [p.lon, p.lat] },
     })),
   });

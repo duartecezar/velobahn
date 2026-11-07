@@ -192,6 +192,20 @@ export function Planner() {
     setStatus({ kind: "idle" });
   }
 
+  function changeTo(place: Place | null) {
+    setTo(place);
+    // One tap on a place is enough: the trip starts from where the user is.
+    if (place) setFrom((current) => (!current || current.id === place.id ? HERE : current));
+    clearResults();
+  }
+
+  function goToSaved(id: string) {
+    const entry = allSaved(saved).find((e) => e.id === id);
+    if (!entry) return;
+    changeTo(asPlace(entry));
+    findRouteRef.current?.scrollIntoView({ block: "nearest" });
+  }
+
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
     if (!from || !to) {
@@ -328,10 +342,7 @@ export function Planner() {
               label="To"
               placeholder="Destination address or station"
               value={to}
-              onChange={(p) => {
-                setTo(p);
-                clearResults();
-              }}
+              onChange={changeTo}
               near={from && isLocated(from) ? from : center}
               planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: from }}
             />
@@ -409,6 +420,7 @@ export function Planner() {
         trip={trip}
         follow={trip && following}
         onUserPan={() => setFollowing(false)}
+        onSavedPlace={goToSaved}
       />
 
       {arrivedAt !== null && (

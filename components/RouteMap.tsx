@@ -6,7 +6,7 @@ import type { Itinerary, LatLon, Place } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
-import { addSavedPlacesLayer, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
+import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
 import { addTransitNetwork, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
@@ -123,6 +123,8 @@ interface Props {
   follow?: boolean;
   /** The user dragged the map, so it should stop following. */
   onUserPan?: () => void;
+  /** The user tapped a saved place on the map. */
+  onSavedPlace?: (id: string) => void;
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -164,6 +166,7 @@ export function RouteMap({
   trip = false,
   follow = false,
   onUserPan,
+  onSavedPlace,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -183,8 +186,8 @@ export function RouteMap({
   networkRef.current = network;
   const togglesRef = useRef<TogglesControl | null>(null);
   const pitch = () => (view3dRef.current ? PITCH_3D : 0);
-  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, trip });
-  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, trip };
+  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip });
+  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip };
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -293,6 +296,12 @@ export function RouteMap({
       setTransitNetworkVisible(map, networkRef.current);
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
+      map.on("click", SAVED_PLACES_LAYER, (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === "string") latest.current.onSavedPlace?.(id);
+      });
+      map.on("mouseenter", SAVED_PLACES_LAYER, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", SAVED_PLACES_LAYER, () => (map.getCanvas().style.cursor = ""));
       if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3dRef.current ? "visible" : "none");
       readyRef.current = true;
     });
