@@ -1080,6 +1080,17 @@ footer {
   cursor: pointer;
 }
 
+.trip-actions .pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+
 .trip-credit {
   grid-column: 1 / -1;
   margin: 0;
