@@ -485,13 +485,16 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.8** | Saved places (below): Home, Work and own places as one-tap choices under the address fields, each with an icon, shown on the map, and easy to manage | ✅ |
 | **v0.2.9** | Saved places after a real iPhone test: edit the address of any place, New place in the sheet, all emoji inside the app, lists that fold, centred map icons, no more Home → Work buttons, map credit off the panel | ✅ |
 | **v0.2.10** | Saved places, second iPhone round: changing a list's icon changes every place in it, a smiley button opens all emoji, swipe left to delete with a Yes/No question | ✅ |
-| **v0.2.11** | Feedback from real rides (below): the trip ends by itself on arrival; Find Route in Safari; the screen stays on; one tap on a saved place sets the destination; a warning before changing a list's icon; swipe right to copy an address; only your own train's line on the map during a trip; a countdown to the next step; release pages | ✅ |
-| **v0.2.12** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it; re-checking the train during a trip only if the owner approves its design | ✅ |
-| **v0.2.13** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows the next departures and its stops. A small weather indicator on the map | ✅ |
-| **Before v0.3** | Explain the commute-home anomaly (§14); small automated tests for the route and trip logic; pick the 3 acceptance-test routes and start logging predicted against actual times | ✅ |
+| **v0.2.11** | Feedback from real rides (below): the trip ends by itself on arrival, a countdown to the next step, the screen stays on, the first automated tests. Went live together with v0.2.12 | ✅ |
+| **v0.2.12** | Find route always answers, one tap on a saved place sets the destination, only your own train's line on the map during a trip | ✅ |
+| **v0.2.13** | Swipe right to copy an address, a question before a list's new icon replaces the places' icons | ✅ |
+| **v0.2.14** | A different trip banner for each moment: riding, waiting at the station, on the train, time to get off (below) | ✅ |
+| **v0.2.15** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it; re-checking the train during a trip only if the owner approves its design | ✅ |
+| **v0.2.16** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows the next departures and its stops. A small weather indicator on the map | ✅ |
+| **Before v0.3** | Explain the commute-home anomaly (§14); more automated tests for the route and trip logic. The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
-| **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.13 | ✅ |
-| **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. Filter asked for by the owner (2026-11-05): avoid a type of transport (S-Bahn, U-Bahn, regional, tram). To consider: maximum cycling time | ✅ |
+| **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
+| **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. Filter asked for by the owner (2026-11-05): avoid a type of transport (S-Bahn, U-Bahn, regional, tram). To consider: maximum cycling time; a warning about cobblestones (below) | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
 | **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
 
@@ -534,33 +537,52 @@ As in Google Maps, but simpler.
 - ⚠️ Apple's SF Symbols appear to be limited to Apple platforms, so not usable on the web. This comes from a forum reply, not from the licence text.
 - ✅ Google's Material Symbols are free to use (Apache 2.0), but single-colour. They remain an option if emoji fall short.
 
-### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.13)
+### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.16)
 
 Everything the owner asked for after riding with v0.2.10. The order is the roadmap chat's recommendation: what affects trust in the app comes first, weather last. The owner's photos are in `docs/private/` and stay out of the repository.
 
-**v0.2.11:**
+**Shipped in v0.2.11 to v0.2.13** on 2026-11-07 (PRs #22 to #24). Checked in the published app with simulated GPS and touch in headless Chrome. ⚠️ Nothing has run on a real iPhone yet; the owner's test is next.
 
-- **The trip ends by itself.** The owner calls this crucial. On arrival the banner said "0 m" and the trip waited for a tap on End. As in Google Maps, it should simply stop.
-- **Find Route in Safari.** Tapping it does nothing there, although swipe delete works.
-- **The screen turns off** while planning and while riding. It did not use to. ⚠️ The development chat's leading explanation, not yet tested on a device: since v0.2.3 the trip page reloads after Start, so the wake lock request no longer follows a tap. The planner has never asked for one.
-- **One tap on a saved place** puts it in To, keeps "Your location" in From and leaves Find route ready to tap.
-- **Changing a list's icon** warns that every place in the list will change, with Yes/No.
-- **Swipe right to copy** the address, with no question: a copy symbol and a brief "Copied". Vibration only if it works on an iPhone website.
-- **A cleaner map during a trip.** The train sometimes seems not to follow the rail drawn on the map. In trip mode, hide the other rail lines so the rider only sees the line of their own train. This does not correct the route line itself, so the development chat also checks whether that line leaves the real track.
-- **A countdown to the next step**, inside the trip screen: a bike symbol with the minutes left to the station, and the transport to catch on the right; on the last bike leg, the minutes left to the destination.
-- **Release pages:** approved. One per version, no history rewriting, the repository stays private, Claude is not mentioned.
+- **The trip ends by itself.** The owner calls this crucial. On arrival the banner said "0 m" and the trip waited for a tap on End. Now it ends after 5 s within 30 m of the destination, on the final leg, not at train speed, ignoring GPS fixes worse than 50 m. The "+106 min" in the owner's photo was only the time passing after the planned arrival.
+- **Find route in Safari.** Tapping it did nothing for the owner. ⚠️ Not reproduced in Safari on a Mac. Three possible causes were fixed: a silent grey button with no destination, messages below the fold, and a location question that never timed out. Which one the owner hit is unknown.
+- **The screen turning off** while planning and while riding. ⚠️ Confirmed in WebKit's source, not on a device: it refuses a wake lock without a recent tap, and Start had reloaded the page since v0.2.3. Start now reloads only if something was typed. The planner gets a lock until 5 minutes after the last touch. Low Power Mode is unknown.
+- **One tap on a saved place** sets the destination from its map icon or from the chips under To, keeping the start. Chips under From still set From.
+- **Changing a list's icon** asks first, with Yes/No.
+- **Swipe right to copy** the address, with no question: a copy symbol and a brief "Copied". No vibration: as far as we know, Safari on the iPhone has no vibration API.
+- **Only your own line on the map during a trip.** The S U button starts off and shows the other lines for that trip only. In a small central Berlin sample the route stayed on the real tracks (at most 13 m away); not checked on the owner's lines.
+- **A countdown to the next step**, inside the trip screen.
+- **Release pages:** 15 pages from v0.1 to v0.2.13, tagged on existing commits with no history rewritten. The repository stays private.
 
-**v0.2.12, cancelled trains.** The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
+**v0.2.14, a different banner for each moment.** The banner is always green, so the owner stops noticing it, even when it says to get off. The line's colour would not solve it: the S85 is green too. Approved for testing:
+
+| Moment | Banner | Shows |
+|---|---|---|
+| Riding | Green | The next turn |
+| Waiting at the station | Blue | The minutes until the train, its line and direction |
+| On the train | Dark, with the line badge | Stops left, and where and when to get off |
+| Time to get off | Orange | "Get off at the next stop" |
+
+- A few slow pulses only at "train arriving" and "time to get off".
+- "Time to get off" also uses the planned time, because GPS is poor on trains and in tunnels.
+- Sound is decided after the owner tests the pulse.
+
+**v0.2.15, cancelled trains.** The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
 
 - ✅ Checked by the development chat on 2026-11-07 (OpenAPI spec and a few calls): `/api/v6/plan` returns `cancelled` and `alerts`, and the app drops them today. `/api/v6/stoptimes` and `/api/v6/trip` can re-check one train with one call.
 - ⚠️ One night-time sample at one station: every Transitous departure had no real-time data, while the BVG API had delays. It may be night-only or an outage, so this is weak evidence. The check continues during the day, with at most 16 Transitous calls.
 - ⚠️ The owner's S85 case is not explained: the feed may have missed the cancellation, or the results on screen may have been old.
 - Periodic re-checking would be a deliberate exception to the "no automatic loops" rule, and it depends on the usage question in §11, action 3. The design goes to the owner first. No promise that every cancellation will be caught.
 
-**v0.2.13:**
+**v0.2.16:**
 
 - **Route legs that expand.** Tapping a bike leg zooms the map to it. Tapping a train leg shows the next departures of that line from that station and its stops, so that missing a train does not mean opening Google Maps. `/api/v6/plan` already returns the stops ✅.
 - **Weather.** Small, in a corner of the map: temperature on top, chance of rain or snow below. ✅ Open-Meteo is free without a key for non-commercial use, under 10,000 calls a day, CC-BY 4.0, so it needs attribution. Ads or subscriptions would need a paid plan. The position goes through our server, heavily rounded and cached (P10).
+
+**Avoiding cobblestones (owner's idea; not scheduled, probably v0.4).** One route ran almost entirely on cobbled streets, which forces the owner onto poor pavements. The owner wants a setting: avoid them, or don't care.
+
+- ✅ The Transitous routing API has no surface or cobblestone option, and its steps give no surface. They do give the OpenStreetMap way, where many streets record their surface.
+- Simplest first step: warn ("2 km of cobblestones on this route") and prefer another of the options it returned. ⚠️ Not checked: how complete that data is in Berlin.
+- Truly avoiding them needs another engine for the bike legs, which is much bigger.
 
 **Dynamic Island (owner's idea; with native apps, after v1.0).** Keep the trip visible at the top of the iPhone, as Google Maps does, while another app is open.
 
@@ -568,7 +590,7 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 - ⚠️ As far as we can tell this needs a native app: Apple describes Live Activities through its ActivityKit framework for apps, and no route for websites was found. No Apple page says so outright. An installable website (PWA) is not expected to change this.
 - The web version is the countdown in v0.2.11, visible only with the app open.
 
-### Departures (owner's request, 2026-11-04; v0.2.13 and v0.3.1)
+### Departures (owner's request, 2026-11-04; v0.2.16 and v0.3.1)
 
 As in Google Maps: tap a station to see what leaves next.
 
@@ -635,7 +657,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | 6 | Pick the 3 real routes for the acceptance test. | Owner | Open |
 | 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Open |
 | 8 | Optional: ask S-Bahn Berlin whether its per-carriage occupancy data can be used (§10, Train carriages). Claude can draft the message. | Owner (Claude drafts) | Open |
-| 9 | Portfolio: the owner approved version tags and release pages, and the repository stays private for now (2026-11-07). Commit messages explain the change and the version from v0.2.10 on. | Owner | Done; release pages in v0.2.11 |
+| 9 | Portfolio: the owner approved version tags and release pages, and the repository stays private for now (2026-11-07). Commit messages explain the change and the version from v0.2.10 on. | Owner | Done; 15 release pages published 2026-11-07 |
 
 ## 12. Decision history
 
@@ -667,7 +689,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | Analytics | Nothing collected (Claude's first proposal) | Cookieless, aggregated metrics (P11) | Owner wants useful, ethical metrics |
 | Cookies | Open question from the owner | No cookies | A banner would drive people away; aggregated data is enough |
 | Affiliate links | Owner asked about VBB affiliate links | Not now | Commercial use breaks Transitous and Vercel Hobby rules |
-| Departures | v0.3.1, after the profiles | Departures for the route's own train in v0.2.13; tapping any station stays in v0.3.1 | Owner (2026-11-07): does not want to open Google Maps to see the next train |
+| Departures | v0.3.1, after the profiles | Departures for the route's own train in v0.2.16; tapping any station stays in v0.3.1 | Owner (2026-11-07): does not want to open Google Maps to see the next train |
 | End of a trip | The rider taps End | Ends by itself on arrival; End stays for stopping early | Owner (2026-11-07): Google Maps just stops on arrival |
 
 ## 13. Interview trace
