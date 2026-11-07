@@ -488,9 +488,11 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.11** | Feedback from real rides (below): the trip ends by itself on arrival, a countdown to the next step, the screen stays on, the first automated tests. Went live together with v0.2.12 | ✅ |
 | **v0.2.12** | Find route always answers, one tap on a saved place sets the destination, only your own train's line on the map during a trip | ✅ |
 | **v0.2.13** | Swipe right to copy an address, a question before a list's new icon replaces the places' icons | ✅ |
-| **v0.2.14** | A different trip banner for each moment: riding, waiting at the station, on the train, time to get off (below) | ✅ |
-| **v0.2.15** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it; re-checking the train during a trip only if the owner approves its design | ✅ |
-| **v0.2.16** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows the next departures and its stops. A small weather indicator on the map | ✅ |
+| **v0.2.14** | A different trip banner for each moment: green riding, blue waiting at the station, dark on the train with the stops left, orange when it is time to get off (below) | ✅ |
+| **v0.2.15** | From the owner's second ride (below): the time on the train comes from the position on the line ("2 stops · 3 min"), copying through a Copy button, a blue dot on the planner map, short station names | ✅ |
+| **v0.2.16** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows its stops and the next departures, cancelled ones struck through. A small weather indicator on the map | ✅ |
+| **v0.2.17** | Weather through our server, as decided (P10); the planner opens around the rider after a trip | ✅ |
+| **v0.2.18** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it. The data source is the owner's choice: Transitous alone, or the BVG too. Re-checking the train during a trip only if the owner approves its design | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14); more automated tests for the route and trip logic. The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
 | **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
@@ -537,7 +539,7 @@ As in Google Maps, but simpler.
 - ⚠️ Apple's SF Symbols appear to be limited to Apple platforms, so not usable on the web. This comes from a forum reply, not from the licence text.
 - ✅ Google's Material Symbols are free to use (Apache 2.0), but single-colour. They remain an option if emoji fall short.
 
-### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.16)
+### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.18)
 
 Everything the owner asked for after riding with v0.2.10. The order is the roadmap chat's recommendation: what affects trust in the app comes first, weather last. The owner's photos are in `docs/private/` and stay out of the repository.
 
@@ -553,6 +555,8 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 - **A countdown to the next step**, inside the trip screen.
 - **Release pages:** 15 pages from v0.1 to v0.2.13, tagged on existing commits with no history rewritten. The repository stays private.
 
+**Shipped in v0.2.14 to v0.2.16** on 2026-11-07 (PRs #26 to #28), with 37 automated tests. Checked in the published app with a simulated route, GPS and touch. ⚠️ Not yet on a real iPhone or a real train.
+
 **v0.2.14, a different banner for each moment.** The banner is always green, so the owner stops noticing it, even when it says to get off. The line's colour would not solve it: the S85 is green too. Approved for testing:
 
 | Moment | Banner | Shows |
@@ -563,20 +567,28 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 | Time to get off | Orange | "Get off at the next stop" |
 
 - A few slow pulses only at "train arriving" and "time to get off".
-- "Time to get off" also uses the planned time, because GPS is poor on trains and in tunnels.
+- "Time to get off" uses whichever comes first: the stop before being passed, 90 s before the planned arrival, or 800 m from the station. GPS is poor on trains and in tunnels, so a fix counts only if it is under 30 s old and within 150 m of the line.
 - Sound is decided after the owner tests the pulse.
 
-**v0.2.15, cancelled trains.** The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
+**v0.2.15, from the owner's second ride** (photos 15 to 19 in `docs/private/`):
 
-- ✅ Checked by the development chat on 2026-11-07 (OpenAPI spec and a few calls): `/api/v6/plan` returns `cancelled` and `alerts`, and the app drops them today. `/api/v6/stoptimes` and `/api/v6/trip` can re-check one train with one call.
-- ⚠️ One night-time sample at one station: every Transitous departure had no real-time data, while the BVG API had delays. It may be night-only or an outage, so this is weak evidence. The check continues during the day, with at most 16 Transitous calls.
+- **Wrong minutes on the train.** On an S8 earlier than planned, the banner said "Get off in 13 min" two or three minutes from the station, and "8 min" at the station itself. The countdown used only the timetable. Now, with a good fix, the time comes from the position between the stops' times: "2 stops · 3 min". Without one, the timetable as before. ✅ In tests; ⚠️ not yet on a train.
+- **"Couldn't copy" after one or two copies** on the iPhone. The cause is not known. A full swipe right now opens a panel with a Copy button, because Safari treats a real tap as permission to copy.
+- **A blue dot on the planner map**, at every zoom, as in Google Maps. Only when location is already allowed, so it never asks. ⚠️ Whether the home-screen app reports that permission is unknown.
+- **Short names** for a station chosen as destination.
+
+**v0.2.18, cancelled trains.** The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
+
+- ✅ Checked by the development chat on 2026-11-07 (OpenAPI spec and a few calls): `/api/v6/plan` returns `cancelled` and `alerts`, and the app drops them today. `/api/v6/stoptimes` and `/api/v6/trip` can re-check one train with one call. Since v0.2.16, cancelled departures from `/stoptimes` show struck through in an opened train leg.
+- ⚠️ A comparison with the BVG on Saturday morning, 2026-11-08, at 4 stations: of 18 S-Bahn departures the BVG showed as cancelled, Transitous marked 4. A small sample, so only a rough indication, but Transitous misses most cancellations. Its live delays were nearly complete in the daytime and absent at night. Calls: 20 to Transitous, 382 to the BVG API (`v6.bvg.transport.rest`, run by volunteers, no guarantee).
+- So the owner chooses the source: Transitous alone (about 1 in 4 cancellations) or also the BVG, checking the planned train at Start and while waiting (the roadmap chat's recommendation; if the BVG fails, the app works as today).
 - ⚠️ The owner's S85 case is not explained: the feed may have missed the cancellation, or the results on screen may have been old.
 - Periodic re-checking would be a deliberate exception to the "no automatic loops" rule, and it depends on the usage question in §11, action 3. The design goes to the owner first. No promise that every cancellation will be caught.
 
 **v0.2.16:**
 
-- **Route legs that expand.** Tapping a bike leg zooms the map to it. Tapping a train leg shows the next departures of that line from that station and its stops, so that missing a train does not mean opening Google Maps. `/api/v6/plan` already returns the stops ✅.
-- **Weather.** Small, in a corner of the map: temperature on top, chance of rain or snow below. ✅ Open-Meteo is free without a key for non-commercial use, under 10,000 calls a day, CC-BY 4.0, so it needs attribution. Ads or subscriptions would need a paid plan. The position goes through our server, heavily rounded and cached (P10).
+- **Route legs that expand.** Tapping a bike leg zooms the map to it. Tapping a train leg shows the next departures of that line from that station and its stops, so that missing a train does not mean opening Google Maps. `/api/v6/plan` already returns the stops ✅. One `/stoptimes` call per tap, never automatic, with its own limit of 100 a day. The direction comes from the line's GTFS direction id, because the boarding platform also returns the opposite direction.
+- **Weather.** Small, in a corner of the map: temperature, and the highest chance of rain or snow in the next 3 hours. ✅ Open-Meteo is free without a key for non-commercial use, under 10,000 calls a day, CC-BY 4.0, so it needs attribution. Ads or subscriptions would need a paid plan. The position goes through our server, heavily rounded and cached (P10). v0.2.16 called Open-Meteo from the browser by mistake, with the position rounded to about 1 km but the phone's IP address visible to Open-Meteo; v0.2.17 moves it behind our server.
 
 **Avoiding cobblestones (owner's idea; not scheduled, probably v0.4).** One route ran almost entirely on cobbled streets, which forces the owner onto poor pavements. The owner wants a setting: avoid them, or don't care.
 
