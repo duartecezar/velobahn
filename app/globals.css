@@ -1301,6 +1301,17 @@ footer {
   color: var(--muted);
 }
 
+/* Where the user is, on the planner map: a small blue dot, as in Google Maps. */
+.me-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a73e8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 6px rgb(26 115 232 / 0.2), 0 1px 4px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
 /* The rider: a blue puck with a white arrow pointing where they are heading (Apple / Google Maps style). */
 .user-puck {
   width: 30px;

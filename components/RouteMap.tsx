@@ -131,6 +131,8 @@ interface Props {
   onUserPan?: () => void;
   /** The user tapped a saved place on the map. */
   onSavedPlace?: (id: string) => void;
+  /** Where the user is, outside a trip: a small blue dot. */
+  me?: LonLat | null;
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -173,12 +175,14 @@ export function RouteMap({
   follow = false,
   onUserPan,
   onSavedPlace,
+  me,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const meMarkerRef = useRef<maplibregl.Marker | null>(null);
   // The rider glides from the last drawn position to each new GPS fix instead of jumping.
   const shownRef = useRef<{ position: LonLat; heading: number | null } | null>(null);
   const frameRef = useRef(0);
@@ -459,6 +463,25 @@ export function RouteMap({
       duration: 600,
     });
   }, [follow]);
+
+  // Where the user is, outside a trip: an HTML marker, so it shows at every zoom, as in Google Maps.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!me || trip) {
+      meMarkerRef.current?.remove();
+      meMarkerRef.current = null;
+      return;
+    }
+    if (!meMarkerRef.current) {
+      const dot = document.createElement("div");
+      dot.className = "me-dot";
+      dot.setAttribute("aria-label", "Your location");
+      meMarkerRef.current = new maplibregl.Marker({ element: dot }).setLngLat(me).addTo(map);
+    } else {
+      meMarkerRef.current.setLngLat(me);
+    }
+  }, [me, trip]);
 
   // Rider position (trip mode).
   useEffect(() => {

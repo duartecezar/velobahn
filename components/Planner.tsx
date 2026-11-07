@@ -25,6 +25,7 @@ import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 import { useWakeLock } from "./use-wake-lock";
+import { useWhereIAm } from "./use-where-i-am";
 
 // MOTIS names coordinate endpoints "START" / "END"; show the user's own place names instead.
 // Station names lose "Bhf" and "(Berlin)", as in Google Maps.
@@ -122,6 +123,8 @@ export function Planner() {
   const wake = useWakeLock(trip);
 
   // Anything typed on this page, in any field (see TRIP_KEY).
+  // During a trip the trip's own position is drawn instead.
+  const whereIAm = useWhereIAm(!trip);
   useEffect(() => {
     const onInput = () => {
       typedRef.current = true;
@@ -423,6 +426,7 @@ export function Planner() {
         onSavedPlace={goToSaved}
       />
 
+        me={whereIAm}
       {arrivedAt !== null && (
         <div className="arrived" role="status">
           <b>You have arrived</b>
