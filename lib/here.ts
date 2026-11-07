@@ -6,6 +6,9 @@ import type { Place } from "./contract";
 
 export const HERE_ID = "here";
 
+/** The browser's own timeout doesn't count the time its permission question stays open. */
+const NO_ANSWER_MS = 30_000;
+
 export const HERE: Place = { id: HERE_ID, kind: "place", name: "Your location", lat: Number.NaN, lon: Number.NaN };
 
 export function isHere(place: Place | null | undefined): boolean {
@@ -26,16 +29,25 @@ export function locateHere(): Promise<Place> {
       reject(new LocationError("This browser can't share your location. Type a start address instead."));
       return;
     }
+    const noAnswer = setTimeout(
+      () => reject(new LocationError("No answer about your location. Allow it for this browser in your phone's settings, or type a start address.")),
+      NO_ANSWER_MS,
+    );
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ ...HERE, lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      (err) =>
+      (pos) => {
+        clearTimeout(noAnswer);
+        resolve({ ...HERE, lat: pos.coords.latitude, lon: pos.coords.longitude });
+      },
+      (err) => {
+        clearTimeout(noAnswer);
         reject(
           new LocationError(
             err.code === err.PERMISSION_DENIED
               ? "Location is blocked. Allow it for this site, or type a start address."
               : "Couldn't find your location. Try again, or type a start address.",
           ),
-        ),
+        );
+      },
       { enableHighAccuracy: true, maximumAge: 30_000, timeout: 15_000 },
     );
   });
