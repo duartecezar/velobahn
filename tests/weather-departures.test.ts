@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toDepartures } from "../lib/departures";
-import { getWeather, parseWeather, roundCoord, WEATHER_TTL_MS, weatherUrl, type WeatherStore } from "../lib/weather";
+import { apiWeatherUrl, getWeather, openMeteoUrl, parseWeather, roundCoord, WEATHER_TTL_MS, type WeatherStore } from "../lib/weather";
 
 // ---- Departures
 
@@ -66,13 +66,23 @@ test("departures: bikes not allowed is kept, and a broken answer gives none", ()
 
 // ---- Weather
 
-test("weather: positions are rounded to two decimals before leaving the phone", () => {
+test("weather: the phone asks our server, with the position rounded to two decimals", () => {
   assert.equal(roundCoord(52.516789), 52.52);
   assert.equal(roundCoord(13.404321), 13.4);
-  const url = new URL(weatherUrl(52.516789, 13.404321));
+  const url = new URL(apiWeatherUrl(52.516789, 13.404321), "http://localhost");
+  assert.equal(url.pathname, "/api/weather");
+  assert.equal(url.searchParams.get("lat"), "52.52");
+  assert.equal(url.searchParams.get("lon"), "13.40");
+  assert.ok(!url.toString().includes("516789"));
+  assert.ok(!url.toString().includes("open-meteo"));
+});
+
+test("weather: the server rounds again before calling Open-Meteo", () => {
+  // A client that didn't round still can't send an exact position on.
+  const url = new URL(openMeteoUrl(52.516789, 13.404321));
+  assert.equal(url.host, "api.open-meteo.com");
   assert.equal(url.searchParams.get("latitude"), "52.52");
   assert.equal(url.searchParams.get("longitude"), "13.40");
-  assert.ok(!url.toString().includes("516789"));
 });
 
 test("weather: rain or snow chance is the highest of the next hours", () => {
@@ -88,7 +98,8 @@ function memoryStore(): WeatherStore {
   return { get: (k) => map.get(k) ?? null, set: (k, v) => void map.set(k, v) };
 }
 
-const answer = { current: { temperature_2m: 12 }, hourly: { precipitation_probability: [20, 40, 0], snowfall: [0, 0, 0] } };
+// What our /api/weather answers.
+const answer = { weather: { temperatureC: 12, chance: 40, kind: "rain" } };
 
 function countingFetch(body: unknown = answer, ok = true) {
   const calls: string[] = [];
@@ -112,13 +123,14 @@ test("weather: one call per 1 km square every 30 minutes", async () => {
   await getWeather(52.5161, 13.4049, { store, nowMs: t0 + WEATHER_TTL_MS, fetcher });
   await getWeather(52.4, 13.3, { store, nowMs: t0, fetcher });
   assert.equal(calls.length, 3);
+  assert.ok(calls.every((url) => url.startsWith("/api/weather?")));
 });
 
 test("weather: a failure shows nothing and isn't kept", async () => {
   const store = memoryStore();
   const failing = countingFetch({}, false);
   assert.equal(await getWeather(52.5, 13.4, { store, fetcher: failing.fetcher }), null);
-  const broken = countingFetch({ nope: true });
+  const broken = countingFetch({ weather: null });
   assert.equal(await getWeather(52.5, 13.4, { store, fetcher: broken.fetcher }), null);
   const offline = (async () => {
     throw new TypeError("offline");
