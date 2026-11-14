@@ -492,7 +492,8 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.15** | From the owner's second ride (below): the time on the train comes from the position on the line ("2 stops · 3 min"), copying through a Copy button, a blue dot on the planner map, short station names | ✅ |
 | **v0.2.16** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows its stops and the next departures, cancelled ones struck through. A small weather indicator on the map | ✅ |
 | **v0.2.17** | Weather through our server, as decided (P10); the planner opens around the rider after a trip | ✅ |
-| **v0.2.18** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it. The data source is the owner's choice: Transitous alone, or the BVG too. Re-checking the train during a trip only if the owner approves its design | ✅ |
+| **v0.2.18** | Station names on hover (owner's request, 2026-11-14): pointing at an S-Bahn or U-Bahn station on a computer, or tapping it on the phone, shows its name in a small card. No new API calls. The card is where v0.3.1 will add the departures | ✅ |
+| **v0.2.19** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it, using Transitous and the BVG (the owner's choice). Re-checking the train during a trip only if the owner approves its design | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14): done, the bike routing cannot cross a station on foot, an upstream limit. More automated tests for the route and trip logic: 57 (PR #31). The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
 | **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
@@ -539,7 +540,7 @@ As in Google Maps, but simpler.
 - ⚠️ Apple's SF Symbols appear to be limited to Apple platforms, so not usable on the web. This comes from a forum reply, not from the licence text.
 - ✅ Google's Material Symbols are free to use (Apache 2.0), but single-colour. They remain an option if emoji fall short.
 
-### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.18)
+### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.19)
 
 Everything the owner asked for after riding with v0.2.10. The order is the roadmap chat's recommendation: what affects trust in the app comes first, weather last. The owner's photos are in `docs/private/` and stay out of the repository.
 
@@ -577,11 +578,11 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 - **A blue dot on the planner map**, at every zoom, as in Google Maps. Only when location is already allowed, so it never asks. ⚠️ Whether the home-screen app reports that permission is unknown.
 - **Short names** for a station chosen as destination.
 
-**v0.2.18, cancelled trains.** The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
+**v0.2.19, cancelled trains** (was v0.2.18; moved back one place for the station names, 2026-11-14). The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
 
 - ✅ Checked by the development chat on 2026-11-07 (OpenAPI spec and a few calls): `/api/v6/plan` returns `cancelled` and `alerts`, and the app drops them today. `/api/v6/stoptimes` and `/api/v6/trip` can re-check one train with one call. Since v0.2.16, cancelled departures from `/stoptimes` show struck through in an opened train leg.
 - ⚠️ A comparison with the BVG on Saturday morning, 2026-11-08, at 4 stations: of 18 S-Bahn departures the BVG showed as cancelled, Transitous marked 4. A small sample, so only a rough indication, but Transitous misses most cancellations. Its live delays were nearly complete in the daytime and absent at night. Calls: 20 to Transitous, 382 to the BVG API (`v6.bvg.transport.rest`, run by volunteers, no guarantee).
-- So the owner chooses the source: Transitous alone (about 1 in 4 cancellations) or also the BVG, checking the planned train at Start and while waiting (the roadmap chat's recommendation; if the BVG fails, the app works as today).
+- The owner chose Transitous and also the BVG: the planned train is checked at Start and while waiting. If the BVG fails, the app works as today.
 - ⚠️ The owner's S85 case is not explained: the feed may have missed the cancellation, or the results on screen may have been old.
 - Periodic re-checking would be a deliberate exception to the "no automatic loops" rule, and it depends on the usage question in §11, action 3. The design goes to the owner first. No promise that every cancellation will be caught.
 
@@ -611,6 +612,8 @@ As in Google Maps: tap a station to see what leaves next.
 - It returns the line, line colour, direction, scheduled and real-time departure, platform, cancellation, and `bikesAllowed` per departure (day bus false, S-Bahn, U-Bahn and tram true). Showing which departures take a bike is what makes this better than Google Maps for this app.
 - It does not return how full the train is, so that part of Google's list cannot be copied.
 - ⚠️ Some trams showed a real-time departure 20–25 min after the scheduled one. Compare with Google Maps or the BVG before trusting the delays (see R3).
+
+**v0.2.18 first step:** pointing at or tapping a station shows its name in a small card (owner, 2026-11-14). v0.3.1 adds the departures to that card.
 
 **To build:** a server route with its own cache and daily limit, like `/plan`; the network file already has every S-Bahn and U-Bahn station with its position. The Transitous usage question (§11, action 3) matters more with every new kind of call.
 
