@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toDepartures } from "../lib/departures";
-import { apiWeatherUrl, getWeather, openMeteoUrl, parseWeather, roundCoord, WEATHER_TTL_MS, type WeatherStore } from "../lib/weather";
+import { apiWeatherUrl, chanceText, getWeather, openMeteoUrl, parseWeather, roundCoord, WEATHER_TTL_MS, type WeatherStore } from "../lib/weather";
 
 // ---- Departures
 
@@ -89,7 +89,14 @@ test("weather: rain or snow chance is the highest of the next hours", () => {
   const w = parseWeather({ current: { temperature_2m: 7.4 }, hourly: { precipitation_probability: [10, 55, 30], snowfall: [0, 0, 0] } });
   assert.deepEqual(w, { temperatureC: 7.4, chance: 55, kind: "rain" });
   assert.equal(parseWeather({ current: { temperature_2m: 1 }, hourly: { precipitation_probability: [80], snowfall: [0.4] } })?.kind, "snow");
-  assert.equal(parseWeather({ current: { temperature_2m: -2 }, hourly: { precipitation_probability: [0] } })?.kind, "snow");
+  // Freezing without snow in the forecast is still rain: snow only when it is forecast.
+  assert.equal(parseWeather({ current: { temperature_2m: -2 }, hourly: { precipitation_probability: [30], snowfall: [0, 0, 0] } })?.kind, "rain");
+});
+
+test("weather: the chance shows only from 20%", () => {
+  assert.equal(chanceText({ temperatureC: 8, chance: 19, kind: "rain" }), null);
+  assert.equal(chanceText({ temperatureC: 8, chance: 20, kind: "rain" }), "20% rain");
+  assert.equal(chanceText({ temperatureC: -1, chance: 40, kind: "snow" }), "40% snow");
   assert.equal(parseWeather({}), null);
 });
 

@@ -2,10 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { LonLat } from "@/lib/geo";
-import { getWeather, roundCoord, type Weather, type WeatherStore } from "@/lib/weather";
+import { cachedWeather, chanceText, getWeather, roundCoord, type Weather, type WeatherStore } from "@/lib/weather";
 
 /** How often to look again; the answer itself is kept for 30 minutes (lib/weather.ts). */
 const CHECK_MS = 5 * 60_000;
+/**
+ * A new place waits this long before asking our server: at start the chip has central
+ * Berlin until the user's own position arrives a moment later, and only that one is asked for.
+ */
+const SETTLE_MS = 1500;
 
 // Memory first; the browser's storage keeps answers across the reload a trip may start with.
 const memory = new Map<string, string>();
@@ -27,7 +32,7 @@ const store: WeatherStore = {
   },
 };
 
-/** Temperature, and the chance of rain or snow in the next hours, in a corner of the map. Hidden when unknown. */
+/** Temperature, and a real chance of rain or snow in the next hours, in a corner of the map. Hidden when unknown. */
 export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [tick, setTick] = useState(0);
@@ -45,26 +50,30 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
     const point = latest.current;
     if (!point) return;
     let stale = false;
-    void getWeather(point[1], point[0], { store }).then((w) => {
-      if (!stale) setWeather(w);
-    });
+    const ask = () =>
+      void getWeather(point[1], point[0], { store }).then((w) => {
+        if (!stale) setWeather(w);
+      });
+    const known = cachedWeather(store, point[1], point[0], Date.now());
+    if (known) setWeather(known);
+    const id = known ? null : setTimeout(ask, SETTLE_MS);
     return () => {
       stale = true;
+      if (id !== null) clearTimeout(id);
     };
   }, [square, tick]);
 
   if (!weather || !at) return null;
   const temperature = Math.round(weather.temperatureC);
+  const chance = chanceText(weather);
   return (
     <div
       className={trip ? "weather on-trip" : "weather"}
       role="img"
-      aria-label={`Weather: ${temperature} degrees, ${weather.chance}% chance of ${weather.kind} in the next hours`}
+      aria-label={`Weather: ${temperature} degrees${chance ? `, ${weather.chance}% chance of ${weather.kind} in the next hours` : ""}`}
     >
       <b>{temperature}°</b>
-      <span>
-        {weather.chance}% {weather.kind}
-      </span>
+      {chance && <span>{chance}</span>}
     </div>
   );
 }

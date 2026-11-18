@@ -13,7 +13,7 @@ import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } fr
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ROAD_SHIELDS = ["highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us"];
-const BERLIN: [number, number] = [13.405, 52.52];
+export const BERLIN: [number, number] = [13.405, 52.52];
 
 // Copied into public/ by scripts/copy-maplibre-worker.mjs on npm install.
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");

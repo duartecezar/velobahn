@@ -19,7 +19,7 @@ import {
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { ItineraryList } from "./ItineraryList";
-import { RouteMap, type Alternative, type RiderFix } from "./RouteMap";
+import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
@@ -450,12 +450,14 @@ export function Planner() {
         focusLeg={trip ? null : focusLeg}
       />
 
+      {/* From the start: where the user is if location is already allowed (never asked for here), else central Berlin. */}
       <WeatherChip
         trip={trip}
         at={
           trip
             ? (gps?.position ?? null)
-            : (whereIAm ?? (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? null)))
+            : (whereIAm ??
+              (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? BERLIN)))
         }
       />
 

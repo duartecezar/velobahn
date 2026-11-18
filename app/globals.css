@@ -1085,7 +1085,8 @@ button.link {
 .weather.on-trip {
   top: auto;
   left: 10px;
-  bottom: calc(132px + env(safe-area-inset-bottom));
+  /* Above the trip bar, whose height TripPanel keeps in --trip-bar-h. */
+  bottom: calc(26px + var(--trip-bar-h, 106px) + 10px + env(safe-area-inset-bottom));
 }
 
 .leg-what {
