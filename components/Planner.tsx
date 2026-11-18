@@ -56,11 +56,14 @@ type Status =
   | { kind: "error"; message: string }
   | { kind: "done"; itineraries: Itinerary[]; from: Place; to: Place };
 
-// A trip in progress, kept for this tab. Typing in the address fields leaves entries
+// A trip in progress, kept in this browser. Typing in the address fields leaves entries
 // in the iPhone's undo history, and shaking the phone while riding then asks "Undo
 // Typing?". Only loading the page again clears that history, so after typing Start saves
 // the trip here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
 // Without typing it doesn't reload: a fresh page may only keep the screen on after a tap.
+// localStorage, not sessionStorage: an iPhone closes a page left in the background for
+// a while (another app open on the train), and a web app on the home screen then starts
+// a new session, without the trip.
 const TRIP_KEY = "bike.trip";
 /** A saved trip this long after its planned arrival is over. */
 const TRIP_EXPIRES_MS = 3 * 3600_000;
@@ -78,11 +81,11 @@ interface SavedTrip {
 
 function loadTrip(): SavedTrip | null {
   try {
-    const raw = sessionStorage.getItem(TRIP_KEY);
+    const raw = localStorage.getItem(TRIP_KEY);
     if (!raw) return null;
     const trip = JSON.parse(raw) as SavedTrip;
     if (Date.now() > Date.parse(trip.itinerary.endTime) + TRIP_EXPIRES_MS) {
-      sessionStorage.removeItem(TRIP_KEY);
+      localStorage.removeItem(TRIP_KEY);
       return null;
     }
     return trip;
@@ -94,8 +97,8 @@ function loadTrip(): SavedTrip | null {
 /** False when the browser blocks storage. */
 function storeTrip(trip: SavedTrip | null): boolean {
   try {
-    if (trip) sessionStorage.setItem(TRIP_KEY, JSON.stringify(trip));
-    else sessionStorage.removeItem(TRIP_KEY);
+    if (trip) localStorage.setItem(TRIP_KEY, JSON.stringify(trip));
+    else localStorage.removeItem(TRIP_KEY);
     return true;
   } catch {
     return false;
