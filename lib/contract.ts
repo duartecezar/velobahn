@@ -3,6 +3,8 @@
 // talks to Transitous (docs/decisions.md T1). Both sides import from here, so
 // change this file first and then both ends.
 
+import type { ImportedList } from "./google-list";
+
 export interface LatLon {
   lat: number;
   lon: number;
@@ -202,4 +204,12 @@ export function departuresQuery(req: DeparturesRequest): string {
   if (req.directionId) params.set("directionId", req.directionId);
   if (req.mode) params.set("mode", req.mode);
   return params.toString();
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/import-list  { "url": "<a shared Google Maps list link>" }
+// ---------------------------------------------------------------------------
+
+export interface ImportListResponse {
+  list: ImportedList;
 }
