@@ -7,12 +7,14 @@ const OPEN_METEO = "https://api.open-meteo.com/v1/forecast";
 export const WEATHER_TTL_MS = 30 * 60_000;
 /** "The next hours": the chance of rain or snow is the highest over this many. */
 const HOURS_AHEAD = 3;
+/** Below this chance the chip shows only the temperature (the owner's rule). */
+export const SHOW_CHANCE_FROM = 20;
 
 export interface Weather {
   temperatureC: number;
   /** The highest chance of precipitation in the next hours, 0–100. */
   chance: number;
-  /** Snow when it is forecast, or when it is freezing; otherwise rain. */
+  /** Snow only when snow is forecast in the next hours; otherwise rain. */
   kind: "rain" | "snow";
 }
 
@@ -75,8 +77,13 @@ export function parseWeather(raw: unknown): Weather | null {
   return {
     temperatureC: temperature,
     chance: chances.length > 0 ? Math.max(...chances) : 0,
-    kind: snow || temperature <= 0 ? "snow" : "rain",
+    kind: snow ? "snow" : "rain",
   };
+}
+
+/** The chip's second line, "40% rain" or "40% snow", or null when the chance is too small to mention. */
+export function chanceText(weather: Weather): string | null {
+  return weather.chance >= SHOW_CHANCE_FROM ? `${weather.chance}% ${weather.kind}` : null;
 }
 
 /** The weather near (lat, lon): from the store if it is recent, otherwise one call to /api/weather. Null on any failure. */

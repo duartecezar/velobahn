@@ -194,6 +194,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const atDestinationSinceRef = useRef<number | null>(null);
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
+  const barRef = useRef<HTMLElement>(null);
   const latest = useRef({ onPosition, onReroute, onArrive, destination });
   latest.current = { onPosition, onReroute, onArrive, destination };
 
@@ -296,6 +297,19 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       latest.current.onPosition(null);
     };
   }, [compass]);
+
+  // The bar grows with New route and with longer notes; the weather chip sits above it (--trip-bar-h in the CSS).
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--trip-bar-h", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--trip-bar-h");
+    };
+  }, []);
 
   useEffect(() => {
     endedRef.current = false;
@@ -427,7 +441,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
       </section>
 
-      <section className="trip-bar">
+      <section className="trip-bar" ref={barRef}>
         <div className="trip-stats">
           <div>
             <b className={arrival && arrival.delayMin > 0 ? "late" : undefined}>{formatClock(arriveAt)}</b>

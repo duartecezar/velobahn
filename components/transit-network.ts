@@ -9,6 +9,7 @@ const LINES_LAYER = "transit-network-lines";
 const S_STATIONS_LAYER = "transit-network-stations-s";
 const U_STATIONS_LAYER = "transit-network-stations-u";
 export const NETWORK_LAYERS = [LINES_LAYER, S_STATIONS_LAYER, U_STATIONS_LAYER] as const;
+export const STATION_LAYERS = [S_STATIONS_LAYER, U_STATIONS_LAYER];
 // The base map's own railways, from its "liberty" style.
 const BASE_MAP_RAIL_LAYERS = ["tunnel", "road", "bridge"].flatMap((place) =>
   ["major", "transit"].flatMap((kind) => [`${place}_${kind}_rail`, `${place}_${kind}_rail_hatching`]),

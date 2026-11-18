@@ -3,23 +3,28 @@
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { Itinerary, LatLon, Place } from "@/lib/contract";
-import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel } from "@/lib/format";
-import type { LonLat } from "@/lib/geo";
+import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
+import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
+import { addStationCards } from "./station-card";
 import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ROAD_SHIELDS = ["highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us"];
-const BERLIN: [number, number] = [13.405, 52.52];
+export const BERLIN: [number, number] = [13.405, 52.52];
 
 // Copied into public/ by scripts/copy-maplibre-worker.mjs on npm install.
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
 const ROUTE_SOURCE = "route";
 const ALT_SOURCE = "route-alternatives";
+const STOPS_SOURCE = "route-stops";
+/** The stops of the rider's train: dots from this zoom, names from STOP_NAMES_MIN_ZOOM, as in Google Maps. */
+const STOPS_MIN_ZOOM = 12;
+const STOP_NAMES_MIN_ZOOM = 14;
 /** Camera while following the rider: close, map turned to the direction of travel; tilted in 3D. */
 const FOLLOW_ZOOM = 17;
 /** After a trip, the planner opens around the rider at street level. */
@@ -153,6 +158,25 @@ function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
       geometry: { type: "LineString", coordinates: leg.geometry },
     })),
   };
+}
+
+/** Every stop of each train leg, boarding and getting off included, placed on the drawn line. */
+function stopsGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const leg of itinerary?.legs ?? []) {
+    if (leg.mode !== "TRANSIT" || leg.geometry.length < 2) continue;
+    const cumulative = cumulativeDistances(leg.geometry);
+    for (const stop of [leg.from, ...(leg.stops ?? []), leg.to]) {
+      // A station's point is the middle of its platforms, often a few metres beside the tracks.
+      const { point } = projectOnLine(leg.geometry, cumulative, [stop.lon, stop.lat]);
+      features.push({
+        type: "Feature",
+        properties: { name: shortStationName(stop.name) },
+        geometry: { type: "Point", coordinates: point },
+      });
+    }
+  }
+  return { type: "FeatureCollection", features };
 }
 
 function alternativesGeoJson(alternatives: Alternative[]): GeoJSON.FeatureCollection {
@@ -304,6 +328,38 @@ export function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: { "line-color": BIKE_COLOR, "line-width": width(5), "line-dasharray": [0.1, 1.8] },
       });
+      // The rider's own stops, only during a trip (see the effect that fills STOPS_SOURCE).
+      map.addSource(STOPS_SOURCE, {
+        type: "geojson",
+        data: stopsGeoJson(latest.current.trip ? latest.current.itinerary : null),
+      });
+      map.addLayer({
+        id: "route-stops",
+        type: "circle",
+        source: STOPS_SOURCE,
+        minzoom: STOPS_MIN_ZOOM,
+        paint: {
+          "circle-color": "#ffffff",
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], STOPS_MIN_ZOOM, 2.5, 16, 4.5],
+          "circle-stroke-color": "rgb(0 0 0 / 0.45)",
+          "circle-stroke-width": 1,
+        },
+      });
+      map.addLayer({
+        id: "route-stops-label",
+        type: "symbol",
+        source: STOPS_SOURCE,
+        minzoom: STOP_NAMES_MIN_ZOOM,
+        layout: {
+          "text-field": ["get", "name"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 12,
+          "text-variable-anchor": ["left", "right"],
+          "text-radial-offset": 0.8,
+          "text-justify": "auto",
+        },
+        paint: { "text-color": "#202124", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+      });
       map.addLayer({
         id: "route-transit-label",
         type: "symbol",
@@ -322,6 +378,7 @@ export function RouteMap({
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
       }
       addTransitNetwork(map, "route-alt");
+      addStationCards(map);
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
       map.on("click", SAVED_PLACES_LAYER, (e) => {
@@ -392,6 +449,16 @@ export function RouteMap({
     if (readyRef.current) update();
     else map.once("load", update);
   }, [itinerary]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const update = () => {
+      (map.getSource(STOPS_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(stopsGeoJson(trip ? itinerary : null));
+    };
+    if (readyRef.current) update();
+    else map.once("load", update);
+  }, [itinerary, trip]);
 
   useEffect(() => {
     const map = mapRef.current;
