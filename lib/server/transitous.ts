@@ -1,6 +1,8 @@
 import "server-only";
 
 import type {
+  CompareRequest,
+  CompareResponse,
   DeparturesRequest,
   DeparturesResponse,
   GeocodeResponse,
@@ -30,6 +32,8 @@ const PLAN_DAILY_LIMIT = 200;
 const GEOCODE_DAILY_LIMIT = 1_000;
 /** Departures are fetched only when a train leg is opened, by hand. */
 const DEPARTURES_DAILY_LIMIT = 100;
+/** One per trip, on Start, for the history's time saved: a trip a day is a few of these. */
+const COMPARE_DAILY_LIMIT = 30;
 /** How far ahead to look for the next trains of one line from one platform. */
 const DEPARTURES_WINDOW_S = 3600;
 const BERLIN_CENTRE: LatLon = { lat: 52.52, lon: 13.405 };
@@ -64,12 +68,13 @@ interface DailyCounter {
   count: number;
 }
 
-type CallKind = "plan" | "geocode" | "departures";
+type CallKind = "plan" | "geocode" | "departures" | "compare";
 
 const counters: Record<CallKind, DailyCounter> = {
   plan: { day: "", count: 0 },
   geocode: { day: "", count: 0 },
   departures: { day: "", count: 0 },
+  compare: { day: "", count: 0 },
 };
 
 function getCached<T>(key: string): T | undefined {
@@ -439,6 +444,39 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
   } catch {
     throw new TransitousError("upstream_error", "Transitous returned an invalid plan response", 502);
   }
+}
+
+/**
+ * Minutes the same trip takes without a bike, by public transport and on foot, leaving at
+ * `time`: the earliest arrival Transitous finds, or null if it finds none. For the history's
+ * "time saved"; one call per trip, with its own daily limit.
+ */
+export async function withoutBike(request: CompareRequest): Promise<CompareResponse> {
+  const time = minuteIso(new Date(request.time));
+  const key = `compare:${rounded(request.from.lat, 6)}:${rounded(request.from.lon, 6)}:${rounded(request.to.lat, 6)}:${rounded(request.to.lon, 6)}:${time}`;
+  const cached = getCached<CompareResponse>(key);
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    fromPlace: `${request.from.lat},${request.from.lon}`,
+    toPlace: `${request.to.lat},${request.to.lon}`,
+    preTransitModes: "WALK",
+    postTransitModes: "WALK",
+    directModes: "WALK",
+    time,
+    arriveBy: "false",
+    transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
+  });
+  const raw = (await fetchJson(`/api/v6/plan?${params}`, "compare", COMPARE_DAILY_LIMIT)) as MotisPlan;
+  const all = [...(Array.isArray(raw?.itineraries) ? raw.itineraries : []), ...(Array.isArray(raw?.direct) ? raw.direct : [])];
+  const arrivals = all
+    .map((it) => Date.parse((it as { endTime?: unknown }).endTime as string))
+    .filter((ms) => Number.isFinite(ms));
+  const response: CompareResponse = {
+    minutes: arrivals.length > 0 ? Math.max(0, Math.round((Math.min(...arrivals) - Date.parse(time)) / 60_000)) : null,
+  };
+  setCached(key, response, PLAN_TTL_MS);
+  return response;
 }
 
 export async function departures(request: DeparturesRequest): Promise<DeparturesResponse> {
