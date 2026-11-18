@@ -3,19 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { LatLon, Place } from "@/lib/contract";
 import {
+  activeSlots,
   allSaved,
   DEFAULT_ICON,
   iconOf,
+  isSlot,
   newId,
+  OPTIONAL_SLOTS,
   putList,
   putPlace,
   removeList,
   removePlace,
-  SLOTS,
+  showSlot,
+  SLOT_ICON,
   SLOT_NAME,
   type SavedList,
   type SavedPlace,
   type SavedPlaces,
+  type OptionalSlot,
   type SavedSlot,
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
@@ -78,6 +83,7 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
           openLists={openLists}
           onToggleList={(id) => setOpenLists(toggled(openLists, id))}
           onDelete={(id) => onChange(removePlace(saved, id))}
+          onShowSlot={(slot, shown) => onChange(showSlot(saved, slot, shown))}
           onOpen={setView}
           onClose={onClose}
         />
@@ -198,6 +204,7 @@ function AllPlaces({
   openLists,
   onToggleList,
   onDelete,
+  onShowSlot,
   onOpen,
   onClose,
 }: {
@@ -205,6 +212,7 @@ function AllPlaces({
   openLists: ReadonlySet<string>;
   onToggleList: (id: string) => void;
   onDelete: (id: string) => void;
+  onShowSlot: (slot: OptionalSlot, shown: boolean) => void;
   onOpen: (view: View) => void;
   onClose: () => void;
 }) {
@@ -237,7 +245,7 @@ function AllPlaces({
     <div className="sheet-body">
       <Header title="Saved places" cancel="Close" onCancel={onClose} />
       <ul className="sheet-rows">
-        {SLOTS.map((slot) =>
+        {activeSlots(saved).map((slot) =>
           saved[slot] ? (
             row(saved[slot])
           ) : (
@@ -254,6 +262,18 @@ function AllPlaces({
         )}
         {inList(undefined).map(row)}
       </ul>
+      {/* More fixed places, off until wanted; switching one off keeps its address for later. */}
+      <div className="slot-toggles" role="group" aria-label="More fixed places">
+        <span className="muted small">More fixed places</span>
+        {OPTIONAL_SLOTS.map((slot) => {
+          const shown = saved.shownSlots?.includes(slot) ?? false;
+          return (
+            <button key={slot} type="button" className="place-chip" aria-pressed={shown} onClick={() => onShowSlot(slot, !shown)}>
+              <span aria-hidden="true">{SLOT_ICON[slot]}</span> {SLOT_NAME[slot]}
+            </button>
+          );
+        })}
+      </div>
       {saved.lists.map((list) => {
         const open = openLists.has(list.id);
         const places = inList(list.id);
@@ -475,7 +495,7 @@ function PlaceForm({
 }: {
   saved: SavedPlaces;
   entry?: SavedPlace;
-  /** Home or Work, when not set yet. */
+  /** A fixed place (Home, Work, School, Gym), when not set yet. */
   slot?: SavedSlot;
   initialPlace?: Place;
   near?: LatLon;
@@ -483,7 +503,7 @@ function PlaceForm({
   onCancel: () => void;
 }) {
   const id = entry?.id ?? slot;
-  const fixedName = id === "home" || id === "work";
+  const fixedName = id !== undefined && isSlot(id);
   const [place, setPlace] = useState<Place | null>(entry?.place ?? initialPlace ?? null);
   const [name, setName] = useState(entry?.name ?? initialPlace?.name ?? "");
   const [icon, setIcon] = useState(entry?.icon);

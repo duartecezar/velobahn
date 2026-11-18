@@ -1502,3 +1502,12 @@ footer {
 .station-card-more:empty {
   display: none;
 }
+
+/* School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
+.slot-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px 12px;
+}

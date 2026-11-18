@@ -1,12 +1,15 @@
 // Saved places live only in this browser's localStorage (docs/decisions.md P10).
-// Home and Work stand alone; own places have a name and an icon, and can be in a list.
+// Home and Work stand alone, and so do School and Gym once switched on; own places have a
+// name and an icon, and can be in a list.
 
 import type { Place } from "./contract";
 
-export type SavedSlot = "home" | "work";
+export type SavedSlot = "home" | "work" | "school" | "gym";
+/** Fixed places beyond Home and Work, off until switched on in Saved places. */
+export type OptionalSlot = Exclude<SavedSlot, "home" | "work">;
 
 export interface SavedPlace {
-  /** "home" or "work" for those two. */
+  /** The slot's name ("home", "work", "school", "gym") for fixed places. */
   id: string;
   name: string;
   /** One emoji. Without one, the place uses its list's icon. */
@@ -24,15 +27,36 @@ export interface SavedList {
 export interface SavedPlaces {
   home?: SavedPlace;
   work?: SavedPlace;
+  school?: SavedPlace;
+  gym?: SavedPlace;
+  /** Optional fixed places switched on. One switched off keeps its address, hidden, for when it comes back. */
+  shownSlots?: OptionalSlot[];
   places: SavedPlace[];
   lists: SavedList[];
 }
 
 export const NO_SAVED_PLACES: SavedPlaces = { places: [], lists: [] };
 
-export const SLOTS: SavedSlot[] = ["home", "work"];
-export const SLOT_NAME: Record<SavedSlot, string> = { home: "Home", work: "Work" };
-const SLOT_ICON: Record<SavedSlot, string> = { home: "🏠", work: "💼" };
+export const SLOTS: SavedSlot[] = ["home", "work", "school", "gym"];
+/** School covers university too: the places someone rides to week after week, as Apple Maps' School. */
+export const OPTIONAL_SLOTS: OptionalSlot[] = ["school", "gym"];
+export const SLOT_NAME: Record<SavedSlot, string> = { home: "Home", work: "Work", school: "School", gym: "Gym" };
+export const SLOT_ICON: Record<SavedSlot, string> = { home: "🏠", work: "💼", school: "🎓", gym: "🏋️" };
+
+export function isSlot(id: string): id is SavedSlot {
+  return (SLOTS as string[]).includes(id);
+}
+
+/** The fixed places in use: Home, Work and the optional ones switched on. */
+export function activeSlots(saved: SavedPlaces): SavedSlot[] {
+  return SLOTS.filter((slot) => !(OPTIONAL_SLOTS as SavedSlot[]).includes(slot) || saved.shownSlots?.includes(slot as OptionalSlot));
+}
+
+/** Switch an optional fixed place on or off. Its address, if any, is kept either way. */
+export function showSlot(saved: SavedPlaces, slot: OptionalSlot, shown: boolean): SavedPlaces {
+  const others = (saved.shownSlots ?? []).filter((s) => s !== slot);
+  return { ...saved, shownSlots: shown ? OPTIONAL_SLOTS.filter((s) => s === slot || others.includes(s)) : others };
+}
 export const DEFAULT_ICON = "⭐";
 
 const STORAGE_KEY = "bike-project:saved-places:v2";
@@ -85,16 +109,20 @@ export function parseSavedPlaces(v: unknown): SavedPlaces | null {
   const lists = (Array.isArray(v.lists) ? v.lists : []).map(parseList).filter((l) => l !== null);
   const listIds = new Set(lists.map((l) => l.id));
   const places = (Array.isArray(v.places) ? v.places : []).map((e) => parseEntry(e, listIds)).filter((e) => e !== null);
-  const home = parseEntry(v.home, new Set());
-  const work = parseEntry(v.work, new Set());
-  return { ...(home ? { home } : {}), ...(work ? { work } : {}), places, lists };
+  const fixed: Partial<Record<SavedSlot, SavedPlace>> = {};
+  for (const slot of SLOTS) {
+    const entry = parseEntry(v[slot], new Set());
+    if (entry) fixed[slot] = entry;
+  }
+  const shown = Array.isArray(v.shownSlots) ? OPTIONAL_SLOTS.filter((s) => (v.shownSlots as unknown[]).includes(s)) : [];
+  return { ...fixed, ...(shown.length > 0 ? { shownSlots: shown } : {}), places, lists };
 }
 
 /** v1 → v2. Null if v1 holds nothing usable. */
 export function migrateV1(v: unknown): SavedPlaces | null {
   if (!isRecord(v)) return null;
   const next: SavedPlaces = { places: [], lists: [] };
-  for (const slot of SLOTS) {
+  for (const slot of ["home", "work"] as const) {
     const place = parsePlace(v[slot]);
     if (place) next[slot] = { id: slot, name: SLOT_NAME[slot], place };
   }
@@ -129,19 +157,19 @@ export function storeSavedPlaces(saved: SavedPlaces): void {
   }
 }
 
-/** Home, Work, then own places, list by list; places in no list come last. */
+/** Home, Work and the other fixed places switched on, then own places, list by list; places in no list come last. */
 export function allSaved(saved: SavedPlaces): SavedPlace[] {
   const rank = (e: SavedPlace) => {
     const i = saved.lists.findIndex((l) => l.id === e.listId);
     return i === -1 ? saved.lists.length : i;
   };
   const own = saved.places.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i);
-  return [saved.home, saved.work, ...own.map(({ e }) => e)].filter((e) => e !== undefined);
+  return [...activeSlots(saved).map((slot) => saved[slot]), ...own.map(({ e }) => e)].filter((e) => e !== undefined);
 }
 
 export function iconOf(entry: Pick<SavedPlace, "id" | "icon" | "listId">, saved: SavedPlaces): string {
   if (entry.icon) return entry.icon;
-  if (entry.id === "home" || entry.id === "work") return SLOT_ICON[entry.id];
+  if (isSlot(entry.id)) return SLOT_ICON[entry.id];
   return saved.lists.find((l) => l.id === entry.listId)?.icon ?? DEFAULT_ICON;
 }
 
@@ -158,19 +186,19 @@ export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** A new address for Home or Work; a chosen icon stays. */
+/** A new address for a fixed place; a chosen icon stays. */
 export function setSlot(saved: SavedPlaces, slot: SavedSlot, place: Place): SavedPlaces {
   return { ...saved, [slot]: { ...saved[slot], id: slot, name: SLOT_NAME[slot], place } };
 }
 
 export function putPlace(saved: SavedPlaces, entry: SavedPlace): SavedPlaces {
-  if (entry.id === "home" || entry.id === "work") return { ...saved, [entry.id]: { ...entry, name: SLOT_NAME[entry.id] } };
+  if (isSlot(entry.id)) return { ...saved, [entry.id]: { ...entry, name: SLOT_NAME[entry.id] } };
   const exists = saved.places.some((e) => e.id === entry.id);
   return { ...saved, places: exists ? saved.places.map((e) => (e.id === entry.id ? entry : e)) : [...saved.places, entry] };
 }
 
 export function removePlace(saved: SavedPlaces, id: string): SavedPlaces {
-  if (id === "home" || id === "work") {
+  if (isSlot(id)) {
     const next = { ...saved };
     delete next[id];
     return next;
