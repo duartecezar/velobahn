@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { plan } from "@/lib/api-client";
+import { plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, Leg, Place } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
+import { trainCheckDue, trainKey } from "@/lib/train-status";
 import {
   atDestination,
   atDestinationSince,
@@ -34,7 +35,7 @@ import {
   type Reroutes,
   type Track,
 } from "@/lib/trip";
-import { ModeSign } from "./ItineraryList";
+import { ModeSign, trainName } from "./ItineraryList";
 import type { RiderFix } from "./RouteMap";
 import type { WakeState } from "./use-wake-lock";
 
@@ -197,6 +198,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const atDestinationSinceRef = useRef<number | null>(null);
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
+  // Trains already asked about at the BVG on this trip: once each, near their station.
+  const askedRef = useRef(new Set<string>());
+  const [cancelledTrain, setCancelledTrain] = useState<Leg | null>(null);
   const barRef = useRef<HTMLElement>(null);
   const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination });
   latest.current = { onPosition, onReroute, onArrive, onFix, destination };
@@ -214,6 +218,21 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       setMeasured({ track, progress: p });
     }
   }, [track]);
+
+  // Near the boarding station, or waiting on the platform: ask the BVG once whether the train runs.
+  // Silent unless it is cancelled; no new route is fetched by itself.
+  useEffect(() => {
+    const due = trainCheckDue(track, progress, now, askedRef.current);
+    if (!due) return;
+    askedRef.current.add(trainKey(due));
+    void trainStatus(due).then((status) => {
+      if (status === "cancelled" && !endedRef.current) setCancelledTrain(due);
+    });
+  }, [track, progress, now]);
+
+  // A cancelled train no longer on the route (a new route was found) stops being a warning.
+  const trainCancelled =
+    cancelledTrain !== null && itinerary.legs.some((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(cancelledTrain));
 
   // The arrival estimate also moves while the rider stands still.
   useEffect(() => {
@@ -412,7 +431,12 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
 
   return (
     <>
-      <section className={`trip-banner moment-${moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
+      <section className={`trip-banner moment-${trainCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
+        {trainCancelled && cancelledTrain && (
+          <p className="trip-cancelled" role="alert">
+            Your {trainName(cancelledTrain)} is cancelled. Tap New route.
+          </p>
+        )}
         <div className="trip-instruction">
           {typeof icon === "string" ? (
             <span className="trip-arrow" aria-hidden="true">
@@ -461,7 +485,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           </div>
         </div>
         <div className="trip-actions">
-          {(offRoute || arrival?.missed) && canReroute && (
+          {(offRoute || arrival?.missed || trainCancelled) && canReroute && (
             <button
               type="button"
               className="pill"

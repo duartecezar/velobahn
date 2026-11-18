@@ -115,6 +115,12 @@ export interface Leg {
   realTime: boolean;
   /** Stops passed on the way, without the boarding and alighting stops. Only for TRANSIT legs, when the feed has them. */
   stops?: TransitStop[];
+  /** The timetable's departure, when it differs from startTime (live data). Only for TRANSIT legs. */
+  scheduledStartTime?: string;
+  /** The train doesn't run, or doesn't stop where the rider gets on or off. Only for TRANSIT legs. */
+  cancelled?: boolean;
+  /** Short notices from the operator about this leg. Only for TRANSIT legs. */
+  alerts?: string[];
   /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
   steps?: Step[];
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */

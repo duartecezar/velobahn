@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { compareWithoutBike, plan } from "@/lib/api-client";
+import { compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
+import { checkable } from "@/lib/train-status";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import { addRecord, finishLog, loadHistory, logFix, startLog, storeHistory, type LogFix, type TripLog } from "@/lib/history";
 import {
@@ -22,7 +23,7 @@ import {
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
 import { HistorySheet } from "./HistorySheet";
-import { ItineraryList } from "./ItineraryList";
+import { ItineraryList, type StartCheck } from "./ItineraryList";
 import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
@@ -152,6 +153,7 @@ export function Planner() {
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -323,11 +325,26 @@ export function Planner() {
     [itineraries, selected],
   );
 
+  // Another route or a new search: the last check was about another train.
+  useEffect(() => setStartCheck(undefined), [selectedItinerary]);
+
   async function startTrip() {
-    if (!selectedItinerary || status.kind !== "done") return;
+    if (!selectedItinerary || status.kind !== "done" || startCheck?.kind === "checking") return;
     (document.activeElement as HTMLElement | null)?.blur();
     // Asked now, while this tap counts as the user's; the reload would close the prompt.
     await askCompassPermission();
+    // The first train, by the BVG's own board: Transitous misses most cancellations. Up to 4 s;
+    // if the BVG can't say, the trip starts as before.
+    const firstTrain = selectedItinerary.legs.find((l) => l.mode === "TRANSIT");
+    if (firstTrain && checkable(firstTrain)) {
+      setStartCheck({ kind: "checking" });
+      const train = await trainStatus(firstTrain);
+      if (train === "cancelled") {
+        setStartCheck({ kind: "cancelled", leg: firstTrain });
+        return;
+      }
+      setStartCheck(undefined);
+    }
     const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: selectedItinerary };
     tripRef.current = started;
     logRef.current = newLog(started, saved, Date.now());
@@ -480,6 +497,8 @@ export function Planner() {
                   selected={selected}
                   onSelect={setSelected}
                   onStart={startTrip}
+                  startCheck={startCheck}
+                  onNewRoute={() => void search()}
                   onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
                 />
                 <p className="muted small">
