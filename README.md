@@ -23,6 +23,7 @@ v0.2.14 (2026-11-08): the trip banner changes with each moment of the trip: gree
 v0.2.15 (2026-11-08): on the train, stops and minutes come from where the train really is, swipe right on a saved place shows a Copy button, a blue dot shows where you are on the planner map, and a station as destination keeps its short name.
 v0.2.16 (2026-11-08): legs in a route card open with a tap: a bike leg shows itself on the map, a train leg lists its stops and the next departures of the same line, cancelled ones struck through. A small weather chip on the map shows the temperature and the chance of rain or snow.
 v0.2.17 (2026-11-08): the weather now goes through our own server, so Open-Meteo never sees the phone, and after a trip the map opens around where the rider is.
+v0.2.18 (2026-11-18): a trip survives the phone closing the app in the background, train lines are drawn once instead of two or three times side by side, no new route is fetched while you are on the train, and a train that has already left is called missed.
 
 ## Running locally
 
