@@ -11,6 +11,10 @@ const PRECISE_FIX_M = 50;
 const MIN_STEP_M = 10;
 /** Faster than this (about 54 km/h) between two fixes is a jump of the GPS, or a car, not a bike. */
 const MAX_BIKE_MPS = 15;
+/** Over a gap of minutes (the app in the background), a bike averages less than this (about 25 km/h). */
+const MAX_BIKE_AVERAGE_MPS = 7;
+/** A gap longer than this between fixes is judged by the average, not the top speed. */
+const LONG_GAP_S = 60;
 /** Ended by hand, a trip is kept only after riding this far by bike, or this far by train. */
 export const MIN_BIKE_M = 300;
 export const MIN_TRANSIT_M = 1000;
@@ -35,7 +39,7 @@ export interface TripLog {
   to: string;
   /** Metres by bike, from the GPS. */
   bikeM: number;
-  /** The last counted position, and when; none on a train. */
+  /** The last counted position, and when the last precise fix came; none on a train. */
   anchor?: { at: LonLat; ms: number };
   lines: RiddenLine[];
   /** Minutes without a bike, for the time saved: undefined until asked, null if unknown. */
@@ -122,9 +126,10 @@ export function logFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog
     return { ...log, lines, anchor: { at: fix.at, ms: fix.ms } };
   }
   const moved = distanceM(anchor.at, fix.at);
-  if (moved < Math.max(MIN_STEP_M, fix.accuracyM)) return same({ ...log, lines });
+  // Standing: the position stays, the time moves on, so a later jump isn't spread over the wait.
+  if (moved < Math.max(MIN_STEP_M, fix.accuracyM)) return { ...log, lines, anchor: { at: anchor.at, ms: fix.ms } };
   const seconds = (fix.ms - anchor.ms) / 1000;
-  const byBike = seconds > 0 && moved / seconds <= MAX_BIKE_MPS;
+  const byBike = seconds > 0 && moved / seconds <= (seconds > LONG_GAP_S ? MAX_BIKE_AVERAGE_MPS : MAX_BIKE_MPS);
   if (!byBike) lines = unseen.reduce((acc, l) => rideLine(acc, l, 1), lines);
   return { ...log, lines, bikeM: byBike ? log.bikeM + moved : log.bikeM, anchor: { at: fix.at, ms: fix.ms } };
 }
