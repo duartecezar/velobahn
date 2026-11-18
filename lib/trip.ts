@@ -45,7 +45,7 @@ const LATE_TRAIN_MS = 15 * 60_000;
 /** Slower than this, the rider is standing, not on a moving train. */
 const STANDING_MPS = 2;
 /** A minute of slack before a train counts as missed: trains in Berlin rarely leave early, and the rider can run. */
-const MISSED_AFTER_MS = 60_000;
+export const MISSED_AFTER_MS = 60_000;
 /** Staying there this long ends the trip, so riding past it or one wild fix doesn't. */
 export const ARRIVE_AFTER_MS = 5_000;
 

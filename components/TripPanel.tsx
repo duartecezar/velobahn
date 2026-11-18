@@ -15,6 +15,7 @@ import {
   hasArrived,
   locate,
   MAX_REROUTES,
+  MISSED_AFTER_MS,
   mayReroute,
   nextCountdown,
   offRouteSince,
@@ -416,7 +417,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         )}
         {arrival?.missed && reroute.kind === "idle" && (
           <p className="trip-note warn">
-            You may miss the {arrival.missed.lineName ?? "train"} at {formatClock(arrival.missed.startTime)}
+            {/* Once it has left by the timetable, say so: the route needs a new train. */}
+            {now > Date.parse(arrival.missed.startTime) + MISSED_AFTER_MS ? "You missed" : "You may miss"} the{" "}
+            {arrival.missed.lineName ?? "train"} at {formatClock(arrival.missed.startTime)}
           </p>
         )}
         {gpsError && <p className="trip-note warn">{gpsError}</p>}
