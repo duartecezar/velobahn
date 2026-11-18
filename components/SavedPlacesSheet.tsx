@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { importList } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
+import type { ImportedList } from "@/lib/google-list";
 import {
   activeSlots,
+  addToList,
   allSaved,
   DEFAULT_ICON,
   iconOf,
+  importedEntry,
   isSlot,
   newId,
   OPTIONAL_SLOTS,
@@ -40,7 +44,7 @@ const COPIED_MS = 1500;
 /** What the sheet opens on. */
 export type SheetRequest = { kind: "all" } | { kind: "new"; place?: Place; slot?: SavedSlot } | { kind: "edit"; id: string };
 
-type View = SheetRequest | { kind: "list"; id?: string };
+type View = SheetRequest | { kind: "list"; id?: string } | { kind: "import"; listId?: string };
 
 interface Props {
   request: SheetRequest;
@@ -114,7 +118,20 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
             onChange(next);
             back();
           }}
+          onImport={editingList ? () => setView({ kind: "import", listId: editingList.id }) : undefined}
           onCancel={back}
+        />
+      )}
+      {view.kind === "import" && (
+        <ImportForm
+          saved={saved}
+          list={saved.lists.find((l) => l.id === view.listId)}
+          onSave={(next, listId) => {
+            onChange(next);
+            if (!openLists.has(listId)) setOpenLists(toggled(openLists, listId));
+            setView({ kind: "all" });
+          }}
+          onCancel={() => setView(view.listId ? { kind: "list", id: view.listId } : { kind: "all" })}
         />
       )}
     </dialog>
@@ -299,6 +316,9 @@ function AllPlaces({
         </button>
         <button type="button" className="link" onClick={() => onOpen({ kind: "list" })}>
           New list
+        </button>
+        <button type="button" className="link" onClick={() => onOpen({ kind: "import" })}>
+          Import list
         </button>
       </div>
       <p className="muted small">Saved only in this browser.</p>
@@ -600,11 +620,14 @@ function ListForm({
   saved,
   list,
   onSave,
+  onImport,
   onCancel,
 }: {
   saved: SavedPlaces;
   list?: SavedList;
   onSave: (next: SavedPlaces) => void;
+  /** Only for a list that exists: a new one is made by "Import list". */
+  onImport?: () => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(list?.name ?? "");
@@ -652,6 +675,11 @@ function ListForm({
           </button>
         </div>
       )}
+      {onImport && (
+        <button type="button" className="sheet-import" onClick={onImport}>
+          Import from Google Maps
+        </button>
+      )}
       {list && (
         <button
           type="button"
@@ -662,6 +690,125 @@ function ListForm({
         >
           Delete list
         </button>
+      )}
+    </form>
+  );
+}
+
+type ImportState =
+  | { kind: "idle" }
+  | { kind: "reading" }
+  | { kind: "failed"; message: string }
+  | { kind: "read"; list: ImportedList };
+
+/**
+ * Import a shared Google Maps list, into a list of ours or as a new one. Our server reads it
+ * (two requests to Google); nothing is saved until the preview is confirmed, and then all at once.
+ */
+function ImportForm({
+  saved,
+  list,
+  onSave,
+  onCancel,
+}: {
+  saved: SavedPlaces;
+  /** The list to import into; none makes a new list from Google's. */
+  list?: SavedList;
+  onSave: (next: SavedPlaces, listId: string) => void;
+  onCancel: () => void;
+}) {
+  const [link, setLink] = useState("");
+  const [state, setState] = useState<ImportState>({ kind: "idle" });
+  const [useGoogleIcon, setUseGoogleIcon] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const listId = useMemo(() => list?.id ?? newId(), [list]);
+  const read = state.kind === "read" ? state.list : null;
+  const plan = useMemo(() => {
+    if (!read) return null;
+    const base = list ? saved : putList(saved, { id: listId, name: read.name.slice(0, NAME_MAX), icon: read.emoji ?? DEFAULT_ICON });
+    return addToList(base, listId, read.places.map((p) => importedEntry(p, listId)));
+  }, [read, list, saved, listId]);
+  // Google's icon differs from the list's own: asked, as for any new list icon.
+  const otherIcon = list && read?.emoji && read.emoji !== list.icon ? read.emoji : null;
+
+  async function find(e: React.FormEvent) {
+    e.preventDefault();
+    if (!link.trim() || state.kind === "reading") return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setState({ kind: "reading" });
+    try {
+      const { list: found } = await importList(link.trim(), controller.signal);
+      setState({ kind: "read", list: found });
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+      setState({ kind: "failed", message: (err as Error).message || "Couldn't read the list. Nothing was saved." });
+    }
+  }
+
+  function confirm() {
+    if (!plan) return;
+    const next = otherIcon && useGoogleIcon && list ? putList(plan.saved, { ...list, icon: otherIcon }) : plan.saved;
+    onSave(next, listId);
+  }
+
+  const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+  return (
+    <form className="sheet-body" onSubmit={find}>
+      <Header title={list ? `Import into ${list.name}` : "Import list"} cancel="Cancel" onCancel={onCancel} />
+      <label className="sheet-field">
+        Link of a shared Google Maps list
+        <input
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          placeholder="https://maps.app.goo.gl/…"
+          value={link}
+          onChange={(e) => {
+            setLink(e.target.value);
+            if (state.kind !== "reading") setState({ kind: "idle" });
+          }}
+        />
+        <span className="muted small">In Google Maps, open the list, tap Share and copy the link.</span>
+      </label>
+      {state.kind !== "read" && (
+        <button type="submit" className="primary" disabled={!link.trim() || state.kind === "reading"}>
+          {state.kind === "reading" ? "Reading the list…" : "Find list"}
+        </button>
+      )}
+      {state.kind === "failed" && (
+        <p className="error small" role="alert">
+          {state.message}
+        </p>
+      )}
+      {read && plan && (
+        <div className="import-preview" role="group" aria-label="Import preview">
+          <p className="import-title">
+            <span aria-hidden="true">{read.emoji ?? DEFAULT_ICON}</span> <b>{read.name}</b>
+          </p>
+          <p>
+            {count(read.places.length, "place")} with name, address and position.
+            {plan.skipped > 0 && ` ${count(plan.skipped, "place")} already in ${list ? "this list" : "it"}, skipped.`}
+            {read.unreadable > 0 && ` ${count(read.unreadable, "place")} without a position left out.`}
+          </p>
+          {otherIcon && list && (
+            <div className="import-icon" role="group" aria-label="List icon">
+              <span>List icon:</span>
+              <button type="button" className="place-chip" aria-pressed={!useGoogleIcon} onClick={() => setUseGoogleIcon(false)}>
+                Keep {list.icon}
+              </button>
+              <button type="button" className="place-chip" aria-pressed={useGoogleIcon} onClick={() => setUseGoogleIcon(true)}>
+                Use {otherIcon}
+              </button>
+            </div>
+          )}
+          <button type="button" className="primary" disabled={plan.added === 0} onClick={confirm}>
+            {plan.added === 0 ? "Nothing new to import" : `Import ${count(plan.added, "place")}`}
+          </button>
+        </div>
       )}
     </form>
   );

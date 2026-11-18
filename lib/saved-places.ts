@@ -236,3 +236,50 @@ export function removeList(saved: SavedPlaces, id: string): SavedPlaces {
     }),
   };
 }
+
+/** An imported place this close to one already in the list is the same place. */
+const SAME_PLACE_M = 30;
+/** The longest note that still reads as a short name ("Anna", "Office 2"). */
+const NOTE_AS_NAME_MAX = 40;
+
+function metresApart(a: Place, b: Place): number {
+  const kx = Math.cos((a.lat * Math.PI) / 180) * 111_320;
+  return Math.hypot((a.lon - b.lon) * kx, (a.lat - b.lat) * 110_540);
+}
+
+const addressKey = (p: Place) => [p.name, p.detail].filter(Boolean).join(", ").toLowerCase().replace(/\s+/g, " ");
+const sameAddress = (a: Place, b: Place) => addressKey(a) === addressKey(b);
+
+/** A place from an imported list. A short one-line note becomes its name, as the list's owner called it. */
+export function importedEntry(
+  imported: { title: string; address: string; lat: number; lon: number; note?: string },
+  listId: string,
+): SavedPlace {
+  const note = imported.note?.trim();
+  const name = note && !note.includes("\n") && note.length <= NOTE_AS_NAME_MAX ? note : imported.title.slice(0, NOTE_AS_NAME_MAX);
+  // The address field shows "name, detail": the title, then the rest of the address.
+  const rest = imported.address.startsWith(`${imported.title}, `) ? imported.address.slice(imported.title.length + 2) : imported.address;
+  const detail = rest === imported.title ? undefined : rest;
+  const id = newId();
+  return {
+    id,
+    name,
+    listId,
+    place: { id: `import-${id}`, kind: "place", name: imported.title, ...(detail ? { detail } : {}), lat: imported.lat, lon: imported.lon },
+  };
+}
+
+/**
+ * Adds imported places to a list, skipping those already in it (same address, or within
+ * 30 m) and repeats within the import itself. All or nothing: the caller stores the result once.
+ */
+export function addToList(saved: SavedPlaces, listId: string, entries: SavedPlace[]): { saved: SavedPlaces; added: number; skipped: number } {
+  const inList = saved.places.filter((e) => e.listId === listId).map((e) => e.place);
+  const kept: SavedPlace[] = [];
+  for (const entry of entries) {
+    const known = [...inList, ...kept.map((k) => k.place)];
+    if (known.some((p) => sameAddress(p, entry.place) || metresApart(p, entry.place) < SAME_PLACE_M)) continue;
+    kept.push({ ...entry, listId });
+  }
+  return { saved: { ...saved, places: [...saved.places, ...kept] }, added: kept.length, skipped: entries.length - kept.length };
+}

@@ -26,6 +26,7 @@ v0.2.17 (2026-11-08): the weather now goes through our own server, so Open-Meteo
 v0.2.18 (2026-11-18): a trip survives the phone closing the app in the background, train lines are drawn once instead of two or three times side by side, no new route is fetched while you are on the train, and a train that has already left is called missed.
 v0.2.19 (2026-11-18): swipe right copies a saved place's address again, the weather shows from the moment the app opens, station names show on hover or tap, and during a trip the train's stops are drawn with their names.
 v0.2.20 (2026-11-18): School and Gym can be switched on as fixed places next to Home and Work.
+v0.2.21 (2026-11-18): import a shared Google Maps list by pasting its link, into a new list or an existing one, with a preview before saving.
 
 ## Running locally
 

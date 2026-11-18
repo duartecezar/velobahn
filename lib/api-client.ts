@@ -9,6 +9,7 @@ import {
   type DeparturesResponse,
   type GeocodeRequest,
   type GeocodeResponse,
+  type ImportListResponse,
   type PlanRequest,
   type PlanResponse,
 } from "./contract";
@@ -54,4 +55,26 @@ export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<Plan
 export async function departures(req: DeparturesRequest, signal?: AbortSignal): Promise<DeparturesResponse> {
   if (USE_MOCK) return { departures: [] };
   return getJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, signal);
+}
+
+/** A shared Google Maps list, read by our server (two requests to Google, started by a tap). */
+export async function importList(url: string, signal?: AbortSignal): Promise<ImportListResponse> {
+  let res: Response;
+  try {
+    res = await fetch("/api/import-list", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url }),
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    throw new ApiRequestError("Could not reach the server. Check your connection.", "network");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const apiError = (body as ApiError | null)?.error;
+    throw new ApiRequestError(apiError?.message ?? `Request failed (${res.status})`, apiError?.code ?? "internal");
+  }
+  return body as ImportListResponse;
 }
