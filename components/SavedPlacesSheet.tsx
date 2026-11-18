@@ -155,6 +155,19 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * Copies right away, with nothing awaited before the clipboard is asked: an iPhone only
+ * allows it while the finger's release is being handled (or a few seconds after a tap).
+ * The fallback can't run after a refusal, as by then that moment is over.
+ */
+function copyNow(text: string): Promise<boolean> {
+  if (!navigator.clipboard?.writeText) return Promise.resolve(copyTheOldWay(text));
+  return navigator.clipboard.writeText(text).then(
+    () => true,
+    () => false,
+  );
+}
+
 function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(set);
   if (!next.delete(id)) next.add(id);
@@ -278,9 +291,10 @@ type Asking = "delete" | "copy";
 /**
  * Swipe left to delete, as in Gmail: the row follows the finger over a red panel, springs
  * back if let go early, and asks before deleting if dragged far enough. Swipe right the same
- * way for a Copy button: the end of a swipe doesn't count as a tap for the iPhone's
- * clipboard, a tap on a button does. Up and down stays with the browser
- * (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
+ * way to copy the address, with no question. An iPhone may not count the end of a swipe
+ * as a tap for its clipboard (copying worked once or twice, then failed): if it refuses,
+ * the address shows with a Copy button, and a tap on that always counts. Up and down stays
+ * with the browser (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
  */
 function SwipeRow({
   copyText: text,
@@ -302,6 +316,8 @@ function SwipeRow({
   const dragRef = useRef<{ pointer: number; x: number; y: number; swiping: boolean; right: boolean; dx: number } | null>(null);
   // A swipe ends with a click on the row in some browsers; it must not open the place.
   const swipedRef = useRef(false);
+  // A swipe right let go with a finger: copied in the touchend that follows the pointerup.
+  const copyOnTouchEndRef = useRef(false);
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
 
   useEffect(() => {
@@ -318,13 +334,22 @@ function SwipeRow({
   // Set directly, without a React render for every finger movement.
   const slideTo = (dx: number) => rootRef.current?.style.setProperty("--swipe-x", `${dx}px`);
 
-  function endDrag(act: boolean) {
+  function endDrag(act: boolean, byTouch = false) {
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag?.swiping) return;
     delete rootRef.current?.dataset.dragging;
     slideTo(0);
-    if (act) onAsking(drag.dx < 0 ? "delete" : "copy");
+    if (!act) return;
+    if (drag.dx < 0) onAsking("delete");
+    // iPhones give the clipboard to touchend, the touch event that comes right after.
+    else if (byTouch) copyOnTouchEndRef.current = true;
+    else copyBySwipe();
+  }
+
+  /** Straight from the swipe; refused, the row asks for a tap on Copy instead, without an error. */
+  function copyBySwipe() {
+    void copyNow(text).then((done) => (done ? setCopied("yes") : onAsking("copy")));
   }
 
   function copy() {
@@ -339,6 +364,7 @@ function SwipeRow({
       data-confirm={asking ?? undefined}
       onPointerDown={(e) => {
         swipedRef.current = false;
+        copyOnTouchEndRef.current = false;
         if (confirming || e.button !== 0) return;
         dragRef.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, swiping: false, right: false, dx: 0 };
       }}
@@ -365,7 +391,14 @@ function SwipeRow({
       }}
       onPointerUp={(e) => {
         const drag = dragRef.current;
-        if (drag?.pointer === e.pointerId) endDrag(Math.abs(drag.dx) >= e.currentTarget.clientWidth * SWIPE_ACT_SHARE);
+        if (drag?.pointer === e.pointerId) {
+          endDrag(Math.abs(drag.dx) >= e.currentTarget.clientWidth * SWIPE_ACT_SHARE, e.pointerType === "touch");
+        }
+      }}
+      onTouchEnd={() => {
+        if (!copyOnTouchEndRef.current) return;
+        copyOnTouchEndRef.current = false;
+        copyBySwipe();
       }}
       onPointerCancel={() => endDrag(false)}
       onClickCapture={(e) => {
