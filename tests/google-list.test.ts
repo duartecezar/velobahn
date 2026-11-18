@@ -89,7 +89,7 @@ test("an imported place: a short note becomes its name, the address shows in ful
   assert.equal(long.place.detail, "Beispielweg 2, 10117 Berlin");
 });
 
-test("adding to a list skips places already there (same address or within 30 m) and repeats", () => {
+test("adding to a list skips places already there (same address or within 30 m), not neighbours within the import", () => {
   let saved = putList(NO_SAVED_PLACES, { id: "L", name: "Test", icon: "⭐" });
   const first = addToList(saved, "L", [importedEntry({ title: "Teststraße 1", address: "Teststraße 1, 10115 Berlin", lat: 52.53, lon: 13.39 }, "L")]);
   assert.equal(first.added, 1);
@@ -99,13 +99,13 @@ test("adding to a list skips places already there (same address or within 30 m) 
     importedEntry({ title: "Teststraße 1", address: "Teststraße 1, 10115 Berlin", lat: 52.6, lon: 13.5 }, "L"),
     // About 15 m away.
     importedEntry({ title: "Next door", address: "Teststraße 3, 10115 Berlin", lat: 52.53013, lon: 13.39 }, "L"),
-    // New, and then the same again within the import.
-    importedEntry({ title: "Beispielweg 2", address: "Beispielweg 2, 10117 Berlin", lat: 52.515, lon: 13.4 }, "L"),
-    importedEntry({ title: "Beispielweg 2", address: "Beispielweg 2, 10117 Berlin", lat: 52.515, lon: 13.4 }, "L"),
+    // Two flats in one new building: both are new places.
+    importedEntry({ title: "Beispielweg 2", address: "Beispielweg 2, 10117 Berlin", lat: 52.515, lon: 13.4, note: "Flat 1" }, "L"),
+    importedEntry({ title: "Beispielweg 2", address: "Beispielweg 2, 10117 Berlin", lat: 52.515, lon: 13.4, note: "Flat 2" }, "L"),
   ]);
-  assert.equal(again.added, 1);
-  assert.equal(again.skipped, 3);
-  assert.equal(again.saved.places.filter((e) => e.listId === "L").length, 2);
+  assert.equal(again.added, 2);
+  assert.equal(again.skipped, 2);
+  assert.equal(again.saved.places.filter((e) => e.listId === "L").length, 3);
   // Places in other lists don't count as already there.
   const other = addToList(putList(saved, { id: "M", name: "Other", icon: "⭐" }), "M", [importedEntry({ title: "Teststraße 1", address: "Teststraße 1, 10115 Berlin", lat: 52.53, lon: 13.39 }, "M")]);
   assert.equal(other.added, 1);
