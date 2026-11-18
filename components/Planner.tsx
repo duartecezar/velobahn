@@ -531,7 +531,7 @@ export function Planner() {
             <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
               these data sources
             </a>
-            . Map data ©{" "}
+            . Map and street data ©{" "}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
               OpenStreetMap contributors
             </a>

@@ -1659,3 +1659,31 @@ footer {
   font-size: 18px;
   font-weight: 800;
 }
+
+/* Cobblestones and a long way round a station, on the route cards (lib/cobblestones.ts, lib/station-detour.ts). */
+.route-notes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.route-note {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgb(234 179 8 / 0.18);
+}
+
+.route-note.good {
+  background: rgb(22 163 74 / 0.18);
+}
+
+.leg-note {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgb(234 179 8 / 0.15);
+  font-size: 13px;
+}

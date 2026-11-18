@@ -121,6 +121,8 @@ export interface Leg {
   cancelled?: boolean;
   /** Short notices from the operator about this leg. Only for TRANSIT legs. */
   alerts?: string[];
+  /** Metres on cobbled streets, by OpenStreetMap. Only for BIKE legs, when there are any. */
+  cobblestonesM?: number;
   /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
   steps?: Step[];
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */

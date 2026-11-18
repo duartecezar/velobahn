@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { departures } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
+import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { lineStyle } from "@/lib/line-colors";
+import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 
 interface Props {
   itineraries: Itinerary[];
@@ -127,7 +129,20 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
   );
 }
 
-function LegDetail({ leg, open, onTap, details }: { leg: Leg; open: boolean; onTap: () => void; details?: React.ReactNode }) {
+function LegDetail({
+  leg,
+  open,
+  onTap,
+  details,
+  detour,
+}: {
+  leg: Leg;
+  open: boolean;
+  onTap: () => void;
+  details?: React.ReactNode;
+  /** Where this bike leg rides a long way round a station. */
+  detour?: DetourSide[];
+}) {
   let what: string;
   if (leg.mode === "BIKE") what = `Ride to ${leg.to.name}`;
   else if (leg.mode === "WALK") what = `Push your bike to ${leg.to.name}`;
@@ -163,6 +178,14 @@ function LegDetail({ leg, open, onTap, details }: { leg: Leg; open: boolean; onT
               {formatClock(leg.endTime)} · get off at {leg.to.name}
             </div>
           )}
+          {!transit && (leg.cobblestonesM ?? 0) >= COBBLES_SHOWN_FROM_M && (
+            <div className="leg-time muted">{cobblesText(leg.cobblestonesM!)} on cobblestones</div>
+          )}
+          {detour?.map((side) => (
+            <div key={side} className="leg-note">
+              {detourText(side)}
+            </div>
+          ))}
         </button>
         {open && details}
       </div>
@@ -250,11 +273,16 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
     listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [selected]);
 
+  // Marked, not moved up: the earliest arrival stays first.
+  const fewerCobbles = fewerCobblesIndex(itineraries);
+
   return (
     <ol className="itineraries" ref={listRef}>
       {itineraries.map((it, i) => {
         const isSelected = i === selected;
         const realTime = it.legs.some((l) => l.realTime);
+        const cobbles = itineraryCobblesM(it);
+        const detours = stationDetours(it);
         return (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
             <button type="button" className="itinerary-head" aria-expanded={isSelected} onClick={() => onSelect(i)}>
@@ -270,7 +298,14 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
               </span>
               <span className="muted summary">
                 {formatDuration(cyclingSeconds(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
+                {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
+              {(i === fewerCobbles || detours.size > 0) && (
+                <span className="route-notes">
+                  {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
+                  {detours.size > 0 && <span className="route-note">Long way round a station</span>}
+                </span>
+              )}
             </button>
             {isSelected && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
             {isSelected && (
@@ -281,6 +316,7 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
                     leg={leg}
                     open={openLegs.has(j)}
                     onTap={() => tapLeg(leg, j)}
+                    detour={detours.get(j)}
                     details={
                       leg.mode === "TRANSIT" ? (
                         <TrainDetails leg={leg} state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)} />
