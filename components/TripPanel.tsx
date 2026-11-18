@@ -7,6 +7,7 @@ import { formatClock, formatDistance, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
+import { detourText, stationDetours } from "@/lib/station-detour";
 import { trainCheckDue, trainKey } from "@/lib/train-status";
 import {
   atDestination,
@@ -41,6 +42,8 @@ import type { WakeState } from "./use-wake-lock";
 
 /** Below this speed (about 7 km/h) the GPS course is unreliable, so the compass gives the heading. */
 const COURSE_MIN_MPS = 2;
+/** How long the note about a long way round a station stays, from the start of the leg. */
+const DETOUR_NOTE_MS = 20_000;
 /** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
 const FRESH_FIX_MS = 30_000;
 const FRESH_FIX_M = 150;
@@ -201,6 +204,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // Trains already asked about at the BVG on this trip: once each, near their station.
   const askedRef = useRef(new Set<string>());
   const [cancelledTrain, setCancelledTrain] = useState<Leg | null>(null);
+  // The note about a long way round a station: once per leg, as the leg begins (off the train).
+  const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
+  const detourShownRef = useRef(new Set<string>());
   const barRef = useRef<HTMLElement>(null);
   const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination });
   latest.current = { onPosition, onReroute, onArrive, onFix, destination };
@@ -229,6 +235,16 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       if (status === "cancelled" && !endedRef.current) setCancelledTrain(due);
     });
   }, [track, progress, now]);
+
+  const detours = useMemo(() => stationDetours(itinerary), [itinerary]);
+  useEffect(() => {
+    if (!progress) return;
+    const sides = detours.get(progress.legIndex);
+    const key = `${itinerary.legs[progress.legIndex]?.startTime}:${progress.legIndex}`;
+    if (!sides || detourShownRef.current.has(key)) return;
+    detourShownRef.current.add(key);
+    setDetourNote({ text: detourText(sides[0]), untilMs: Date.now() + DETOUR_NOTE_MS });
+  }, [detours, itinerary, progress]);
 
   // A cancelled train no longer on the route (a new route was found) stops being a warning.
   const trainCancelled =
@@ -451,6 +467,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           </div>
         </div>
         {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now, gps)} />}
+        {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
