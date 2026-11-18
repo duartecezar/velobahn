@@ -1,10 +1,13 @@
 // Browser-side calls to our own API routes (never to Transitous directly).
 
 import {
+  compareQuery,
   departuresQuery,
   geocodeQuery,
   planQuery,
   type ApiError,
+  type CompareRequest,
+  type CompareResponse,
   type DeparturesRequest,
   type DeparturesResponse,
   type GeocodeRequest,
@@ -77,4 +80,10 @@ export async function importList(url: string, signal?: AbortSignal): Promise<Imp
     throw new ApiRequestError(apiError?.message ?? `Request failed (${res.status})`, apiError?.code ?? "internal");
   }
   return body as ImportListResponse;
+}
+
+/** The same trip without a bike, for the history's time saved. */
+export async function compareWithoutBike(req: CompareRequest, signal?: AbortSignal): Promise<CompareResponse> {
+  if (USE_MOCK) return { minutes: null };
+  return getJson<CompareResponse>(`/api/compare?${compareQuery(req)}`, signal);
 }

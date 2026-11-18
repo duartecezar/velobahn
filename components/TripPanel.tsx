@@ -5,6 +5,7 @@ import { plan } from "@/lib/api-client";
 import type { Itinerary, Leg, Place } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
+import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import {
   atDestination,
@@ -49,6 +50,8 @@ interface Props {
   onPosition: (fix: RiderFix | null) => void;
   /** A new route from the rider's position replaced the current one. */
   onReroute: (itinerary: Itinerary) => void;
+  /** Every fix, with where it puts the rider on the route, for the trip history. */
+  onFix?: (fix: LogFix) => void;
   following: boolean;
   onRecenter: () => void;
   wake: WakeState;
@@ -173,7 +176,7 @@ function CountdownLine({ countdown }: { countdown: Countdown }) {
   );
 }
 
-export function TripPanel({ itinerary, destination, onPosition, onReroute, following, onRecenter, wake, onArrive, onEnd }: Props) {
+export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix, following, onRecenter, wake, onArrive, onEnd }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
   const [measured, setMeasured] = useState<{ track: Track; progress: Progress } | null>(null);
@@ -195,8 +198,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
   const barRef = useRef<HTMLElement>(null);
-  const latest = useRef({ onPosition, onReroute, onArrive, destination });
-  latest.current = { onPosition, onReroute, onArrive, destination };
+  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination });
+  latest.current = { onPosition, onReroute, onArrive, onFix, destination };
 
   useEffect(() => {
     trackRef.current = track;
@@ -261,6 +264,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         setMeasured({ track: current, progress: p });
         setNow(Date.now());
         setGpsError(null);
+        latest.current.onFix?.({ at: raw, accuracyM: pos.coords.accuracy, ms: Date.now(), legIndex: p.legIndex, alongM: p.alongM });
 
         const moving = (pos.coords.speed ?? 0) >= COURSE_MIN_MPS;
         movingRef.current = moving;

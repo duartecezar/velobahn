@@ -213,3 +213,24 @@ export function departuresQuery(req: DeparturesRequest): string {
 export interface ImportListResponse {
   list: ImportedList;
 }
+
+// ---------------------------------------------------------------------------
+// GET /api/compare?from=<lat>,<lon>&to=<lat>,<lon>&time=<ISO>
+// The same trip without a bike, for the history's "time saved" (one call per trip).
+// ---------------------------------------------------------------------------
+
+export interface CompareRequest {
+  from: LatLon;
+  to: LatLon;
+  /** When the trip started, ISO 8601. */
+  time: string;
+}
+
+export interface CompareResponse {
+  /** Minutes by public transport and on foot, or null if no such route was found. */
+  minutes: number | null;
+}
+
+export function compareQuery(req: CompareRequest): string {
+  return new URLSearchParams({ from: `${req.from.lat},${req.from.lon}`, to: `${req.to.lat},${req.to.lon}`, time: req.time }).toString();
+}
