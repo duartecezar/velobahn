@@ -1478,3 +1478,27 @@ footer {
   bottom: calc(140px + env(safe-area-inset-bottom));
   margin: 0;
 }
+
+/* A station's name on hover or tap (components/station-card.ts). */
+.station-popup .maplibregl-popup-content {
+  padding: 8px 10px;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+  font: inherit;
+  color: #111827;
+}
+
+.station-card-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.station-card-title b {
+  margin-left: 2px;
+}
+
+.station-card-more:empty {
+  display: none;
+}

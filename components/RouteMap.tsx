@@ -7,6 +7,7 @@ import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColo
 import type { LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
+import { addStationCards } from "./station-card";
 import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
@@ -322,6 +323,7 @@ export function RouteMap({
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
       }
       addTransitNetwork(map, "route-alt");
+      addStationCards(map);
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
       map.on("click", SAVED_PLACES_LAYER, (e) => {
