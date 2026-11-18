@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { plan } from "@/lib/api-client";
+import { compareWithoutBike, plan } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
+import { addRecord, finishLog, loadHistory, logFix, startLog, storeHistory, type LogFix, type TripLog } from "@/lib/history";
 import {
   allSaved,
   asPlace,
   findByPlace,
   iconOf,
   loadSavedPlaces,
+  nearestSaved,
+  newId,
   NO_SAVED_PLACES,
   setSlot,
   storeSavedPlaces,
@@ -18,6 +21,7 @@ import {
   type SavedSlot,
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
+import { HistorySheet } from "./HistorySheet";
 import { ItineraryList } from "./ItineraryList";
 import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
@@ -69,6 +73,10 @@ const TRIP_KEY = "bike.trip";
 const TRIP_EXPIRES_MS = 3 * 3600_000;
 /** How long "You have arrived" stays on the map. */
 const ARRIVED_NOTE_MS = 5000;
+/** A start or end this close to a saved place is called by its name in the history. */
+const NAMED_WITHIN_M = 150;
+/** The trip's history log is written to storage at most this often while riding, and when the page is left. */
+const LOG_SAVE_MS = 15_000;
 
 interface SavedTrip {
   itineraries: Itinerary[];
@@ -77,6 +85,8 @@ interface SavedTrip {
   to: Place;
   /** The route being ridden; differs from the selected one after re-routing. */
   itinerary: Itinerary;
+  /** What the history will keep of this trip (lib/history.ts). */
+  log?: TripLog;
 }
 
 function loadTrip(): SavedTrip | null {
@@ -105,6 +115,25 @@ function storeTrip(trip: SavedTrip | null): boolean {
   }
 }
 
+/** How the history calls one end of a trip: a saved place's name when there is one, else the place's own. */
+function endName(place: Place, saved: SavedPlaces, at: { lat: number; lon: number } | undefined, street?: string): string {
+  const entry = findByPlace(saved, place.id) ?? (at ? nearestSaved(saved, at.lat, at.lon, NAMED_WITHIN_M) : undefined);
+  if (entry) return entry.name;
+  if (!isHere(place)) return place.kind === "stop" ? shortStationName(place.name) : place.name;
+  return street || "Your location";
+}
+
+/** A new history log for a trip on this route. */
+function newLog(trip: Omit<SavedTrip, "log">, saved: SavedPlaces, nowMs: number): TripLog {
+  const first = trip.itinerary.legs[0];
+  const last = trip.itinerary.legs.at(-1);
+  const start = first ? { lat: first.from.lat, lon: first.from.lon } : undefined;
+  const end = last ? { lat: last.to.lat, lon: last.to.lon } : undefined;
+  // From where the user stood, the first street of the ride names the start.
+  const street = first?.steps?.find((s) => s.streetName)?.streetName;
+  return startLog(endName(trip.from, saved, start, street), endName(trip.to, saved, end), nowMs);
+}
+
 export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
@@ -122,12 +151,17 @@ export function Planner() {
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
+  // The trip being ridden and its history log, kept out of React state: a fix comes every second.
+  const tripRef = useRef<SavedTrip | null>(null);
+  const logRef = useRef<TripLog | null>(null);
+  const logSavedAtRef = useRef(0);
   const wake = useWakeLock(trip);
   // During a trip the trip's own position is drawn instead.
   const whereIAm = useWhereIAm(!trip);
@@ -161,6 +195,9 @@ export function Planner() {
   useEffect(() => {
     const saved = loadTrip();
     if (!saved) return;
+    tripRef.current = saved;
+    // A trip started before the history existed starts its log now.
+    logRef.current = saved.log ?? newLog(saved, loadSavedPlaces(), Date.now());
     setFrom(saved.from);
     setTo(saved.to);
     setStatus({ kind: "done", itineraries: saved.itineraries, from: saved.from, to: saved.to });
@@ -291,14 +328,11 @@ export function Planner() {
     (document.activeElement as HTMLElement | null)?.blur();
     // Asked now, while this tap counts as the user's; the reload would close the prompt.
     await askCompassPermission();
-    const saved = storeTrip({
-      itineraries: status.itineraries,
-      selected,
-      from: status.from,
-      to: status.to,
-      itinerary: selectedItinerary,
-    });
-    if (saved && typedRef.current) {
+    const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: selectedItinerary };
+    tripRef.current = started;
+    logRef.current = newLog(started, saved, Date.now());
+    const stored = saveTrip();
+    if (stored && typedRef.current) {
       history.scrollRestoration = "manual";
       location.reload();
       return;
@@ -308,16 +342,82 @@ export function Planner() {
     setTrip(true);
   }
 
-  function endTrip() {
+  /** The trip with its log, to storage now. False when the browser blocks storage. */
+  function saveTrip(): boolean {
+    const current = tripRef.current;
+    logSavedAtRef.current = Date.now();
+    return storeTrip(current ? { ...current, ...(logRef.current ? { log: logRef.current } : {}) } : null);
+  }
+
+  /** One more fix for the history; written to storage now and then, not every second. */
+  function recordFix(fix: LogFix) {
+    const log = logRef.current;
+    const itinerary = tripRef.current?.itinerary;
+    if (!log || !itinerary) return;
+    const next = logFix(log, itinerary, fix);
+    if (next === log) return;
+    logRef.current = next;
+    if (Date.now() - logSavedAtRef.current >= LOG_SAVE_MS) saveTrip();
+  }
+
+  // Leaving the page (another app, the phone locked): keep what was ridden so far.
+  useEffect(() => {
+    if (!trip) return;
+    const flush = () => {
+      if (document.visibilityState === "hidden" && tripRef.current) saveTrip();
+    };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", flush);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [trip]);
+
+  // The time saved needs the same trip without a bike: asked once per trip, marked as asked
+  // first so a reload doesn't ask again. A failure leaves it unknown, without a message.
+  useEffect(() => {
+    const log = logRef.current;
+    const itinerary = tripRef.current?.itinerary;
+    if (!trip || !log || log.withoutBikeMin !== undefined || !itinerary) return;
+    const first = itinerary.legs[0];
+    const last = itinerary.legs.at(-1);
+    if (!first || !last) return;
+    logRef.current = { ...log, withoutBikeMin: null };
+    saveTrip();
+    void compareWithoutBike({
+      from: { lat: first.from.lat, lon: first.from.lon },
+      to: { lat: last.to.lat, lon: last.to.lon },
+      time: new Date(log.startedAt).toISOString(),
+    })
+      .then(({ minutes }) => {
+        if (minutes === null || !logRef.current || logRef.current.startedAt !== log.startedAt) return;
+        logRef.current = { ...logRef.current, withoutBikeMin: minutes };
+        saveTrip();
+      })
+      .catch(() => {});
+  }, [trip]);
+
+  /** The trip is over: by arriving, or by End. Worth keeping, it goes into the history. */
+  function finishTrip(arrived: boolean) {
+    const log = logRef.current;
+    const record = log ? finishLog(log, Date.now(), arrived, newId()) : null;
+    if (record) storeHistory(addRecord(loadHistory(), record));
+    logRef.current = null;
+    tripRef.current = null;
     storeTrip(null);
     setTrip(false);
     setTripItinerary(null);
     setGps(null);
   }
 
+  function endTrip() {
+    finishTrip(false);
+  }
+
   function arrive() {
     const name = status.kind === "done" ? (status.to.kind === "stop" ? shortStationName(status.to.name) : status.to.name) : "";
-    endTrip();
+    finishTrip(true);
     setFrom(HERE);
     setTo(null);
     clearResults();
@@ -329,9 +429,14 @@ export function Planner() {
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
       {!trip && (
         <aside className="panel">
-          <header>
-            <h1>Bike Project</h1>
-            <p className="muted">Ride, take the train with your bike, ride again.</p>
+          <header className="panel-head">
+            <div>
+              <h1>Bike Project</h1>
+              <p className="muted">Ride, take the train with your bike, ride again.</p>
+            </div>
+            <button type="button" className="history-open" onClick={() => setHistoryOpen(true)}>
+              History
+            </button>
           </header>
 
           <form onSubmit={search} className="form">
@@ -430,6 +535,7 @@ export function Planner() {
             ).
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
+          {historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)} />}
         </aside>
       )}
 
@@ -476,8 +582,10 @@ export function Planner() {
           onReroute={(next) => {
             const [renamed] = withPlaceNames([next], HERE, status.to);
             setTripItinerary(renamed);
-            storeTrip({ itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: renamed });
+            tripRef.current = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: renamed };
+            saveTrip();
           }}
+          onFix={recordFix}
           following={following}
           onRecenter={() => setFollowing(true)}
           wake={wake}

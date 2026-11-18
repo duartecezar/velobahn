@@ -1545,3 +1545,68 @@ footer {
   align-items: center;
   gap: 8px;
 }
+
+/* Trip history (components/HistorySheet.tsx). */
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-open {
+  flex: none;
+  margin-top: 4px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.history-totals-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.history-totals {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.history-totals h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.history-totals dl,
+.history-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.history-totals dt,
+.history-details dt {
+  color: var(--muted);
+}
+
+.history-totals dd,
+.history-details dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-details {
+  padding: 8px 16px 12px;
+}

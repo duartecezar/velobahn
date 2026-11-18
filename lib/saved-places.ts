@@ -281,3 +281,14 @@ export function addToList(saved: SavedPlaces, listId: string, entries: SavedPlac
     .map((entry) => ({ ...entry, listId }));
   return { saved: { ...saved, places: [...saved.places, ...kept] }, added: kept.length, skipped: entries.length - kept.length };
 }
+
+/** The saved place within `withinM` of a point, the nearest first: what to call a spot the rider was at. */
+export function nearestSaved(saved: SavedPlaces, lat: number, lon: number, withinM: number): SavedPlace | undefined {
+  const here = { lat, lon } as Place;
+  let best: { entry: SavedPlace; m: number } | undefined;
+  for (const entry of allSaved(saved)) {
+    const m = metresApart(here, entry.place);
+    if (m <= withinM && (!best || m < best.m)) best = { entry, m };
+  }
+  return best?.entry;
+}

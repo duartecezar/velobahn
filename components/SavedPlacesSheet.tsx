@@ -326,7 +326,7 @@ function AllPlaces({
   );
 }
 
-type Asking = "delete" | "copy";
+export type Asking = "delete" | "copy";
 
 /**
  * Swipe left to delete, as in Gmail: the row follows the finger over a red panel, springs
@@ -336,14 +336,17 @@ type Asking = "delete" | "copy";
  * the address shows with a Copy button, and a tap on that always counts. Up and down stays
  * with the browser (touch-action: pan-y in the CSS), so scrolling the sheet never moves a row.
  */
-function SwipeRow({
+export function SwipeRow({
   copyText: text,
+  deleteQuestion = "Delete this saved place?",
   asking,
   onAsking,
   onDelete,
   children,
 }: {
-  copyText: string;
+  /** Without one, the row only swipes left, to delete. */
+  copyText?: string;
+  deleteQuestion?: string;
   asking: Asking | null;
   onAsking: (what: Asking | null) => void;
   onDelete: () => void;
@@ -389,11 +392,13 @@ function SwipeRow({
 
   /** Straight from the swipe; refused, the row asks for a tap on Copy instead, without an error. */
   function copyBySwipe() {
+    if (text === undefined) return;
     void copyNow(text).then((done) => (done ? setCopied("yes") : onAsking("copy")));
   }
 
   function copy() {
     onAsking(null);
+    if (text === undefined) return;
     void copyText(text).then((done) => setCopied(done ? "yes" : "no"));
   }
 
@@ -416,7 +421,7 @@ function SwipeRow({
         if (!drag.swiping) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_START_PX) return;
           // The direction is decided here, once: anything but sideways is not a swipe.
-          if (Math.abs(dy) >= Math.abs(dx)) {
+          if (Math.abs(dy) >= Math.abs(dx) || (dx > 0 && text === undefined)) {
             dragRef.current = null;
             return;
           }
@@ -448,30 +453,32 @@ function SwipeRow({
         e.stopPropagation();
       }}
     >
-      <div className="swipe-panel-copy" aria-hidden={asking !== "copy"}>
-        {asking === "copy" ? (
-          <div className="swipe-confirm" role="group" aria-label="Copy the address">
-            <span>{text}</span>
-            <button type="button" onClick={() => onAsking(null)}>
-              Cancel
-            </button>
-            <button type="button" ref={copyRef} className="swipe-yes" onClick={copy}>
-              Copy
-            </button>
-          </div>
-        ) : (
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="9" y="9" width="11" height="11" rx="2" />
-              <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
-            </g>
-          </svg>
-        )}
-      </div>
+      {text !== undefined && (
+        <div className="swipe-panel-copy" aria-hidden={asking !== "copy"}>
+          {asking === "copy" ? (
+            <div className="swipe-confirm" role="group" aria-label="Copy the address">
+              <span>{text}</span>
+              <button type="button" onClick={() => onAsking(null)}>
+                Cancel
+              </button>
+              <button type="button" ref={copyRef} className="swipe-yes" onClick={copy}>
+                Copy
+              </button>
+            </div>
+          ) : (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="9" y="9" width="11" height="11" rx="2" />
+                <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" />
+              </g>
+            </svg>
+          )}
+        </div>
+      )}
       <div className="swipe-panel" aria-hidden={asking !== "delete"}>
         {asking === "delete" ? (
           <div className="swipe-confirm" role="group" aria-label="Confirm delete">
-            <span>Delete this saved place?</span>
+            <span>{deleteQuestion}</span>
             <button type="button" ref={noRef} onClick={() => onAsking(null)}>
               No
             </button>
