@@ -12,6 +12,10 @@ interface Props {
   onSelect: (index: number) => void;
   /** Start the selected route in trip mode. */
   onStart: () => void;
+  /** Start is checking the first train with the BVG, or found it cancelled there. */
+  startCheck?: StartCheck;
+  /** Search again from the same places, for a route without the cancelled train. */
+  onNewRoute: () => void;
   /** Show one leg of the selected route on the map. */
   onFocusLeg: (legIndex: number) => void;
 }
@@ -22,6 +26,13 @@ const DEPARTURES_SHOWN = 5;
 const DEPARTURES_FROM_MS = 5 * 60_000;
 
 type DeparturesState = { kind: "loading" } | { kind: "done"; list: Departure[] } | { kind: "error" };
+
+export type StartCheck = { kind: "checking" } | { kind: "cancelled"; leg: Leg };
+
+/** "S85 at 10:21": a train as the rider knows it, by its line and planned time. */
+export function trainName(leg: Leg): string {
+  return `${leg.lineName ?? "train"} at ${formatClock(leg.scheduledStartTime ?? leg.startTime)}`;
+}
 
 function cyclingSeconds(it: Itinerary): number {
   return it.legs.filter((l) => l.mode === "BIKE").reduce((sum, l) => sum + l.durationSec, 0);
@@ -44,11 +55,12 @@ function LegChip({ leg }: { leg: Leg }) {
   }
   const style = lineStyle(leg);
   return (
-    <span className="chip-group">
+    <span className={leg.cancelled ? "chip-group cancelled" : "chip-group"}>
       <ModeSign leg={leg} />
       <span className="chip" style={{ background: style.bg, color: style.fg }}>
-        {legLabel(leg)}
+        {leg.cancelled ? <s>{legLabel(leg)}</s> : legLabel(leg)}
       </span>
+      {leg.cancelled && <span className="chip-cancelled">Cancelled</span>}
     </span>
   );
 }
@@ -64,6 +76,13 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
   const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
   return (
     <div className="leg-details">
+      {leg.alerts && leg.alerts.length > 0 && (
+        <ul className="leg-alerts" aria-label="Notices">
+          {leg.alerts.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      )}
       {leg.stops && leg.stops.length > 0 && (
         <ol className="leg-stops" aria-label="Stops on the way">
           {leg.stops.map((stop, i) => (
@@ -122,9 +141,10 @@ function LegDetail({ leg, open, onTap, details }: { leg: Leg; open: boolean; onT
         {/* A bike leg shows itself on the map; a train leg opens its stops and departures. */}
         <button type="button" className="leg-tap" aria-expanded={transit ? open : undefined} onClick={onTap}>
           <div className="leg-time">
-            {formatClock(leg.startTime)} · {leg.from.name}
+            {leg.cancelled ? <s>{formatClock(leg.startTime)}</s> : formatClock(leg.startTime)} · {leg.from.name}
           </div>
-          <div className="leg-what">
+          <div className={leg.cancelled ? "leg-what cancelled" : "leg-what"}>
+            {leg.cancelled && <b>Cancelled · </b>}
             {what}
             <span className="muted">
               {" "}
@@ -150,7 +170,40 @@ function LegDetail({ leg, open, onTap, details }: { leg: Leg; open: boolean; onT
   );
 }
 
-export function ItineraryList({ itineraries, selected, onSelect, onStart, onFocusLeg }: Props) {
+/**
+ * Start, unless a train of the route is cancelled: by Transitous, already in the route, or by
+ * the BVG, checked on the tap. Then a short sentence says which, with New route next to it.
+ */
+function StartButton({
+  itinerary,
+  check,
+  onStart,
+  onNewRoute,
+}: {
+  itinerary: Itinerary;
+  check?: StartCheck;
+  onStart: () => void;
+  onNewRoute: () => void;
+}) {
+  const cancelled = itinerary.legs.find((l) => l.mode === "TRANSIT" && l.cancelled) ?? (check?.kind === "cancelled" ? check.leg : undefined);
+  if (cancelled) {
+    return (
+      <div className="start-blocked" role="alert">
+        <p>This {trainName(cancelled)} is cancelled. Choose another route.</p>
+        <button type="button" className="primary" onClick={onNewRoute}>
+          New route
+        </button>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className="primary start" onClick={onStart} disabled={check?.kind === "checking"}>
+      {START_ICON} {check?.kind === "checking" ? "Checking your train…" : "Start"}
+    </button>
+  );
+}
+
+export function ItineraryList({ itineraries, selected, onSelect, onStart, startCheck, onNewRoute, onFocusLeg }: Props) {
   const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
   // Departures already fetched for a leg, so closing and opening it makes no new call.
   const [fetched, setFetched] = useState<ReadonlyMap<string, DeparturesState>>(new Map());
@@ -219,11 +272,7 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, onFocu
                 {formatDuration(cyclingSeconds(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
               </span>
             </button>
-            {isSelected && (
-              <button type="button" className="primary start" onClick={onStart}>
-                {START_ICON} Start
-              </button>
-            )}
+            {isSelected && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
             {isSelected && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (

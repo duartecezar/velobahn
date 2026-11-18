@@ -249,6 +249,12 @@ interface MotisPlace {
   stopId?: unknown;
   arrival?: unknown;
   departure?: unknown;
+  cancelled?: unknown;
+}
+
+interface MotisAlert {
+  headerText?: unknown;
+  descriptionText?: unknown;
 }
 
 interface MotisGeometry {
@@ -274,6 +280,26 @@ interface MotisLeg {
   realTime?: unknown;
   steps?: unknown;
   intermediateStops?: unknown;
+  scheduledStartTime?: unknown;
+  cancelled?: unknown;
+  tripCancelled?: unknown;
+  alerts?: unknown;
+}
+
+/** At most this many notices per leg, each cut to this length: the card shows them under the stops. */
+const MAX_ALERTS = 3;
+const ALERT_MAX_CHARS = 280;
+
+/** The operator's notices on a leg (works, replacement buses, a stop not served), shortest form first. */
+function mapAlerts(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const texts = (value as MotisAlert[]).flatMap((a) => {
+    const text = [a?.headerText, a?.descriptionText].find((t): t is string => typeof t === "string" && t.trim() !== "");
+    if (!text) return [];
+    const clean = text.replace(/\s+/g, " ").trim();
+    return [clean.length > ALERT_MAX_CHARS ? `${clean.slice(0, ALERT_MAX_CHARS - 1)}…` : clean];
+  });
+  return [...new Set(texts)].slice(0, MAX_ALERTS);
 }
 
 
@@ -338,6 +364,14 @@ function mapLeg(value: unknown): Leg {
 
   const mode = leg.mode === "BIKE" ? "BIKE" : leg.mode === "WALK" ? "WALK" : "TRANSIT";
   const stops = mode === "TRANSIT" ? mapStops(leg.intermediateStops) : undefined;
+  // Cancelled: the whole trip, or the stop where the rider gets on or off.
+  const cancelled =
+    mode === "TRANSIT" &&
+    (leg.cancelled === true ||
+      leg.tripCancelled === true ||
+      (leg.from as MotisPlace | undefined)?.cancelled === true ||
+      (leg.to as MotisPlace | undefined)?.cancelled === true);
+  const alerts = mode === "TRANSIT" ? mapAlerts(leg.alerts) : [];
   const decoded = decodePolyline(geometry.points, geometry.precision);
   // Train shapes can run back over their own tracks; bike routes are kept as they are.
   const legGeometry =
@@ -363,12 +397,15 @@ function mapLeg(value: unknown): Leg {
     from: mapLegPlace(leg.from),
     to: mapLegPlace(leg.to),
     startTime: leg.startTime,
+    ...(mode === "TRANSIT" && typeof leg.scheduledStartTime === "string" ? { scheduledStartTime: leg.scheduledStartTime } : {}),
     endTime: leg.endTime,
     durationSec: leg.duration,
     ...(typeof leg.distance === "number" ? { distanceM: leg.distance } : {}),
     geometry: legGeometry,
     realTime: leg.realTime,
     ...(stops ? { stops } : {}),
+    ...(cancelled ? { cancelled: true } : {}),
+    ...(alerts.length > 0 ? { alerts } : {}),
     ...(street
       ? { steps: street.steps, elevationUpM: street.elevationUpM, elevationDownM: street.elevationDownM }
       : {}),

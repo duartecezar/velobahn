@@ -13,10 +13,12 @@ import {
   type GeocodeRequest,
   type GeocodeResponse,
   type ImportListResponse,
+  type Leg,
   type PlanRequest,
   type PlanResponse,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
+import { bvgProduct, type TrainStatus } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
 
@@ -86,4 +88,34 @@ export async function importList(url: string, signal?: AbortSignal): Promise<Imp
 export async function compareWithoutBike(req: CompareRequest, signal?: AbortSignal): Promise<CompareResponse> {
   if (USE_MOCK) return { minutes: null };
   return getJson<CompareResponse>(`/api/compare?${compareQuery(req)}`, signal);
+}
+
+/** How long the app waits for the BVG check before carrying on without it. */
+const TRAIN_STATUS_WAIT_MS = 4000;
+
+/**
+ * Whether a train runs, by the BVG's departure board (through our server). Never throws:
+ * a failure, a slow answer or no match is "unknown", and the app carries on as before.
+ */
+export async function trainStatus(leg: Leg): Promise<TrainStatus> {
+  const product = bvgProduct(leg.transitMode);
+  if (USE_MOCK || !product || !leg.lineName) return "unknown";
+  const params = new URLSearchParams({
+    at: `${leg.from.lat},${leg.from.lon}`,
+    station: leg.from.name,
+    line: leg.lineName,
+    time: leg.scheduledStartTime ?? leg.startTime,
+    product,
+    ...(leg.headsign ? { headsign: leg.headsign } : {}),
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRAIN_STATUS_WAIT_MS);
+  try {
+    const { status } = await getJson<{ status: TrainStatus }>(`/api/train-status?${params}`, controller.signal);
+    return status === "cancelled" || status === "running" ? status : "unknown";
+  } catch {
+    return "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
 }

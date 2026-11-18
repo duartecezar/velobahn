@@ -1610,3 +1610,52 @@ footer {
 .history-details {
   padding: 8px 16px 12px;
 }
+
+/* Cancelled trains: Transitous in the route card, the BVG on Start and near the station. */
+.chip-group.cancelled .chip {
+  opacity: 0.55;
+}
+
+.chip-cancelled,
+.leg-what.cancelled b {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.chip-cancelled {
+  font-size: 12px;
+}
+
+.leg-alerts {
+  margin: 0 0 8px;
+  padding: 8px 10px 8px 26px;
+  border-radius: 8px;
+  background: rgb(234 179 8 / 0.15);
+  font-size: 13px;
+}
+
+.start-blocked {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--error);
+}
+
+.start-blocked p {
+  margin: 0;
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Red, white text 6.5:1: a train that won't come matters more than any other moment. */
+.trip-banner.moment-cancelled {
+  background: #b91c1c;
+}
+
+.trip-cancelled {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 800;
+}
