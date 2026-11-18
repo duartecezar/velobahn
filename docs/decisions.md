@@ -492,8 +492,11 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.15** | From the owner's second ride (below): the time on the train comes from the position on the line ("2 stops · 3 min"), copying through a Copy button, a blue dot on the planner map, short station names | ✅ |
 | **v0.2.16** | Departures, moved up from v0.3.1 (below), and route legs that expand: a bike leg zooms the map, a train leg shows its stops and the next departures, cancelled ones struck through. A small weather indicator on the map | ✅ |
 | **v0.2.17** | Weather through our server, as decided (P10); the planner opens around the rider after a trip | ✅ |
-| **v0.2.18** | Station names on hover (owner's request, 2026-11-14): pointing at an S-Bahn or U-Bahn station on a computer, or tapping it on the phone, shows its name in a small card. No new API calls. The card is where v0.3.1 will add the departures | ✅ |
-| **v0.2.19** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it, using Transitous and the BVG (the owner's choice). Re-checking the train during a trip only if the owner approves its design | ✅ |
+| **v0.2.18** | Trip bugs from real rides (owner, 2026-11-14 and 18): the trip is lost after switching to another app and back; the train line drawn two or three times side by side; a re-route while the rider was on the train | ✅ |
+| **v0.2.19** | Small planner changes (owner, 2026-11-18): copy by swiping, with no Copy button; the weather chip from the moment the app opens, rain shown from 20% and snow only when it is forecast; station names on hover or tap (asked 2026-11-14); the stops of your train named along the line when zoomed in during a trip, as in Google Maps | ✅ |
+| **v0.2.20** | Import a shared Google Maps list by its link, icons included, from an Import button in the list editor (owner, 2026-11-18: "as soon as possible"); Apple Maps if it can be read. Feasibility first: Google has no official API for lists, reading the page may break and may go against Google's terms; the fallback is a Google Takeout file. Also optional fixed places beyond Home and Work, such as School, that can be switched on and off | ✅ |
+| **v0.2.21** | Cancelled trains (below): mark a cancelled leg and don't start a trip on it, using Transitous and the BVG (the owner's choice). Re-checking the train during a trip only if the owner approves its design | ✅ |
+| **v0.2.22** | A hint when a bike leg goes a long way around a station (§14), until the router can push the bike through it. A cobblestone warning (below) after checking the data | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14): done, the bike routing cannot cross a station on foot, an upstream limit. More automated tests for the route and trip logic: 57 (PR #31). The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
 | **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
 | **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
@@ -540,7 +543,7 @@ As in Google Maps, but simpler.
 - ⚠️ Apple's SF Symbols appear to be limited to Apple platforms, so not usable on the web. This comes from a forum reply, not from the licence text.
 - ✅ Google's Material Symbols are free to use (Apache 2.0), but single-colour. They remain an option if emoji fall short.
 
-### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.19)
+### Feedback from real rides (owner, 2026-11-07; v0.2.11 to v0.2.22)
 
 Everything the owner asked for after riding with v0.2.10. The order is the roadmap chat's recommendation: what affects trust in the app comes first, weather last. The owner's photos are in `docs/private/` and stay out of the repository.
 
@@ -578,7 +581,7 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 - **A blue dot on the planner map**, at every zoom, as in Google Maps. Only when location is already allowed, so it never asks. ⚠️ Whether the home-screen app reports that permission is unknown.
 - **Short names** for a station chosen as destination.
 
-**v0.2.19, cancelled trains** (was v0.2.18; moved back one place for the station names, 2026-11-14). The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
+**v0.2.21, cancelled trains** (was v0.2.18; moved back for the station names on 2026-11-14 and for the owner's new feedback on 2026-11-18). The app told the owner to take an S85 that the platform display showed as cancelled ("Zug fällt aus").
 
 - ✅ Checked by the development chat on 2026-11-07 (OpenAPI spec and a few calls): `/api/v6/plan` returns `cancelled` and `alerts`, and the app drops them today. `/api/v6/stoptimes` and `/api/v6/trip` can re-check one train with one call. Since v0.2.16, cancelled departures from `/stoptimes` show struck through in an opened train leg.
 - ⚠️ A comparison with the BVG on Saturday morning, 2026-11-08, at 4 stations: of 18 S-Bahn departures the BVG showed as cancelled, Transitous marked 4. A small sample, so only a rough indication, but Transitous misses most cancellations. Its live delays were nearly complete in the daytime and absent at night. Calls: 20 to Transitous, 382 to the BVG API (`v6.bvg.transport.rest`, run by volunteers, no guarantee).
@@ -591,7 +594,7 @@ Everything the owner asked for after riding with v0.2.10. The order is the roadm
 - **Route legs that expand.** Tapping a bike leg zooms the map to it. Tapping a train leg shows the next departures of that line from that station and its stops, so that missing a train does not mean opening Google Maps. `/api/v6/plan` already returns the stops ✅. One `/stoptimes` call per tap, never automatic, with its own limit of 100 a day. The direction comes from the line's GTFS direction id, because the boarding platform also returns the opposite direction.
 - **Weather.** Small, in a corner of the map: temperature, and the highest chance of rain or snow in the next 3 hours. ✅ Open-Meteo is free without a key for non-commercial use, under 10,000 calls a day, CC-BY 4.0, so it needs attribution. Ads or subscriptions would need a paid plan. The position goes through our server, heavily rounded and cached (P10). v0.2.16 called Open-Meteo from the browser by mistake, with the position rounded to about 1 km but the phone's IP address visible to Open-Meteo; v0.2.17 moves it behind our server.
 
-**Avoiding cobblestones (owner's idea; not scheduled, probably v0.4).** One route ran almost entirely on cobbled streets, which forces the owner onto poor pavements. The owner wants a setting: avoid them, or don't care.
+**Avoiding cobblestones (owner's idea; a warning in v0.2.22, avoiding them later).** The owner repeated it on 2026-11-18: riding on cobblestones is horrible, avoid them if possible. One route ran almost entirely on cobbled streets, which forces the owner onto poor pavements. The owner wants a setting: avoid them, or don't care.
 
 - ✅ The Transitous routing API has no surface or cobblestone option, and its steps give no surface. They do give the OpenStreetMap way, where many streets record their surface.
 - Simplest first step: warn ("2 km of cobblestones on this route") and prefer another of the options it returned. ⚠️ Not checked: how complete that data is in Berlin.
@@ -613,7 +616,7 @@ As in Google Maps: tap a station to see what leaves next.
 - It does not return how full the train is, so that part of Google's list cannot be copied.
 - ⚠️ Some trams showed a real-time departure 20–25 min after the scheduled one. Compare with Google Maps or the BVG before trusting the delays (see R3).
 
-**v0.2.18 first step:** pointing at or tapping a station shows its name in a small card (owner, 2026-11-14). v0.3.1 adds the departures to that card.
+**v0.2.19 first step:** pointing at or tapping a station shows its name in a small card (owner, 2026-11-14). v0.3.1 adds the departures to that card.
 
 **To build:** a server route with its own cache and daily limit, like `/plan`; the network file already has every S-Bahn and U-Bahn station with its position. The Transitous usage question (§11, action 3) matters more with every new kind of call.
 
@@ -670,7 +673,7 @@ The owner picks **3 real commute routes**. On each real trip, they note the time
 | 4 | Create a DB API Marketplace account and subscribe to FaSta (Free4All) before v0.5. | Owner | Open |
 | 5 | Optional: get a free accessibility.cloud token to check for BVG elevator data. | Owner | Open |
 | 6 | Pick the 3 real routes for the acceptance test. | Owner | Open |
-| 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Done 2026-11-08: likely cause found (§14), upstream; 57 tests (PR #31). Open: whether to report it upstream (owner) |
+| 7 | Explain the commute-home anomaly and add small automated tests (§10, before v0.3). | Claude | Done 2026-11-08: likely cause found (§14), upstream; 57 tests (PR #31). Reported upstream with the owner's OK on 2026-11-18: motis-project/osr#164, with a public example at S Karlshorst (bike 1,320 m, on foot 385 m, 225 m in a straight line). A hint in the app is planned for v0.2.22 |
 | 8 | Optional: ask S-Bahn Berlin whether its per-carriage occupancy data can be used (§10, Train carriages). Claude can draft the message. | Owner (Claude drafts) | Open |
 | 9 | Portfolio: the owner approved version tags and release pages, and the repository stays private for now (2026-11-07). Commit messages explain the change and the version from v0.2.10 on. | Owner | Done; 15 release pages published 2026-11-07 |
 
@@ -757,7 +760,7 @@ The owner used v0.1 on their own commute (home → work and back, both in Berlin
   - **Likely cause, found 2026-11-08** (5 Transitous calls, 1 OpenStreetMap query): Transitous's bike routing cannot take the bike through a station on foot. Its street router (MOTIS osr) only lets a bike use cycleways, roads, service roads, tracks and paths. Footways, steps, platforms and the paths to the elevators are closed to bikes unless OpenStreetMap tags them `bicycle=yes`, and none of those around the owner's stations is. There is no "push the bike" mode, and a bike channel on stairs (`ramp:bicycle`) is ignored. So each platform joins the nearest way a bike may use, sometimes on the far side of the station, and which side depends on the platform, so on the direction of travel.
   - Evidence: on the way home, the bike leg from the usual station goes round it, 1,943 m and 10 min against about 6 min in reality. Outward, from the other platform, it is almost direct, 1,356 m. At the station near work, a platform 120 m from the street on foot is 1,390 m away by bike. Not one-way streets.
   - ⚠️ "One station early" could not be reproduced: today's search uses the usual station, but with 10 min instead of 6. Probably the same penalty, which the data then made larger there.
-  - **The fix is upstream**, in MOTIS's router: a mode that pushes the bike at walking speed on footways, platforms and elevators. That would be an issue on the project's GitHub, which is the owner's call. Tagging footways `bicycle=yes` in OpenStreetMap would be wrong, since cycling is not allowed there. On our side there is no cheap fix for the ranking; at most a hint when a bike leg starting or ending at a station is much longer than the straight line.
+  - **The fix is upstream**, in MOTIS's router: a mode that pushes the bike at walking speed on footways, platforms and elevators. Reported on 2026-11-18 as motis-project/osr#164, with the owner's OK. Tagging footways `bicycle=yes` in OpenStreetMap would be wrong, since cycling is not allowed there. On our side there is no cheap fix for the ranking; at most a hint when a bike leg starting or ending at a station is much longer than the straight line (planned for v0.2.22). The same cause made a needless loop around S Karlshorst on 2026-11-18.
 - **Least cycling** probably needs its own `/plan` request (see P3).
 
 **Fixed the same day (v0.1):** typing a space after picking an address wiped the field; the clear (×) button was easy to miss; address search returned streets far away (Kiel, Rostock, London). Search is now limited to a Berlin + Brandenburg box and ranks nearby results first (`placeBias=5` ✅: with the default of 1, the first "Hauptstraße" was 60 km away). Each address field is biased towards the other address.
