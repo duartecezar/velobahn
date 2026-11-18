@@ -5,7 +5,7 @@ import { geocode } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
 import { HERE, isHere } from "@/lib/here";
 import type { SheetRequest } from "./SavedPlacesSheet";
-import { allSaved, asPlace, findByPlace, iconOf, SLOTS, SLOT_NAME, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
+import { activeSlots, allSaved, asPlace, findByPlace, iconOf, SLOT_NAME, type SavedPlaces, type SavedSlot } from "@/lib/saved-places";
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 350;
@@ -215,7 +215,7 @@ export function AddressInput({ label, placeholder, value, onChange, near, planne
           ) : (
             <>
               Save as
-              {SLOTS.map((slot) => (
+              {activeSlots(planner.saved).map((slot) => (
                 <button
                   key={slot}
                   type="button"
