@@ -15,6 +15,7 @@ import type {
   TransitStop,
 } from "@/lib/contract";
 import { toDepartures } from "@/lib/departures";
+import { withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
 import { decodePolyline } from "@/lib/server/polyline";
 import { mapSteps } from "@/lib/server/steps";
@@ -331,9 +332,12 @@ function mapLeg(value: unknown): Leg {
   }
 
   const mode = leg.mode === "BIKE" ? "BIKE" : leg.mode === "WALK" ? "WALK" : "TRANSIT";
-  const legGeometry = decodePolyline(geometry.points, geometry.precision);
-  const street = mode === "TRANSIT" ? undefined : mapSteps(leg.steps, legGeometry);
   const stops = mode === "TRANSIT" ? mapStops(leg.intermediateStops) : undefined;
+  const decoded = decodePolyline(geometry.points, geometry.precision);
+  // Train shapes can run back over their own tracks; bike routes are kept as they are.
+  const legGeometry =
+    mode === "TRANSIT" ? withoutBacktracks(decoded, (stops ?? []).map((s): LonLat => [s.lon, s.lat])) : decoded;
+  const street = mode === "TRANSIT" ? undefined : mapSteps(leg.steps, legGeometry);
   const lineName =
     typeof leg.routeShortName === "string" && leg.routeShortName
       ? leg.routeShortName
