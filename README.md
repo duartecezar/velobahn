@@ -28,6 +28,7 @@ v0.2.19 (2026-11-18): swipe right copies a saved place's address again, the weat
 v0.2.20 (2026-11-18): School and Gym can be switched on as fixed places next to Home and Work.
 v0.2.21 (2026-11-18): import a shared Google Maps list by pasting its link, into a new list or an existing one, with a preview before saving.
 v0.2.22 (2026-11-18): a history of the trips ridden, with this week's and this month's km by bike and by train and the time saved, kept only on the device; Next.js 16.4.6.
+v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, and the BVG's own boards are checked on Start and near each station, with a red warning and New route if the train is cancelled.
 
 ## Running locally
 
