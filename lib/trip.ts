@@ -18,6 +18,12 @@ export const BOARDING_M = 40;
 export const STATION_LENGTH_M = 400;
 /** Faster than this (about 30 km/h) near a train line, the rider is on the train, not on the bike. */
 const ON_TRAIN_MPS = 8.5;
+/**
+ * A fix less precise than this can't take the rider past a train leg, nor off the
+ * route. Inside a train the phone can put the rider a kilometre away for a moment,
+ * and progress never comes back once it has moved on.
+ */
+const PRECISE_FIX_M = 50;
 /** Closer than this to the route, the position is drawn on the route line instead of where GPS puts it. */
 export const SNAP_M = 25;
 /** On a train, closer than this to the line, the position is drawn on the line: GPS is poor inside a moving train. */
@@ -92,7 +98,13 @@ export interface Progress {
  * `fromLegIndex` are ignored, so a bike path that runs back along an earlier
  * leg doesn't send the rider backwards.
  */
-export function locate(track: Track, position: LonLat, fromLegIndex: number, speedMps?: number | null): Progress {
+export function locate(
+  track: Track,
+  position: LonLat,
+  fromLegIndex: number,
+  speedMps?: number | null,
+  accuracyM?: number | null,
+): Progress {
   const project = (i: number) => {
     const t = track.legs[i];
     return { i, ...projectOnLine(t.leg.geometry, t.cumulative, position) };
@@ -101,8 +113,10 @@ export function locate(track: Track, position: LonLat, fromLegIndex: number, spe
   let best = project(fromLegIndex);
   // At train speed on a train leg, a poor fix must not jump ahead to the bike leg after it.
   const onMovingTrain = track.legs[fromLegIndex].leg.mode === "TRANSIT" && (speedMps ?? 0) > ON_TRAIN_MPS;
+  const precise = accuracyM == null || accuracyM <= PRECISE_FIX_M;
   if (!onMovingTrain && best.offsetM > STAY_ON_LEG_M) {
     for (let i = fromLegIndex + 1; i < track.legs.length; i++) {
+      if (!precise && track.legs[i - 1].leg.mode === "TRANSIT") break;
       const candidate = project(i);
       if (candidate.offsetM < best.offsetM) best = candidate;
     }
@@ -329,10 +343,21 @@ export interface Reroutes {
   inFlight: boolean;
 }
 
-/** Since when the rider has been off the route, after one more fix. Only bike and push legs count: a train has no route to leave. */
-export function offRouteSince(since: number | null, track: Track, progress: Progress, nowMs: number): number | null {
-  const off = track.legs[progress.legIndex].leg.mode !== "TRANSIT" && progress.offRouteM > OFF_ROUTE_M;
-  return off ? (since ?? nowMs) : null;
+/**
+ * Since when the rider has been off the route, after one more fix. Only bike and push
+ * legs count: a train has no route to leave, and at train speed the rider is on one
+ * even if the bike leg before it never ended. An imprecise fix changes nothing.
+ */
+export function offRouteSince(
+  since: number | null,
+  track: Track,
+  progress: Progress,
+  nowMs: number,
+  fix: { accuracyM?: number | null; speedMps?: number | null } = {},
+): number | null {
+  if (track.legs[progress.legIndex].leg.mode === "TRANSIT" || (fix.speedMps ?? 0) > ON_TRAIN_MPS) return null;
+  if (fix.accuracyM != null && fix.accuracyM > PRECISE_FIX_M) return since;
+  return progress.offRouteM > OFF_ROUTE_M ? (since ?? nowMs) : null;
 }
 
 /** Whether a new route may be fetched now. A tap on New route skips the one-a-minute wait, never the limit of five. */

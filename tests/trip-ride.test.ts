@@ -132,6 +132,55 @@ test("off route: counted only on bike legs, beyond 60 m", () => {
   assert.equal(offRouteSince(null, track, onTrain, T0), null);
 });
 
+test("on the train, a poor fix far away doesn't move the rider past the train", () => {
+  const track = ride();
+  // The train stands at a stop; the phone puts the rider 1.5 km off, beside the last bike leg.
+  const wild = at(13.058, 0.0003);
+  assert.equal(locate(track, wild, 1, 0, 1500).legIndex, 1);
+  assert.equal(locate(track, wild, 1, null, 1500).legIndex, 1);
+  // Nor straight from the first bike leg, skipping the train.
+  assert.ok(locate(track, wild, 0, 0, 1500).legIndex <= 1);
+  // A precise fix there does mean the rider got off and rides on.
+  assert.equal(locate(track, wild, 1, 0, 10).legIndex, 2);
+});
+
+test("a poor fix still finds the train from the platform", () => {
+  // Underground or under a roof, the platform fix can be poor; the train leg is next, so that's fine.
+  assert.equal(locate(ride(), at(13.0102), 0, 0, 120).legIndex, 1);
+});
+
+test("no new route from a train: poor fixes and train speed never count as off route", () => {
+  const track = ride();
+  const far = locate(track, at(13.005, 0.0009), 0); // about 100 m off the first bike leg
+  // A poor fix neither starts nor ends being off route.
+  assert.equal(offRouteSince(null, track, far, T0, { accuracyM: 300 }), null);
+  assert.equal(offRouteSince(T0, track, far, T0 + 5000, { accuracyM: 300 }), T0);
+  // At train speed the rider is on a train, even if the bike leg before it never ended.
+  assert.equal(offRouteSince(T0, track, far, T0 + 5000, { accuracyM: 10, speedMps: 15 }), null);
+  // A precise fix at riding speed counts.
+  assert.equal(offRouteSince(null, track, far, T0, { accuracyM: 10, speedMps: 4 }), T0);
+});
+
+test("a ride on the train with poor fixes at a stop asks for no new route", () => {
+  const track = ride();
+  const r: Reroutes = { count: 0, lastAt: 0, inFlight: false };
+  let legIndex = 1;
+  let since: number | null = null;
+  // Two minutes of fixes: moving along the line, then standing at a stop with the phone
+  // placing the rider up to 1.5 km away (wifi and phone masts, not GPS).
+  for (let s = 0; s <= 120; s += 5) {
+    const now = T0 + 14 * MIN + s * 1000;
+    const moving = s < 60;
+    const position = moving ? at(13.015 + s * 0.0002) : at(13.058, 0.0003 * (s % 3));
+    const fix = moving ? { accuracyM: 20, speedMps: 12 } : { accuracyM: 900 + s, speedMps: 0 };
+    const p = locate(track, position, legIndex, fix.speedMps, fix.accuracyM);
+    legIndex = p.legIndex;
+    since = offRouteSince(since, track, p, now, fix);
+    assert.equal(legIndex, 1, `still on the train after ${s} s`);
+    assert.equal(rerouteDue(since, r, now), false, `no new route after ${s} s`);
+  }
+});
+
 test("a new route only after 20 s off the route", () => {
   const fresh: Reroutes = { count: 0, lastAt: 0, inFlight: false };
   assert.equal(rerouteDue(T0, fresh, T0 + 19_999), false);

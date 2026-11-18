@@ -203,7 +203,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
     // After re-routing, place the rider on the new route right away instead of waiting for the next fix.
     const position = positionRef.current;
     if (position) {
-      const p = locate(track, position, 0);
+      const fix = lastFixRef.current;
+      const p = locate(track, position, 0, fix?.speedMps, fix?.accuracyM);
       legIndexRef.current = p.legIndex;
       setMeasured({ track, progress: p });
     }
@@ -251,7 +252,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
       (pos) => {
         const raw: LonLat = [pos.coords.longitude, pos.coords.latitude];
         const current = trackRef.current;
-        const p = locate(current, raw, legIndexRef.current, pos.coords.speed);
+        const p = locate(current, raw, legIndexRef.current, pos.coords.speed, pos.coords.accuracy);
         legIndexRef.current = p.legIndex;
         positionRef.current = raw;
         lastFixRef.current = { atMs: Date.now(), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
@@ -274,7 +275,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, follo
         atDestinationSinceRef.current = atDestinationSince(atDestinationSinceRef.current, there, Date.now());
 
         // Off the route on a bike or push leg for a while: fetch a new route from here.
-        offSinceRef.current = offRouteSince(offSinceRef.current, current, p, Date.now());
+        offSinceRef.current = offRouteSince(offSinceRef.current, current, p, Date.now(), {
+          accuracyM: pos.coords.accuracy,
+          speedMps: pos.coords.speed,
+        });
         if (rerouteDue(offSinceRef.current, reroutesRef.current, Date.now())) void findNewRouteRef.current();
       },
       (err) => {
