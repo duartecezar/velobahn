@@ -29,6 +29,7 @@ v0.2.20 (2026-11-18): School and Gym can be switched on as fixed places next to 
 v0.2.21 (2026-11-18): import a shared Google Maps list by pasting its link, into a new list or an existing one, with a preview before saving.
 v0.2.22 (2026-11-18): a history of the trips ridden, with this week's and this month's km by bike and by train and the time saved, kept only on the device; Next.js 16.4.6.
 v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, and the BVG's own boards are checked on Start and near each station, with a red warning and New route if the train is cancelled.
+v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 
 ## Running locally
 
