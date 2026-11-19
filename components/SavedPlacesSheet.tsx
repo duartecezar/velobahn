@@ -281,15 +281,17 @@ function AllPlaces({
       </ul>
       {/* More fixed places, off until wanted; switching one off keeps its address for later. */}
       <div className="slot-toggles" role="group" aria-label="More fixed places">
-        <span className="muted small">More fixed places</span>
-        {OPTIONAL_SLOTS.map((slot) => {
-          const shown = saved.shownSlots?.includes(slot) ?? false;
-          return (
-            <button key={slot} type="button" className="place-chip" aria-pressed={shown} onClick={() => onShowSlot(slot, !shown)}>
-              <span aria-hidden="true">{SLOT_ICON[slot]}</span> {SLOT_NAME[slot]}
-            </button>
-          );
-        })}
+        <span className="slot-toggles-title muted small">More fixed places</span>
+        <div className="slot-toggles-chips">
+          {OPTIONAL_SLOTS.map((slot) => {
+            const shown = saved.shownSlots?.includes(slot) ?? false;
+            return (
+              <button key={slot} type="button" className="place-chip" aria-pressed={shown} onClick={() => onShowSlot(slot, !shown)}>
+                <span aria-hidden="true">{SLOT_ICON[slot]}</span> {SLOT_NAME[slot]}
+              </button>
+            );
+          })}
+        </div>
       </div>
       {saved.lists.map((list) => {
         const open = openLists.has(list.id);
