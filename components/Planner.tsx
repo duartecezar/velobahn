@@ -29,6 +29,8 @@ import { ItineraryList, type StartCheck } from "./ItineraryList";
 import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
+import { stationPlace, type StationTap } from "./station-card";
+import { StationSheet } from "./StationSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
 import { askCompassPermission, TripPanel } from "./TripPanel";
 import { useWakeLock } from "./use-wake-lock";
@@ -162,6 +164,8 @@ export function Planner() {
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // A station tapped on the map, with its departures; never during a trip.
+  const [station, setStation] = useState<StationTap | null>(null);
   const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
@@ -689,6 +693,7 @@ export function Planner() {
         onUserPan={() => setFollowing(false)}
         onSavedPlace={goToSaved}
         onRouteToStation={trip ? undefined : routeToStation}
+        onOpenStation={trip ? undefined : setStation}
         me={whereIAm}
         focusLeg={trip ? null : focusLeg}
       />
@@ -703,6 +708,17 @@ export function Planner() {
               (from && isLocated(from) ? [from.lon, from.lat] : (selectedItinerary?.legs[0]?.geometry[0] ?? BERLIN)))
         }
       />
+
+      {station && !trip && (
+        <StationSheet
+          station={station}
+          onRoute={() => {
+            setStation(null);
+            routeToStation(stationPlace(station.name, station.at));
+          }}
+          onClose={() => setStation(null)}
+        />
+      )}
 
       {arrivedAt !== null && (
         <div className="arrived" role="status">

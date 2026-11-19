@@ -39,7 +39,7 @@ export function trainName(leg: Leg): string {
 }
 
 /** The S-Bahn / U-Bahn sign before the line badge, as in Google Maps. */
-export function ModeSign({ leg }: { leg: Leg }) {
+export function ModeSign({ leg }: { leg: Pick<Leg, "transitMode"> }) {
   if (leg.transitMode === "SUBURBAN") return <span className="mode-sign mode-s" aria-hidden="true">S</span>;
   if (leg.transitMode === "SUBWAY") return <span className="mode-sign mode-u" aria-hidden="true">U</span>;
   return null;

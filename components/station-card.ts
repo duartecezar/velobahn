@@ -3,10 +3,10 @@ import type { Place } from "@/lib/contract";
 import { shortStationName } from "@/lib/format";
 import { STATION_LAYERS } from "./transit-network";
 
-// A small card with a station's name: on hover with a mouse, on a tap on a phone. It closes
-// on a tap elsewhere or when the map moves. Under the name, "Route here" plans a route to the
-// station, and an empty part (`.station-card-more`) waits for what a later version adds, such
-// as the next departures.
+// A small card with a station's name: on hover with a mouse, and on a tap during a trip. It
+// closes on a tap elsewhere or when the map moves. Under the name, "Route here" plans a route
+// to the station. Outside a trip, a tap opens the station's sheet with its next departures
+// instead (components/StationSheet.tsx), so they are fetched only on a tap, never on hover.
 
 /** A tap this close to a sign counts: the signs are small for a finger. */
 const TAP_SLOP_PX = 12;
@@ -15,6 +15,11 @@ export interface StationCardContent {
   name: string;
   /** "S", "U" or "SU". */
   kind: string;
+}
+
+/** A station tapped on the map. */
+export interface StationTap extends StationCardContent {
+  at: [number, number];
 }
 
 /** The station as a destination, under its short name. */
@@ -66,8 +71,14 @@ function stationAt(map: maplibregl.Map, point: maplibregl.Point, slop: number): 
 /**
  * Station cards on hover and tap. Call once the transit network layers exist. `routeTo` gives
  * what "Route here" does at the time of the tap; without it (on a trip), the card has no button.
+ * `open` gives what a tap does instead of the card: open the station's sheet, or close it
+ * (null) on a tap elsewhere on the map; without it (on a trip), a tap shows the card.
  */
-export function addStationCards(map: maplibregl.Map, routeTo: () => ((station: Place) => void) | undefined) {
+export function addStationCards(
+  map: maplibregl.Map,
+  routeTo: () => ((station: Place) => void) | undefined,
+  open: () => ((station: StationTap | null) => void) | undefined,
+) {
   const popup = new maplibregl.Popup({
     closeButton: false,
     closeOnClick: false,
@@ -119,7 +130,18 @@ export function addStationCards(map: maplibregl.Map, routeTo: () => ((station: P
   );
   map.on("click", (e) => {
     const station = stationAt(map, e.point, TAP_SLOP_PX);
-    if (!station) return hide();
+    const sheet = open();
+    if (!station) {
+      sheet?.(null);
+      return hide();
+    }
+    if (sheet) {
+      const { name, kind } = station.properties as { name?: unknown; kind?: unknown };
+      if (typeof name !== "string" || typeof kind !== "string") return;
+      hide();
+      sheet({ name, kind, at: (station.geometry as GeoJSON.Point).coordinates as [number, number] });
+      return;
+    }
     show(station);
     pinned = true;
   });
