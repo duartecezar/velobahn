@@ -138,6 +138,8 @@ interface Props {
   onUserPan?: () => void;
   /** The user tapped a saved place on the map. */
   onSavedPlace?: (id: string) => void;
+  /** "Route here" on a station's card; without it, the card has no such button. */
+  onRouteToStation?: (station: Place) => void;
   /** Where the user is, outside a trip: a small blue dot. */
   me?: LonLat | null;
   /** A leg of the route to show on its own; a new count shows it again. */
@@ -203,6 +205,7 @@ export function RouteMap({
   follow = false,
   onUserPan,
   onSavedPlace,
+  onRouteToStation,
   me,
   focusLeg,
 }: Props) {
@@ -230,8 +233,8 @@ export function RouteMap({
   showNetworkRef.current = showNetwork;
   const togglesRef = useRef<TogglesControl | null>(null);
   const pitch = () => (view3dRef.current ? PITCH_3D : 0);
-  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip });
-  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, trip };
+  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, onRouteToStation, trip });
+  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, onRouteToStation, trip };
 
   /** What the network and railways look like now; while riding, the rider's line stands out. */
   function applyLines(map: maplibregl.Map) {
@@ -378,7 +381,7 @@ export function RouteMap({
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
       }
       addTransitNetwork(map, "route-alt");
-      addStationCards(map);
+      addStationCards(map, () => latest.current.onRouteToStation);
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
       map.on("click", SAVED_PLACES_LAYER, (e) => {

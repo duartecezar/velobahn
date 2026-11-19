@@ -1,9 +1,12 @@
 import * as maplibregl from "maplibre-gl";
+import type { Place } from "@/lib/contract";
+import { shortStationName } from "@/lib/format";
 import { STATION_LAYERS } from "./transit-network";
 
 // A small card with a station's name: on hover with a mouse, on a tap on a phone. It closes
-// on a tap elsewhere or when the map moves. The card has an empty part under the name
-// (`.station-card-more`) for what a later version adds, such as the next departures.
+// on a tap elsewhere or when the map moves. Under the name, "Route here" plans a route to the
+// station, and an empty part (`.station-card-more`) waits for what a later version adds, such
+// as the next departures.
 
 /** A tap this close to a sign counts: the signs are small for a finger. */
 const TAP_SLOP_PX = 12;
@@ -14,8 +17,13 @@ export interface StationCardContent {
   kind: string;
 }
 
-/** The card's element; `more` is where extra content goes, empty for now. */
-export function stationCardElement({ name, kind }: StationCardContent): { root: HTMLElement; more: HTMLElement } {
+/** The station as a destination, under its short name. */
+export function stationPlace(name: string, [lon, lat]: [number, number]): Place {
+  return { id: `station:${lon.toFixed(5)},${lat.toFixed(5)}`, kind: "stop", name: shortStationName(name), lat, lon };
+}
+
+/** The card's element; `more` is where extra content goes, empty for now. Without `onRoute`, no "Route here". */
+export function stationCardElement({ name, kind }: StationCardContent, onRoute?: () => void): { root: HTMLElement; more: HTMLElement } {
   const root = document.createElement("div");
   root.className = "station-card";
   const title = document.createElement("div");
@@ -30,9 +38,18 @@ export function stationCardElement({ name, kind }: StationCardContent): { root: 
   const label = document.createElement("b");
   label.textContent = name;
   title.append(label);
+  root.append(title);
+  if (onRoute) {
+    const route = document.createElement("button");
+    route.type = "button";
+    route.className = "station-card-route";
+    route.textContent = "Route here";
+    route.addEventListener("click", onRoute);
+    root.append(route);
+  }
   const more = document.createElement("div");
   more.className = "station-card-more";
-  root.append(title, more);
+  root.append(more);
   return { root, more };
 }
 
@@ -46,8 +63,11 @@ function stationAt(map: maplibregl.Map, point: maplibregl.Point, slop: number): 
   return map.queryRenderedFeatures(box, { layers })[0];
 }
 
-/** Station cards on hover and tap. Call once the transit network layers exist. */
-export function addStationCards(map: maplibregl.Map) {
+/**
+ * Station cards on hover and tap. Call once the transit network layers exist. `routeTo` gives
+ * what "Route here" does at the time of the tap; without it (on a trip), the card has no button.
+ */
+export function addStationCards(map: maplibregl.Map, routeTo: () => ((station: Place) => void) | undefined) {
   const popup = new maplibregl.Popup({
     closeButton: false,
     closeOnClick: false,
@@ -64,10 +84,17 @@ export function addStationCards(map: maplibregl.Map) {
     const { name, kind } = feature.properties as { name?: unknown; kind?: unknown };
     if (typeof name !== "string" || typeof kind !== "string") return;
     const at = (feature.geometry as GeoJSON.Point).coordinates as [number, number];
-    const key = `${name}@${at.join(",")}`;
+    const onRoute = routeTo();
+    const key = `${name}@${at.join(",")}:${onRoute ? "route" : ""}`;
     popup.setLngLat(at);
     if (shown !== key || !popup.isOpen()) {
-      popup.setDOMContent(stationCardElement({ name, kind }).root);
+      const route = onRoute
+        ? () => {
+            hide();
+            routeTo()?.(stationPlace(name, at));
+          }
+        : undefined;
+      popup.setDOMContent(stationCardElement({ name, kind }, route).root);
       shown = key;
     }
     if (!popup.isOpen()) popup.addTo(map);
