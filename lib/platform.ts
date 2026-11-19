@@ -5,7 +5,7 @@
 import type { Leg, LegPlace } from "./contract";
 
 /** Trains, whose platforms are numbered; a tram or bus stop's "Pos. 2" is left out. */
-const PLATFORM_MODES = new Set(["SUBURBAN", "SUBWAY", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL"]);
+export const PLATFORM_MODES = new Set(["SUBURBAN", "SUBWAY", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL"]);
 
 /** "2 (U8)" → "2": the line is on its badge already. Empty → undefined. */
 export function cleanTrack(value: unknown): string | undefined {

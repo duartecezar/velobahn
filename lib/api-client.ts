@@ -127,7 +127,7 @@ const TRAIN_STATUS_WAIT_MS = 4000;
  * server). Never throws: a failure, a slow answer or no match is "unknown", and the app
  * carries on as before.
  */
-export async function trainStatus(leg: Leg): Promise<TrainCheck> {
+export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "check"): Promise<TrainCheck> {
   const product = bvgProduct(leg.transitMode);
   if (USE_MOCK || !product || !leg.lineName) return { status: "unknown" };
   const params = new URLSearchParams({
@@ -137,6 +137,8 @@ export async function trainStatus(leg: Leg): Promise<TrainCheck> {
     time: leg.scheduledStartTime ?? leg.startTime,
     product,
     ...(leg.headsign ? { headsign: leg.headsign } : {}),
+    // A platform for an opened route card, counted apart from the cancellation checks.
+    ...(purpose === "platform" ? { for: "platform" } : {}),
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRAIN_STATUS_WAIT_MS);
