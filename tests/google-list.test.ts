@@ -1,7 +1,7 @@
 // Reading a shared Google Maps list, and adding it to ours. All places here are made up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { listDataUrl, ListFormatError, parseGoogleList, parseListLink } from "../lib/google-list";
+import { listDataUrl, ListFormatError, listLinkUrl, parseGoogleList, parseListLink } from "../lib/google-list";
 import { addToList, importedEntry, NO_SAVED_PLACES, putList } from "../lib/saved-places";
 
 const ID = "AbCdEfGhIjKlMnOpQrStUv12";
@@ -27,12 +27,18 @@ function answer(places: unknown[], name: unknown = "Test list", emoji: unknown =
 test("links: short links and list URLs are accepted, anything else is not", () => {
   assert.deepEqual(parseListLink("https://maps.app.goo.gl/AbC123xyz?g_st=i"), { short: "https://maps.app.goo.gl/AbC123xyz" });
   assert.deepEqual(parseListLink(`Look at my list: https://maps.app.goo.gl/AbC123xyz thanks`), { short: "https://maps.app.goo.gl/AbC123xyz" });
+  // What Google's Share pastes: the list's name and owner, then the link.
+  assert.deepEqual(parseListLink("Bars to try · Anna https://maps.app.goo.gl/AbC123xyz?g_st=ic"), { short: "https://maps.app.goo.gl/AbC123xyz" });
+  // Without a scheme, over http, closing a sentence, or after another link: the list link, as https.
+  assert.deepEqual(parseListLink("maps.app.goo.gl/AbC123xyz"), { short: "https://maps.app.goo.gl/AbC123xyz" });
+  assert.deepEqual(parseListLink("http://maps.app.goo.gl/AbC123xyz."), { short: "https://maps.app.goo.gl/AbC123xyz" });
+  assert.deepEqual(parseListLink("See https://example.com/x and (https://maps.app.goo.gl/AbC123xyz)"), { short: "https://maps.app.goo.gl/AbC123xyz" });
   assert.deepEqual(parseListLink(`https://www.google.com/maps/placelists/list/${ID}?shh=CAE`), { id: ID });
   assert.deepEqual(parseListLink(`https://www.google.com/maps/@/data=!3m1!4b1!4m2!11m1!2s${ID}!18m1!1e1`), { id: ID });
   for (const bad of [
     "",
     "not a link",
-    "http://maps.app.goo.gl/AbC123xyz",
+    "Bars to try · Anna",
     "https://maps.app.goo.gl.evil.example/AbC123xyz",
     "https://example.com/maps/placelists/list/" + ID,
     "https://www.google.com/search?q=maps",
@@ -40,6 +46,14 @@ test("links: short links and list URLs are accepted, anything else is not", () =
     "https://maps.app.goo.gl/AbC/more/path",
   ]) {
     assert.equal(parseListLink(bad), null, bad);
+  }
+});
+
+test("only the link is sent on, and it reads back the same", () => {
+  for (const pasted of ["Bars to try · Anna https://maps.app.goo.gl/AbC123xyz?g_st=ic", `https://www.google.com/maps/placelists/list/${ID}?shh=CAE`]) {
+    const link = parseListLink(pasted)!;
+    assert.ok(!listLinkUrl(link).includes("Anna"));
+    assert.deepEqual(parseListLink(listLinkUrl(link)), link);
   }
 });
 

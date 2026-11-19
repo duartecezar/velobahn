@@ -1,12 +1,12 @@
 // Saved places live only in this browser's localStorage (docs/decisions.md P10).
-// Home and Work stand alone, and so do School and Gym once switched on; own places have a
+// Home stands alone, and so do Work, School and Gym once switched on; own places have a
 // name and an icon, and can be in a list.
 
 import type { Place } from "./contract";
 
 export type SavedSlot = "home" | "work" | "school" | "gym";
-/** Fixed places beyond Home and Work, off until switched on in Saved places. */
-export type OptionalSlot = Exclude<SavedSlot, "home" | "work">;
+/** Fixed places beyond Home, off until switched on in Saved places. Work too: some work in many places, and keep a list for them. */
+export type OptionalSlot = Exclude<SavedSlot, "home">;
 
 export interface SavedPlace {
   /** The slot's name ("home", "work", "school", "gym") for fixed places. */
@@ -39,7 +39,7 @@ export const NO_SAVED_PLACES: SavedPlaces = { places: [], lists: [] };
 
 export const SLOTS: SavedSlot[] = ["home", "work", "school", "gym"];
 /** School covers university too: the places someone rides to week after week, as Apple Maps' School. */
-export const OPTIONAL_SLOTS: OptionalSlot[] = ["school", "gym"];
+export const OPTIONAL_SLOTS: OptionalSlot[] = ["work", "school", "gym"];
 export const SLOT_NAME: Record<SavedSlot, string> = { home: "Home", work: "Work", school: "School", gym: "Gym" };
 export const SLOT_ICON: Record<SavedSlot, string> = { home: "🏠", work: "💼", school: "🎓", gym: "🏋️" };
 
@@ -47,7 +47,7 @@ export function isSlot(id: string): id is SavedSlot {
   return (SLOTS as string[]).includes(id);
 }
 
-/** The fixed places in use: Home, Work and the optional ones switched on. */
+/** The fixed places in use: Home and the optional ones switched on. */
 export function activeSlots(saved: SavedPlaces): SavedSlot[] {
   return SLOTS.filter((slot) => !(OPTIONAL_SLOTS as SavedSlot[]).includes(slot) || saved.shownSlots?.includes(slot as OptionalSlot));
 }
@@ -59,9 +59,11 @@ export function showSlot(saved: SavedPlaces, slot: OptionalSlot, shown: boolean)
 }
 export const DEFAULT_ICON = "⭐";
 
-const STORAGE_KEY = "bike-project:saved-places:v2";
-// v1 held only { home?: Place, work?: Place }. It stays in place as a backup: v2 wins once it exists.
-const OLD_STORAGE_KEY = "bike-project:saved-places:v1";
+const STORAGE_KEY = "bike-project:saved-places:v3";
+// v2 had Work always on; v1 held only { home?: Place, work?: Place }. Each older one stays in
+// place as a backup: the newest wins once it exists.
+const V2_STORAGE_KEY = "bike-project:saved-places:v2";
+const V1_STORAGE_KEY = "bike-project:saved-places:v1";
 
 function graphemes(text: string): string[] {
   if (typeof Intl.Segmenter !== "function") return Array.from(text);
@@ -118,7 +120,18 @@ export function parseSavedPlaces(v: unknown): SavedPlaces | null {
   return { ...fixed, ...(shown.length > 0 ? { shownSlots: shown } : {}), places, lists };
 }
 
-/** v1 → v2. Null if v1 holds nothing usable. */
+/** Work was always on before it could be switched off: it stays on where it has an address, and starts off where it hasn't. */
+function keepWorkOn(saved: SavedPlaces): SavedPlaces {
+  return saved.work ? showSlot(saved, "work", true) : saved;
+}
+
+/** v2 → v3. Null if v2 isn't there or is unreadable. */
+export function migrateV2(v: unknown): SavedPlaces | null {
+  const parsed = parseSavedPlaces(v);
+  return parsed && keepWorkOn(parsed);
+}
+
+/** v1 → v3. Null if v1 holds nothing usable. */
 export function migrateV1(v: unknown): SavedPlaces | null {
   if (!isRecord(v)) return null;
   const next: SavedPlaces = { places: [], lists: [] };
@@ -126,7 +139,7 @@ export function migrateV1(v: unknown): SavedPlaces | null {
     const place = parsePlace(v[slot]);
     if (place) next[slot] = { id: slot, name: SLOT_NAME[slot], place };
   }
-  return next.home || next.work ? next : null;
+  return next.home || next.work ? keepWorkOn(next) : null;
 }
 
 function read(key: string): unknown {
@@ -141,7 +154,7 @@ function read(key: string): unknown {
 export function loadSavedPlaces(): SavedPlaces {
   const current = parseSavedPlaces(read(STORAGE_KEY));
   if (current) return current;
-  const migrated = migrateV1(read(OLD_STORAGE_KEY));
+  const migrated = migrateV2(read(V2_STORAGE_KEY)) ?? migrateV1(read(V1_STORAGE_KEY));
   if (migrated) {
     storeSavedPlaces(migrated);
     return migrated;
@@ -157,7 +170,7 @@ export function storeSavedPlaces(saved: SavedPlaces): void {
   }
 }
 
-/** Home, Work and the other fixed places switched on, then own places, list by list; places in no list come last. */
+/** Home and the other fixed places switched on, then own places, list by list; places in no list come last. */
 export function allSaved(saved: SavedPlaces): SavedPlace[] {
   const rank = (e: SavedPlace) => {
     const i = saved.lists.findIndex((l) => l.id === e.listId);

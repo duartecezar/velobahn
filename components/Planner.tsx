@@ -249,6 +249,15 @@ export function Planner() {
     clearResults();
   }
 
+  /** "Route here" on a station's card: from where the user is (or the start already chosen) to the station, found at once. */
+  function routeToStation(station: Place) {
+    const start = from && from.id !== station.id ? from : HERE;
+    setFrom(start);
+    setTo(station);
+    void search(undefined, { from: start, to: station });
+    findRouteRef.current?.scrollIntoView({ block: "nearest" });
+  }
+
   function goToSaved(id: string) {
     const entry = allSaved(saved).find((e) => e.id === id);
     if (!entry) return;
@@ -256,8 +265,10 @@ export function Planner() {
     findRouteRef.current?.scrollIntoView({ block: "nearest" });
   }
 
-  async function search(e?: React.FormEvent) {
+  /** Find route. `ends` are the start and destination when they were just chosen, before the state has them. */
+  async function search(e?: React.FormEvent, ends: { from: Place | null; to: Place | null } = { from, to }) {
     e?.preventDefault();
+    const { from, to } = ends;
     if (!from || !to) {
       // The button always answers: a silent grey button looks broken.
       const missing = to ? "start" : "destination";
@@ -571,6 +582,7 @@ export function Planner() {
         follow={trip && following}
         onUserPan={() => setFollowing(false)}
         onSavedPlace={goToSaved}
+        onRouteToStation={trip ? undefined : routeToStation}
         me={whereIAm}
         focusLeg={trip ? null : focusLeg}
       />

@@ -870,12 +870,17 @@ button.link {
 /* S-Bahn: green circle; U-Bahn: blue square (the Berlin signs, as Google Maps shows them). */
 .mode-sign {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
   font-size: 12px;
   font-weight: 800;
+  line-height: 1;
   color: #ffffff;
+  /* Only the capital letter's own height is centred, not the font's room above and below it,
+     which differs between fonts and left the letter low on the iPhone. */
+  text-box: trim-both cap alphabetic;
 }
 
 .mode-s {
@@ -1499,11 +1504,27 @@ footer {
   margin-left: 2px;
 }
 
+/* "Route here": small, but a finger's height. */
+.station-card-route {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .station-card-more:empty {
   display: none;
 }
 
-/* School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
+/* Work, School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
 .slot-toggles {
   display: flex;
   flex-wrap: wrap;

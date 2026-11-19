@@ -45,25 +45,41 @@ function isGoogleMaps(url: URL): boolean {
   return url.protocol === "https:" && (url.hostname === "www.google.com" || url.hostname === "google.com") && url.pathname.startsWith("/maps");
 }
 
+/** What the user is asked for when the pasted text has no list link in it. */
+export const NO_LIST_LINK = "Paste the link from Share in Google Maps.";
+
+// A Google Maps link anywhere in a text, with or without its scheme. Google's Share pastes the
+// list's name and owner before it ("Bars · Anna https://maps.app.goo.gl/…").
+const MAPS_LINK = /(?:https?:\/\/)?(?:maps\.app\.goo\.gl|(?:www\.)?google\.com\/maps)[^\s<>"']*/gi;
+
 /**
- * The list link in what was pasted, which may have words around it. Only Google Maps
- * links are accepted, so our server can't be used to fetch anything else.
+ * The list link in what was pasted, which may have words around it: the first Google Maps
+ * link that leads to a list. Only those are accepted, so our server can't be used to fetch
+ * anything else; the link is rebuilt as https from its own parts.
  */
 export function parseListLink(text: string): ListLink | null {
-  const found = text.match(/https:\/\/[^\s<>"']+/)?.[0];
-  if (!found) return null;
-  let url: URL;
-  try {
-    url = new URL(found);
-  } catch {
-    return null;
+  for (const [match] of text.matchAll(MAPS_LINK)) {
+    // A full stop or bracket closing the sentence isn't part of the link.
+    const found = match.replace(/[.,;:!?)\]]+$/, "").replace(/^(?:https?:\/\/)?/i, "https://");
+    let url: URL;
+    try {
+      url = new URL(found);
+    } catch {
+      continue;
+    }
+    if (url.hostname === "maps.app.goo.gl" && /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) {
+      // Only the code: whatever else was in the link stays out of our request.
+      return { short: `https://maps.app.goo.gl${url.pathname.replace(/\/$/, "")}` };
+    }
+    const id = listIdFromUrl(url);
+    if (id) return { id };
   }
-  if (url.protocol === "https:" && url.hostname === "maps.app.goo.gl" && /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) {
-    // Only the code: whatever else was in the link stays out of our request.
-    return { short: `https://maps.app.goo.gl${url.pathname.replace(/\/$/, "")}` };
-  }
-  const id = listIdFromUrl(url);
-  return id ? { id } : null;
+  return null;
+}
+
+/** The link itself, rebuilt from what was read out of the pasted text. */
+export function listLinkUrl(link: ListLink): string {
+  return "short" in link ? link.short : `https://www.google.com/maps/placelists/list/${link.id}`;
 }
 
 /** The address that answers with the list's contents. The id is checked, so nothing else gets into the request. */

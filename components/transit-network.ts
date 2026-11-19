@@ -45,9 +45,14 @@ function badge(kinds: ("S" | "U")[]): { width: number; height: number; data: Uin
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
     ctx.font = `800 ${11 * ratio}px system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(kind, x + size / 2, size / 2 + ratio / 2);
+    // The letter's own ink is centred, measured in the font the phone has: "middle" alone
+    // centres the font's whole line, which leaves the letter off centre by a font's taste.
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const ink = ctx.measureText(kind);
+    const left = x + size / 2 - (ink.actualBoundingBoxRight - ink.actualBoundingBoxLeft) / 2;
+    const baseline = size / 2 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2;
+    ctx.fillText(kind, left, baseline);
   });
   const { width, height } = canvas;
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
