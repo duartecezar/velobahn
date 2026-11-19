@@ -8,8 +8,8 @@ export const DAILY_LIMITS = {
   least: 200,
   /** One /plan per trip, on Start, for the history's time saved. */
   compare: 30,
-  /** /stoptimes, only when a train leg is opened, by hand. */
-  departures: 100,
+  /** /stoptimes, only by hand: a train leg opened, or a station tapped on the map. */
+  departures: 150,
   /** Address search, another endpoint, not a route. */
   geocode: 1_000,
 } as const;

@@ -59,6 +59,7 @@ npm run dev        # http://localhost:3000
 - `lib/server/` - server-only Transitous client.
 - `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
 - `lib/profiles.ts` - the three route profiles (Fastest, Least cycling, Most cycling) and how each differs from Fastest.
+- `tests/data/stoptimes-alexanderplatz.json` - one real Transitous departure board at a public station, trimmed to what the station card reads (data sources: https://transitous.org/sources/).
 - `tests/data/plan-mauerpark-charlottenburg.json` - one real Transitous answer between two public places, trimmed to what the profile tests read (data sources: https://transitous.org/sources/).
 - `lib/server/data/cobblestones.json` - the OpenStreetMap ids of Berlin's cobbled streets (© OpenStreetMap contributors, ODbL), rebuilt by hand with `scripts/build-cobblestones.mjs`.
 - `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.

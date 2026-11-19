@@ -10,6 +10,7 @@ import {
   type BikeRouteResponse,
   type CompareRequest,
   type CompareResponse,
+  type Departure,
   type DeparturesRequest,
   type DeparturesResponse,
   type GeocodeRequest,
@@ -25,12 +26,13 @@ import { bvgProduct, type TrainStatus } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
 
+// Without a parameter property, so the tests can load this file with Node's type stripping.
 export class ApiRequestError extends Error {
-  constructor(
-    message: string,
-    readonly code: ApiError["error"]["code"] | "network",
-  ) {
+  readonly code: ApiError["error"]["code"] | "network";
+
+  constructor(message: string, code: ApiError["error"]["code"] | "network") {
     super(message);
+    this.code = code;
   }
 }
 
@@ -63,6 +65,30 @@ export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<Plan
 export async function departures(req: DeparturesRequest, signal?: AbortSignal): Promise<DeparturesResponse> {
   if (USE_MOCK) return { departures: [] };
   return getJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, signal);
+}
+
+/** How long the station card waits for its departures before saying they are unavailable. */
+const STATION_DEPARTURES_WAIT_MS = 8000;
+
+/**
+ * Every train leaving the station around `at`, for the station card. Never throws: a failure,
+ * a slow answer or the day's limit gives null, and the card says the departures are unavailable.
+ */
+export async function stationDepartures(at: LatLon, signal?: AbortSignal): Promise<Departure[] | null> {
+  if (USE_MOCK) return [];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STATION_DEPARTURES_WAIT_MS);
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop);
+  try {
+    const res = await getJson<DeparturesResponse>(`/api/departures?${departuresQuery({ at, time: new Date().toISOString() })}`, controller.signal);
+    return Array.isArray(res?.departures) ? res.departures : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
 /** A shared Google Maps list, read by our server (two requests to Google, started by a tap). */

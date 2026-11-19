@@ -59,7 +59,8 @@ test("departures: a train that doesn't take passengers here is left out, unless 
 });
 
 test("departures: bikes not allowed is kept, and a broken answer gives none", () => {
-  assert.equal(toDepartures({ stopTimes: [stopTime(1, { bikesAllowed: false })] })[0].bikesAllowed, false);
+  const vbb = { source: "de_VBB.gtfs.zip/stop_times.txt:1" };
+  assert.equal(toDepartures({ stopTimes: [stopTime(1, { bikesAllowed: false, ...vbb })] })[0].bikesAllowed, false);
   assert.deepEqual(toDepartures(null), []);
   assert.deepEqual(toDepartures({ stopTimes: [{ routeShortName: "S1" }] }), []);
 });
