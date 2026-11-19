@@ -6,6 +6,8 @@ import {
   geocodeQuery,
   planQuery,
   type ApiError,
+  type BikeRoute,
+  type BikeRouteResponse,
   type CompareRequest,
   type CompareResponse,
   type DeparturesRequest,
@@ -13,6 +15,7 @@ import {
   type GeocodeRequest,
   type GeocodeResponse,
   type ImportListResponse,
+  type LatLon,
   type Leg,
   type PlanRequest,
   type PlanResponse,
@@ -117,5 +120,27 @@ export async function trainStatus(leg: Leg): Promise<TrainStatus> {
     return "unknown";
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** How long the app waits for a way round the cobblestones before showing the options without it. */
+const BIKE_ROUTE_WAIT_MS = 8000;
+
+/** A bike ride round the cobblestones, by BRouter through our server; null on any trouble. */
+export async function bikeRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<BikeRoute | null> {
+  if (USE_MOCK) return null;
+  const params = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}` });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BIKE_ROUTE_WAIT_MS);
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop);
+  try {
+    const { route } = await getJson<BikeRouteResponse>(`/api/bike-route?${params}`, controller.signal);
+    return route ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }

@@ -434,5 +434,6 @@ export function stepText(step: Step): { arrow: string; text: string } {
   if (step.direction === "STAIRS") return { arrow: "⚠", text: "Stairs ahead: push or carry your bike" };
   if (step.direction === "ELEVATOR") return { arrow: "⇅", text: "Take the elevator" };
   const turn = TURN[step.direction] ?? TURN.CONTINUE;
+  if (step.unnamed) return { arrow: turn.arrow, text: step.direction === "DEPART" ? "Head off" : turn.verb.replace(/ onto$/, "") };
   return { arrow: turn.arrow, text: `${turn.verb} ${step.streetName || "the path"}` };
 }

@@ -31,6 +31,7 @@ v0.2.22 (2026-11-18): a history of the trips ridden, with this week's and this m
 v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, and the BVG's own boards are checked on Start and near each station, with a red warning and New route if the train is cancelled.
 v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
+v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
 
 ## Running locally
 
@@ -55,6 +56,7 @@ npm run dev        # http://localhost:3000
 - `components/` - the planner UI and the MapLibre map.
 - `lib/contract.ts` - request/response types shared by the UI and the API routes.
 - `lib/server/` - server-only Transitous client.
+- `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
 - `lib/server/data/cobblestones.json` - the OpenStreetMap ids of Berlin's cobbled streets (© OpenStreetMap contributors, ODbL), rebuilt by hand with `scripts/build-cobblestones.mjs`.
 - `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.
 - `docs/` - design decisions and project documentation (English).

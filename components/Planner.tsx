@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
+import { bikeRoute, compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
+import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
@@ -66,6 +67,9 @@ type Status =
 // Typing?". Only loading the page again clears that history, so after typing Start saves
 // the trip here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
 // Without typing it doesn't reload: a fresh page may only keep the screen on after a tap.
+/** "Bike only" or "Bike + train", remembered on this device. */
+const RIDE_MODE_KEY = "bike-project:ride-mode";
+
 // localStorage, not sessionStorage: an iPhone closes a page left in the background for
 // a while (another app open on the train), and a web app on the home screen then starts
 // a new session, without the trip.
@@ -142,6 +146,8 @@ export function Planner() {
   const [saved, setSaved] = useState<SavedPlaces>(NO_SAVED_PLACES);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
+  // "Bike only": the whole way by bike, no trains. Remembered on this device.
+  const [bikeOnly, setBikeOnly] = useState(false);
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [selected, setSelected] = useState(0);
@@ -192,6 +198,23 @@ export function Planner() {
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
+  useEffect(() => {
+    try {
+      setBikeOnly(localStorage.getItem(RIDE_MODE_KEY) === "bike");
+    } catch {
+      // Storage blocked: bike and train, as by default.
+    }
+  }, []);
+
+  function changeRideMode(only: boolean) {
+    setBikeOnly(only);
+    try {
+      localStorage.setItem(RIDE_MODE_KEY, only ? "bike" : "any");
+    } catch {
+      // Storage blocked: the choice holds until the page closes.
+    }
+    clearResults();
+  }
 
   // Carry on with a trip started before the page loaded (see TRIP_KEY).
   useEffect(() => {
@@ -293,7 +316,7 @@ export function Planner() {
     if (controller.signal.aborted) return;
     if (isHere(from)) setFrom(start);
     if (isHere(to)) setTo(end);
-    const req: PlanRequest = { from: start, to: end };
+    const req: PlanRequest = { from: start, to: end, ...(bikeOnly ? { bikeOnly: true } : {}) };
     if (timeMode !== "now") {
       const date = new Date(timeValue);
       if (Number.isNaN(date.getTime())) {
@@ -303,14 +326,29 @@ export function Planner() {
       req.time = date.toISOString();
       req.arriveBy = timeMode === "arrive";
     }
+    let found: Itinerary[];
     try {
       const res = await plan(req, controller.signal);
+      found = withPlaceNames(res.itineraries, start, end);
       setSelected(0);
-      setStatus({ kind: "done", itineraries: withPlaceNames(res.itineraries, start, end), from: start, to: end });
+      setStatus({ kind: "done", itineraries: found, from: start, to: end });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setStatus({ kind: "error", message: (err as Error).message });
+      return;
     }
+    // Then, for a bike leg with a lot of cobblestones, one more option round them; on any trouble, none.
+    const avoid = legToAvoid(found);
+    if (!avoid) return;
+    const leg = found[avoid.index].legs[avoid.legIndex];
+    const route = await bikeRoute(leg.from, leg.to, controller.signal);
+    // Not after another search, a cleared one, or a started trip: the list must stay as it was.
+    if (!route || controller.signal.aborted || abortRef.current !== controller || tripRef.current) return;
+    const earliest = req.time && !req.arriveBy ? Date.parse(req.time) : Date.now();
+    const option = withFewerCobbles(found[avoid.index], avoid.legIndex, route, earliest);
+    if (!option) return;
+    setStatus({ kind: "done", itineraries: insertAfter(found, avoid.index, option), from: start, to: end });
+    setSelected((s) => (s > avoid.index ? s + 1 : s));
   }
 
   function swap() {
@@ -490,6 +528,23 @@ export function Planner() {
               near={from && isLocated(from) ? from : center}
               planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: from }}
             />
+            <div className="segmented ride-mode" role="radiogroup" aria-label="How">
+              {[
+                { only: false, label: "Bike + train" },
+                { only: true, label: "Bike only" },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={bikeOnly === o.only}
+                  className={bikeOnly === o.only ? "on" : undefined}
+                  onClick={() => changeRideMode(o.only)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
             <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
             <button ref={findRouteRef} type="submit" className="primary" disabled={status.kind === "loading"}>
               {status.kind === "loading" ? "Searching…" : "Find route"}
@@ -499,7 +554,7 @@ export function Planner() {
           <section ref={resultsRef} className="results" aria-live="polite">
             {status.kind === "error" && <p className="error">{status.message}</p>}
             {status.kind === "done" && itineraries.length === 0 && (
-              <p>No route found where every train or bus allows bikes. Try another time.</p>
+              <p>{bikeOnly ? "No bike route found. Try Bike + train." : "No route found where every train or bus allows bikes. Try another time."}</p>
             )}
             {itineraries.length > 0 && (
               <>
@@ -514,7 +569,8 @@ export function Planner() {
                 />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
-                  are (when you search, or when you leave the route) and is not saved by this app.
+                  are (when you search, or when you leave the route) and is not saved by this app. When a ride has a
+                  lot of cobblestones, its start and end also go to BRouter, to find a way round them.
                 </p>
                 <p className="muted small">
                   Times assume 13 km/h, the average cycling speed in Berlin. Bikes are carried only if there is room; prams and
@@ -541,6 +597,10 @@ export function Planner() {
             using{" "}
             <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
               these data sources
+            </a>
+            , ways round cobblestones by{" "}
+            <a href="https://brouter.de/brouter/" target="_blank" rel="noopener">
+              BRouter
             </a>
             . Map and street data ©{" "}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
