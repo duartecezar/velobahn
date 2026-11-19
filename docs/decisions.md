@@ -278,7 +278,7 @@ There is no elevator parameter in the API ✅, and Transitous runs with `elevato
 
 ⚠️ **What this means for us.** Phase 1 keeps the code private and relies on the "light prototype testing" allowance. That is only acceptable for a small personal prototype. We must switch to a self-hosted MOTIS before anyone besides the owner uses the app, or as soon as the prototype is no longer "light". Recommended: ask the Transitous team (on their Matrix channel) to confirm that private personal prototype use is fine.
 
-⚠️ **Request budget.** Each search with trains makes two `/plan` calls (Fastest and Most cycling share one; Least cycling has its own, P3). Our server counts calls, not searches, with a daily limit per kind: 300 main searches, 200 Least cycling calls, 30 time-saved comparisons and 100 departure lists, 630 in all, under the 720 of light use (`lib/server/transitous-limits.ts`). Address search, another endpoint, has its own 1,000. The counters live in the server's memory, so they restart with it.
+⚠️ **Request budget.** Each search with trains makes two `/plan` calls (Fastest and Most cycling share one; Least cycling has its own, P3). Our server counts calls, not searches, with a daily limit per kind: 300 main searches, 200 Least cycling calls, 30 time-saved comparisons and 150 departure lists (train legs and station sheets, from v0.3.1), 680 in all, under the 720 of light use (`lib/server/transitous-limits.ts`). Address search, another endpoint, has its own 1,000. The counters live in the server's memory, so they restart with it.
 
 **Rejected: Google Maps** (Directions/Routes API) ⚠️ (from general knowledge, not re-checked):
 
@@ -432,6 +432,8 @@ Before anyone besides the owner uses it:
   - Plan: ask the Transitous team to confirm; move to a self-hosted MOTIS before any public use.
 - **R3: Timetable data quality.**
   - How accurately the VBB data marks which trips allow bikes was not checked 🔎. A routing-engine setting (`default_bikes_allowed`) also affects this.
+  - ✅ 2026-11-19, station departures: the VBB's own timetable marks S-Bahn, U-Bahn and tram trips as taking bikes, but the regional trains Transitous shows at a station come from the national timetable (DELFI) and all say "no bikes", RE2 and RE3 included, which do take bikes. The station card therefore shows "No bikes" only when the VBB's timetable says so; from DELFI it shows nothing. Route search is not affected: it did use the RE8 with bikes required.
+  - ✅ 2026-11-19, delays against the BVG's own board, at the same minute: at Alexanderplatz 23 of 24 S-Bahn and U-Bahn departures had the same delay, one differed by 1 min; trams differed by up to 2 min. No 20-minute tram delays this time. Cancellations differ: the BVG had one S3 and two M4 trams cancelled that Transitous showed as running (an S3 it had marked cancelled 3 min earlier).
   - The VBB real-time feed has had limited coverage since 2026-06-04 and gets a stricter rate limit on 2026-11-02 🔎.
   - Test: day-time bus legs must never appear in results.
 - **R4: Elevator logic.** Which stations need an elevator, and which elevator serves which platform (T3).
@@ -511,7 +513,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.27** | History as in bike-rental apps: each trip with a small drawing of its trace, and a detail screen with a map. The trace stays on the phone, for the newest 100 trips | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14): done, the bike routing cannot cross a station on foot, an upstream limit. More automated tests for the route and trip logic: 57 (PR #31). The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
 | **v0.3** | The three profiles side by side (P3): Fastest, Least cycling (its own `/plan` call with rides of up to 5 min to and from the trains) and Most cycling (which can be the ride all the way); each card with its label, what differs from Fastest, its cycling minutes and transfers, then "Other options". "Show first" remembered on the device. Two `/plan` calls per search, 630 Transitous calls a day at most | ✅ |
-| **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
+| **v0.3.1** | Departures from the map (below): a tap on a station opens a sheet with its next S-Bahn, U-Bahn and regional trains, with the line, direction, minutes to go, delay, platform, cancellations and whether bikes are allowed (a red "No bikes" only when the VBB's timetable says so, R3), Refresh and Load more. One call per tap, never on hover or during a trip | ✅ |
 | **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. Filter asked for by the owner (2026-11-05): avoid a type of transport (S-Bahn, U-Bahn, regional, tram). To consider: maximum cycling time; a warning about cobblestones (below) | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
 | **v0.6 → v1.0** | Disruption notices, installable on the phone (PWA), cookieless analytics, "Report a problem" link, polish | ✅ |
@@ -630,6 +632,18 @@ As in Google Maps: tap a station to see what leaves next.
 - ⚠️ Some trams showed a real-time departure 20–25 min after the scheduled one. Compare with Google Maps or the BVG before trusting the delays (see R3).
 
 **v0.2.19 first step:** pointing at or tapping a station shows its name in a small card (owner, 2026-11-14). v0.3.1 adds the departures to that card.
+
+**Built in v0.3.1** ✅:
+
+- **Opening:** a tap on an S-Bahn or U-Bahn station opens a sheet over the bottom of the screen, with the name, "Route here" and the next trains. It closes with ×, Escape, or a tap elsewhere on the map. Hovering with a mouse still shows only the small card. During a trip a tap shows the small card, without departures.
+- **The call:** one `/stoptimes` call when the sheet opens, and again only with Refresh. Nothing loads by itself, and nothing loads on hover. It goes through the same `/api/departures` route, cache (1 min) and daily limit as the train legs, now 150 a day. The station has no stop id in our network file, so Transitous gets its point and takes the platforms within 200 m (`center`, `radius=200`, `exactRadius=true`). That covers stations where the S-Bahn and U-Bahn have separate stops.
+- **What it shows:** S-Bahn, U-Bahn and regional trains, as the routes use them; no trams, buses or long-distance trains. The board has 24 departures in the order they really leave: 8 shown, then 8 more with Load more. Not grouped by line, because a big station has more than ten line and direction pairs. Each row has:
+  - the line's sign and colour, and the short direction;
+  - the platform when the timetable has one (U-Bahn and regional trains, not S-Bahn);
+  - a quiet bike icon when bikes are allowed, or a red "No bikes" (see R3 for when that is shown);
+  - minutes to departure ("now", "4 min", or the time after an hour), the timetable time, and the delay in red;
+  - cancelled trains struck through in red.
+- **Failure:** if the call fails or the limit is reached, the sheet says "Departures unavailable" under the name and "Route here".
 
 **To build:** a server route with its own cache and daily limit, like `/plan`; the network file already has every S-Bahn and U-Bahn station with its position. The Transitous usage question (§11, action 3) matters more with every new kind of call.
 
