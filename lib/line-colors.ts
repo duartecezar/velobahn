@@ -60,7 +60,8 @@ function textOn(hex: string): string {
   return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? BLACK : WHITE;
 }
 
-export function lineStyle(leg: Leg): LineStyle {
+/** A leg's line, or a departure's ({ lineName, transitMode, color }). */
+export function lineStyle(leg: Pick<Leg, "lineName" | "transitMode" | "color">): LineStyle {
   const name = (leg.lineName ?? "").replace(/\s+/g, "").toUpperCase();
   if (LINES[name]) return LINES[name];
   if (leg.transitMode === "TRAM") return TRAM;

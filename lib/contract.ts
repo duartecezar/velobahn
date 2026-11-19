@@ -163,11 +163,14 @@ export interface PlanResponse {
 
 // ---------------------------------------------------------------------------
 // GET /api/departures?stopId=<id>&time=<ISO>[&line=<name>][&mode=<MOTIS mode>]
+// GET /api/departures?at=<lat>,<lon>&time=<ISO>  (a station on the map, all its trains)
 // ---------------------------------------------------------------------------
 
 export interface DeparturesRequest {
   /** The boarding stop, as in LegPlace.stopId: one platform, so one direction. */
-  stopId: string;
+  stopId?: string;
+  /** Or a station tapped on the map: every train leaving from around this point (lib/departures.ts). */
+  at?: LatLon;
   /** From when, ISO 8601. */
   time: string;
   /** Only this line, e.g. "S8". */
@@ -180,6 +183,10 @@ export interface DeparturesRequest {
 
 export interface Departure {
   line: string;
+  /** MOTIS transit mode, e.g. "SUBURBAN", for the S or U sign. */
+  mode?: TransitMode;
+  /** Line colour as "#rrggbb" when the feed provides one. */
+  color?: string;
   headsign: string;
   /** ISO 8601, with live data when the feed has it. */
   time: string;
@@ -246,7 +253,9 @@ export interface BikeRouteResponse {
 }
 
 export function departuresQuery(req: DeparturesRequest): string {
-  const params = new URLSearchParams({ stopId: req.stopId, time: req.time });
+  const params = new URLSearchParams({ time: req.time });
+  if (req.stopId) params.set("stopId", req.stopId);
+  if (req.at) params.set("at", formatLatLon(req.at));
   if (req.line) params.set("line", req.line);
   if (req.directionId) params.set("directionId", req.directionId);
   if (req.mode) params.set("mode", req.mode);

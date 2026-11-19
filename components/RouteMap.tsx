@@ -7,7 +7,7 @@ import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColo
 import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
-import { addStationCards } from "./station-card";
+import { addStationCards, type StationTap } from "./station-card";
 import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
@@ -140,6 +140,8 @@ interface Props {
   onSavedPlace?: (id: string) => void;
   /** "Route here" on a station's card; without it, the card has no such button. */
   onRouteToStation?: (station: Place) => void;
+  /** A station tapped on the map (null: a tap elsewhere): its sheet with the next departures. Not during a trip. */
+  onOpenStation?: (station: StationTap | null) => void;
   /** Where the user is, outside a trip: a small blue dot. */
   me?: LonLat | null;
   /** A leg of the route to show on its own; a new count shows it again. */
@@ -206,6 +208,7 @@ export function RouteMap({
   onUserPan,
   onSavedPlace,
   onRouteToStation,
+  onOpenStation,
   me,
   focusLeg,
 }: Props) {
@@ -233,8 +236,20 @@ export function RouteMap({
   showNetworkRef.current = showNetwork;
   const togglesRef = useRef<TogglesControl | null>(null);
   const pitch = () => (view3dRef.current ? PITCH_3D : 0);
-  const latest = useRef({ itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, onRouteToStation, trip });
-  latest.current = { itinerary, alternatives, savedPlaces, onSelect, onCenterChange, onUserPan, onSavedPlace, onRouteToStation, trip };
+  const props = {
+    itinerary,
+    alternatives,
+    savedPlaces,
+    onSelect,
+    onCenterChange,
+    onUserPan,
+    onSavedPlace,
+    onRouteToStation,
+    onOpenStation,
+    trip,
+  };
+  const latest = useRef(props);
+  latest.current = props;
 
   /** What the network and railways look like now; while riding, the rider's line stands out. */
   function applyLines(map: maplibregl.Map) {
@@ -381,7 +396,11 @@ export function RouteMap({
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
       }
       addTransitNetwork(map, "route-alt");
-      addStationCards(map, () => latest.current.onRouteToStation);
+      addStationCards(
+        map,
+        () => latest.current.onRouteToStation,
+        () => latest.current.onOpenStation,
+      );
       addSavedPlacesLayer(map, "route-alt");
       setSavedPlaces(map, latest.current.savedPlaces ?? []);
       map.on("click", SAVED_PLACES_LAYER, (e) => {

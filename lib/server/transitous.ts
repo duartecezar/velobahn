@@ -16,7 +16,7 @@ import type {
   PlanResponse,
   TransitStop,
 } from "@/lib/contract";
-import { toDepartures } from "@/lib/departures";
+import { STATION_DEPARTURES, STATION_MODES, STATION_RADIUS_M, stationBoard, toDepartures } from "@/lib/departures";
 import { withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
 import { DAILY_LIMITS } from "@/lib/server/transitous-limits";
@@ -536,13 +536,18 @@ export async function withoutBike(request: CompareRequest): Promise<CompareRespo
   return response;
 }
 
+/**
+ * The next departures: of one line from one platform (a train leg opened), or of every train
+ * at a station tapped on the map (`at`). Both share the cache and the daily limit.
+ */
 export async function departures(request: DeparturesRequest): Promise<DeparturesResponse> {
+  if (request.at) return stationDepartures(request.at, request.time);
   const key = `departures:${request.stopId}:${request.time}:${request.line ?? ""}:${request.directionId ?? ""}:${request.mode ?? ""}`;
   const cached = getCached<DeparturesResponse>(key);
   if (cached) return cached;
 
   const params = new URLSearchParams({
-    stopId: request.stopId,
+    stopId: request.stopId ?? "",
     time: request.time,
     n: "10",
     window: String(DEPARTURES_WINDOW_S),
@@ -550,6 +555,30 @@ export async function departures(request: DeparturesRequest): Promise<Departures
   });
   const raw = await fetchJson(`/api/v6/stoptimes?${params}`, "departures");
   const response: DeparturesResponse = { departures: toDepartures(raw, request.line, request.directionId) };
+  setCached(key, response, DEPARTURES_TTL_MS);
+  return response;
+}
+
+/**
+ * Every train leaving a station on the map, by its point: the station has no stop id in our
+ * network file, so Transitous takes the platforms within 200 m of it.
+ */
+async function stationDepartures(at: LatLon, time: string): Promise<DeparturesResponse> {
+  const center = `${rounded(at.lat, 5)},${rounded(at.lon, 5)}`;
+  const key = `station:${center}:${time}`;
+  const cached = getCached<DeparturesResponse>(key);
+  if (cached) return cached;
+
+  const params = new URLSearchParams({
+    center,
+    radius: String(STATION_RADIUS_M),
+    exactRadius: "true",
+    time,
+    n: String(STATION_DEPARTURES),
+    mode: STATION_MODES,
+  });
+  const raw = await fetchJson(`/api/v6/stoptimes?${params}`, "departures");
+  const response: DeparturesResponse = { departures: stationBoard(raw) };
   setCached(key, response, DEPARTURES_TTL_MS);
   return response;
 }
