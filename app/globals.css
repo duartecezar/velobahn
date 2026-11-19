@@ -870,12 +870,17 @@ button.link {
 /* S-Bahn: green circle; U-Bahn: blue square (the Berlin signs, as Google Maps shows them). */
 .mode-sign {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
   font-size: 12px;
   font-weight: 800;
+  line-height: 1;
   color: #ffffff;
+  /* Only the capital letter's own height is centred, not the font's room above and below it,
+     which differs between fonts and left the letter low on the iPhone. */
+  text-box: trim-both cap alphabetic;
 }
 
 .mode-s {
