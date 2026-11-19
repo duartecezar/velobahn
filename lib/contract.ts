@@ -4,6 +4,7 @@
 // change this file first and then both ends.
 
 import type { ImportedList } from "./google-list";
+import type { Profile, VsFastest } from "./profiles";
 
 export interface LatLon {
   lat: number;
@@ -45,7 +46,7 @@ export interface GeocodeResponse {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/plan?from=<lat>,<lon>&to=<lat>,<lon>[&time=<ISO>][&arriveBy=true][&bikeOnly=true]
+// GET /api/plan?from=<lat>,<lon>&to=<lat>,<lon>[&time=<ISO>][&arriveBy=true][&bikeOnly=true][&profiles=true]
 // ---------------------------------------------------------------------------
 
 export interface PlanRequest {
@@ -57,6 +58,8 @@ export interface PlanRequest {
   arriveBy?: boolean;
   /** If true, only the ride all the way by bike, without trains. */
   bikeOnly?: boolean;
+  /** If true, also the Least cycling search (a second call to Transitous; lib/profiles.ts). Not with bikeOnly. */
+  profiles?: boolean;
 }
 
 /** How the rider moves on a leg. WALK means pushing the bike (transfers). */
@@ -145,11 +148,17 @@ export interface Itinerary {
     /** How much longer the whole trip takes than the option it comes from. */
     extraSec: number;
   };
+  /** Added by the app: the profiles this option is, e.g. Fastest (lib/profiles.ts). */
+  profiles?: Profile[];
+  /** Added by the app: how this profile's option differs from Fastest. */
+  vsFastest?: VsFastest;
 }
 
 export interface PlanResponse {
   /** Sorted by arrival time (earliest first). May be empty. */
   itineraries: Itinerary[];
+  /** With `profiles`: the options with short rides to and from the trains. Absent when that search failed. */
+  leastCycling?: Itinerary[];
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +222,7 @@ export function planQuery(req: PlanRequest): string {
   if (req.time) params.set("time", req.time);
   if (req.arriveBy) params.set("arriveBy", "true");
   if (req.bikeOnly) params.set("bikeOnly", "true");
+  if (req.profiles) params.set("profiles", "true");
   return params.toString();
 }
 
