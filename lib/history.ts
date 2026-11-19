@@ -1,9 +1,11 @@
-// Trip history: where the rider went, when, how far by bike and by train, and the time the
-// bike saved. It shows where the owner has been, so it stays in this browser's localStorage
-// only, like saved places (docs/decisions.md P10); nothing of it is sent anywhere.
+// Trip history: where the rider went, when, how far by bike and by train, the time the bike
+// saved, and the trace of the way taken. It shows where the owner has been, so it stays in
+// this browser's localStorage only, like saved places (docs/decisions.md P10); nothing of it
+// is sent anywhere.
 
 import type { Itinerary, Leg } from "./contract";
-import { cumulativeDistances, distanceM, type LonLat } from "./geo";
+import { cumulativeDistances, distanceM, lineUpTo, simplify, type LonLat } from "./geo";
+import { lineStyle } from "./line-colors";
 
 /** A fix less precise than this doesn't count towards the distance ridden (as for leaving the route). */
 const PRECISE_FIX_M = 50;
@@ -20,6 +22,13 @@ export const MIN_BIKE_M = 300;
 export const MIN_TRANSIT_M = 1000;
 /** The newest trips kept; older ones go first. */
 const MAX_RECORDS = 500;
+/** Only the newest trips keep their trace; older ones keep their numbers. */
+export const MAX_TRACKS = 100;
+/** A finished trace: points closer than this to the simplified line go, and at most this many stay. */
+const TRACK_TOLERANCE_M = 10;
+export const TRACK_MAX_POINTS = 300;
+/** While riding, the trace is simplified once it grows past this, to keep the trip's storage small. */
+const LOG_TRACK_MAX_POINTS = 2000;
 const STORAGE_KEY = "bike-project:history:v1";
 
 /** One train or bus leg ridden, whole or in part. */
@@ -31,6 +40,12 @@ export interface RiddenLine {
   m: number;
   min: number;
 }
+
+/** A piece of a trip's trace: by bike from the GPS, or by train along its planned line, in the line's colour. */
+export type TrackPart = { kind: "bike"; points: LonLat[] } | { kind: "train"; line: string; color: string; points: LonLat[] };
+
+/** While riding, a train piece remembers its leg, to cut it where the rider got off. */
+type LogPart = TrackPart & { key?: string };
 
 /** A trip being ridden, kept with the trip so a reload doesn't lose it. */
 export interface TripLog {
@@ -44,6 +59,8 @@ export interface TripLog {
   lines: RiddenLine[];
   /** Minutes without a bike, for the time saved: undefined until asked, null if unknown. */
   withoutBikeMin?: number | null;
+  /** The way taken so far; absent in a trip started before traces were kept. */
+  track?: LogPart[];
 }
 
 export interface TripRecord {
@@ -61,6 +78,8 @@ export interface TripRecord {
   lines: string[];
   /** Minutes the bike saved against public transport and walking; negative if it cost time. Unknown when absent. */
   savedMin?: number;
+  /** The way taken, simplified; absent for older trips and beyond the newest MAX_TRACKS. */
+  track?: TrackPart[];
 }
 
 export function startLog(from: string, to: string, nowMs: number): TripLog {
@@ -104,6 +123,44 @@ export interface LogFix {
  * too fast for a bike; at bike speed the rider rode instead, and it counts as riding.
  */
 export function logFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
+  const next = countFix(log, itinerary, fix);
+  if (next === log) return log;
+  // The trace follows what was counted: trains newly ridden along their line, then the fix if it counted as riding.
+  let track = withTrains(log.track ?? [], itinerary, log.lines, next.lines);
+  if (next.anchor && next.anchor !== log.anchor && next.anchor.at === fix.at) {
+    const last = track[track.length - 1];
+    const riding = next.bikeM > log.bikeM;
+    if (riding && last?.kind === "bike") track = [...track.slice(0, -1), { ...last, points: [...last.points, fix.at] }];
+    else if (riding && log.anchor) track = [...track, { kind: "bike", points: [log.anchor.at, fix.at] }];
+    else track = [...track, { kind: "bike", points: [fix.at] }];
+  }
+  if (track.reduce((n, part) => n + (part.kind === "bike" ? part.points.length : 0), 0) > LOG_TRACK_MAX_POINTS) {
+    track = track.map((part) => (part.kind === "bike" ? { ...part, points: simplify(part.points, TRACK_TOLERANCE_M) } : part));
+  }
+  return { ...next, track };
+}
+
+/** Train pieces for the lines first ridden with this fix, in the order of the trip. */
+function withTrains(track: LogPart[], itinerary: Itinerary, before: RiddenLine[], after: RiddenLine[]): LogPart[] {
+  const added = after.filter((l) => !before.some((b) => b.key === l.key));
+  const parts = added.flatMap((l): LogPart[] => {
+    const leg = itinerary.legs.find((x) => x.mode === "TRANSIT" && lineKey(x) === l.key);
+    return leg
+      ? [
+          {
+            kind: "train",
+            key: l.key,
+            line: l.line,
+            color: lineStyle(leg).bg,
+            points: leg.geometry,
+          },
+        ]
+      : [];
+  });
+  return parts.length > 0 ? [...track, ...parts] : track;
+}
+
+function countFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
   const leg = itinerary.legs[fix.legIndex];
   if (!leg) return log;
   const passed = itinerary.legs.slice(0, fix.legIndex).filter((l) => l.mode === "TRANSIT");
@@ -131,7 +188,12 @@ export function logFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog
   const seconds = (fix.ms - anchor.ms) / 1000;
   const byBike = seconds > 0 && moved / seconds <= (seconds > LONG_GAP_S ? MAX_BIKE_AVERAGE_MPS : MAX_BIKE_MPS);
   if (!byBike) lines = unseen.reduce((acc, l) => rideLine(acc, l, 1), lines);
-  return { ...log, lines, bikeM: byBike ? log.bikeM + moved : log.bikeM, anchor: { at: fix.at, ms: fix.ms } };
+  return {
+    ...log,
+    lines,
+    bikeM: byBike ? log.bikeM + moved : log.bikeM,
+    anchor: { at: fix.at, ms: fix.ms },
+  };
 }
 
 /**
@@ -156,7 +218,43 @@ export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: str
     transitMin: log.lines.reduce((sum, l) => sum + l.min, 0),
     lines: [...new Set(log.lines.filter((l) => l.m > 0).map((l) => l.line))],
     ...(savedMin !== undefined ? { savedMin } : {}),
+    ...withTrack(finishTrack(log.track ?? [], log.lines)),
   };
+}
+
+const withTrack = (track: TrackPart[]) => (track.length > 0 ? { track } : {});
+const round5 = ([lon, lat]: LonLat): LonLat => [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5];
+
+/**
+ * The trace to keep: each train cut where the rider got off, pieces of a single point left
+ * out, then simplified until at most TRACK_MAX_POINTS remain, to about a metre.
+ */
+export function finishTrack(track: LogPart[], lines: RiddenLine[]): TrackPart[] {
+  const parts = track
+    .map((part): TrackPart => {
+      if (part.kind === "bike") return { kind: "bike", points: part.points };
+      const ridden = lines.find((l) => l.key === part.key)?.m ?? 0;
+      return {
+        kind: "train",
+        line: part.line,
+        color: part.color,
+        points: lineUpTo(part.points, ridden),
+      };
+    })
+    .filter((part) => part.points.length >= 2);
+  let tolerance = TRACK_TOLERANCE_M;
+  let simple = parts.map((part) => ({
+    ...part,
+    points: simplify(part.points, tolerance),
+  }));
+  while (simple.reduce((n, part) => n + part.points.length, 0) > TRACK_MAX_POINTS) {
+    tolerance *= 1.5;
+    simple = parts.map((part) => ({
+      ...part,
+      points: simplify(part.points, tolerance),
+    }));
+  }
+  return simple.map((part) => ({ ...part, points: part.points.map(round5) }));
 }
 
 export interface Totals {
@@ -195,11 +293,16 @@ export function totalsSince(records: TripRecord[], fromMs: number): Totals {
   };
 }
 
-/** Newest first, at most MAX_RECORDS. */
+/** Newest first, at most MAX_RECORDS; only the newest MAX_TRACKS keep their trace. */
 export function addRecord(records: TripRecord[], record: TripRecord): TripRecord[] {
   return [record, ...records.filter((r) => r.id !== record.id)]
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-    .slice(0, MAX_RECORDS);
+    .slice(0, MAX_RECORDS)
+    .map((r, i) => (i < MAX_TRACKS || !r.track ? r : withoutTrack(r)));
+}
+
+function withoutTrack({ track: _track, ...rest }: TripRecord): TripRecord {
+  return rest;
 }
 
 function parseRecord(v: unknown): TripRecord | null {
@@ -230,7 +333,42 @@ function parseRecord(v: unknown): TripRecord | null {
     transitMin: r.transitMin!,
     lines: Array.isArray(r.lines) ? r.lines.filter((l): l is string => typeof l === "string") : [],
     ...(num(r.savedMin) ? { savedMin: r.savedMin } : {}),
+    ...withTrack(parseTrack(r.track)),
   };
+}
+
+const isPoint = (p: unknown): p is LonLat =>
+  Array.isArray(p) &&
+  p.length === 2 &&
+  typeof p[0] === "number" &&
+  typeof p[1] === "number" &&
+  Math.abs(p[0]) <= 180 &&
+  Math.abs(p[1]) <= 90;
+
+/** A damaged piece of a trace is dropped; the rest stays. */
+function parseTrack(v: unknown): TrackPart[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((part): TrackPart[] => {
+    const p = part as Partial<{
+      kind: unknown;
+      line: unknown;
+      color: unknown;
+      points: unknown;
+    }> | null;
+    const points = Array.isArray(p?.points) ? p.points.filter(isPoint) : [];
+    if (points.length < 2) return [];
+    if (p?.kind === "bike") return [{ kind: "bike", points }];
+    if (p?.kind !== "train") return [];
+    const color = typeof p.color === "string" && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#6b7280";
+    return [
+      {
+        kind: "train",
+        line: typeof p.line === "string" ? p.line : "Train",
+        color,
+        points,
+      },
+    ];
+  });
 }
 
 /** Damaged entries are dropped one at a time. */
@@ -246,12 +384,25 @@ export function loadHistory(): TripRecord[] {
   }
 }
 
-export function storeHistory(records: TripRecord[]): void {
-  try {
-    if (records.length === 0) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // Storage blocked: the history just won't persist.
+/**
+ * Writes the history. When the browser's storage is full, the oldest traces go first, one at
+ * a time, until it fits: the trips and their numbers stay. Answers what was written, or the
+ * records as they were if nothing could be (storage blocked).
+ */
+export function storeHistory(records: TripRecord[], storage?: Pick<Storage, "setItem" | "removeItem">): TripRecord[] {
+  let kept = records;
+  for (;;) {
+    try {
+      const store = storage ?? localStorage;
+      if (kept.length === 0) store.removeItem(STORAGE_KEY);
+      else store.setItem(STORAGE_KEY, JSON.stringify(kept));
+      return kept;
+    } catch {
+      const oldest = kept.findLastIndex((r) => r.track);
+      // Nothing left to give up, or storage blocked: the history just won't persist.
+      if (oldest === -1) return records;
+      kept = kept.map((r, i) => (i === oldest ? withoutTrack(r) : r));
+    }
   }
 }
 

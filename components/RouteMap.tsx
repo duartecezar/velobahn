@@ -12,7 +12,7 @@ import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } fr
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
-const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+export const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const ROAD_SHIELDS = ["highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us"];
 export const BERLIN: [number, number] = [13.405, 52.52];
 

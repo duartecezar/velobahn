@@ -154,3 +154,50 @@ export function turnAt(line: LonLat[], i: number): string {
   if (a < 135) return side;
   return `HARD_${side}`;
 }
+
+/**
+ * The line with fewer points (Douglas–Peucker): every dropped point lies within `toleranceM`
+ * of the line that is kept. Ends always stay.
+ */
+export function simplify(line: LonLat[], toleranceM: number): LonLat[] {
+  if (line.length <= 2) return line;
+  // Metres on a flat local map: plenty for the size of a city.
+  const kx = 111_320 * Math.cos(toRad(line[0][1]));
+  const ky = 110_540;
+  const xy = line.map(([lon, lat]) => [lon * kx, lat * ky]);
+  const away = (p: number[], a: number[], b: number[]) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  };
+  const keep = new Array<boolean>(line.length).fill(false);
+  keep[0] = keep[line.length - 1] = true;
+  const spans: [number, number][] = [[0, line.length - 1]];
+  while (spans.length > 0) {
+    const [a, b] = spans.pop()!;
+    let far = -1;
+    let farM = toleranceM;
+    for (let i = a + 1; i < b; i++) {
+      const d = away(xy[i], xy[a], xy[b]);
+      if (d > farM) [far, farM] = [i, d];
+    }
+    if (far !== -1) {
+      keep[far] = true;
+      spans.push([a, far], [far, b]);
+    }
+  }
+  return line.filter((_, i) => keep[i]);
+}
+
+/** The first `m` metres of the line; the whole line if it is shorter. */
+export function lineUpTo(line: LonLat[], m: number): LonLat[] {
+  const along = cumulativeDistances(line);
+  if (m >= along[along.length - 1]) return line;
+  const i = along.findIndex((d) => d > m);
+  if (i <= 0) return line.slice(0, 1);
+  const t = (m - along[i - 1]) / (along[i] - along[i - 1]);
+  const [a, b] = [line[i - 1], line[i]];
+  return [...line.slice(0, i), [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]];
+}
