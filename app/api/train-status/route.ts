@@ -21,6 +21,8 @@ export async function GET(request: Request) {
   const time = params.get("time") ?? "";
   const product = params.get("product") ?? "";
   const headsign = params.get("headsign") ?? undefined;
+  // "platform": a route card opened, for a train leg Transitous has no platform for; its own daily limit.
+  const purpose = params.get("for") === "platform" ? "platform" : "check";
   const planned = Date.parse(time);
   if (!at || !line || line.length > 20 || station.length > 120 || (headsign?.length ?? 0) > 120 || !PRODUCTS.has(product)) {
     return error(400, "bad_request", "at, line, time and product are required");
@@ -30,7 +32,7 @@ export async function GET(request: Request) {
   }
   let check: TrainCheck = { status: "unknown" };
   try {
-    check = await trainStatus({ lat: at.lat, lon: at.lon, station, line, time, headsign, product });
+    check = await trainStatus({ lat: at.lat, lon: at.lon, station, line, time, headsign, product }, purpose);
   } catch {
     // Unknown, as for any other trouble.
   }

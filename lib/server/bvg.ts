@@ -1,5 +1,6 @@
 import "server-only";
 
+import { dailyLimit } from "@/lib/daily-limit";
 import { USER_AGENT } from "@/lib/server/app";
 import { checkOf, findOurTrain, pickStop, type BvgDeparture, type BvgStop, type TrainCheck } from "@/lib/train-status";
 
@@ -13,12 +14,19 @@ const TIMEOUT_MS = 1800;
 /** A station's stop id doesn't change: kept a day. */
 const STOP_TTL_MS = 24 * 3600_000;
 const DEPARTURES_TTL_MS = 60_000;
-/** Requests to the BVG a day: a check is one or two, on Start and once per train near the station. */
-const BVG_DAILY_LIMIT = 300;
+/**
+ * Requests to the BVG a day, per purpose. "check": whether the train runs, one or two per
+ * check, on Start and once per train near the station. "platform": the platform of a train
+ * leg Transitous has none for, when its route card is opened.
+ */
+export const BVG_DAILY_LIMITS = { check: 300, platform: 200 };
+export type BvgPurpose = keyof typeof BVG_DAILY_LIMITS;
+/** An opened card's platform, kept this long: closing and opening the card asks nothing. */
+const PLATFORM_TTL_MS = 2 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
 
 const cache = new Map<string, { value: unknown; expiresAt: number }>();
-const counter = { day: "", count: 0 };
+const limit = dailyLimit(BVG_DAILY_LIMITS);
 
 function cached<T>(key: string): T | undefined {
   const entry = cache.get(key);
@@ -32,13 +40,11 @@ function keep(key: string, value: unknown, ttlMs: number) {
   while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string);
 }
 
-/** Null on any failure, a timeout or the daily limit. */
-async function bvg(path: string): Promise<unknown | null> {
-  const today = new Date().toISOString().slice(0, 10);
-  if (counter.day !== today) Object.assign(counter, { day: today, count: 0 });
-  if (counter.count >= BVG_DAILY_LIMIT) return null;
-  counter.count += 1;
-  console.info(`[bvg] call #${counter.count} today (cache miss)`);
+/** Null on any failure, a timeout or the purpose's daily limit. */
+async function bvg(path: string, purpose: BvgPurpose): Promise<unknown | null> {
+  const number = limit.take(purpose);
+  if (number === null) return null;
+  console.info(`[bvg] ${purpose} call #${number} today (cache miss)`);
   try {
     const res = await fetch(`${BVG_BASE_URL}${path}`, {
       headers: { "User-Agent": USER_AGENT },
@@ -64,7 +70,7 @@ export interface TrainStatusQuery {
   product: string;
 }
 
-async function stopId(q: TrainStatusQuery): Promise<string | null> {
+async function stopId(q: TrainStatusQuery, purpose: BvgPurpose): Promise<string | null> {
   const key = `stop:${q.lat.toFixed(4)},${q.lon.toFixed(4)}:${q.product}`;
   const known = cached<string | null>(key);
   if (known !== undefined) return known;
@@ -78,7 +84,7 @@ async function stopId(q: TrainStatusQuery): Promise<string | null> {
     linesOfStops: "false",
     language: "en",
   });
-  const stops = await bvg(`/locations/nearby?${params}`);
+  const stops = await bvg(`/locations/nearby?${params}`, purpose);
   if (!Array.isArray(stops)) return null;
   const id = pickStop(stops as BvgStop[], q.station, q.product);
   keep(key, id, STOP_TTL_MS);
@@ -88,10 +94,15 @@ async function stopId(q: TrainStatusQuery): Promise<string | null> {
 const PRODUCTS = ["suburban", "subway", "tram", "bus", "ferry", "express", "regional"];
 
 /** Whether our train runs, and from which platform, by the BVG's departure board for its station. */
-export async function trainStatus(q: TrainStatusQuery): Promise<TrainCheck> {
+export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "check"): Promise<TrainCheck> {
   const planned = Date.parse(q.time);
-  const id = await stopId(q);
+  const id = await stopId(q, purpose);
   if (!id) return { status: "unknown" };
+  const platformKey = `platform:${id}:${q.line}:${q.time}:${q.headsign ?? ""}`;
+  if (purpose === "platform") {
+    const known = cached<TrainCheck>(platformKey);
+    if (known) return known;
+  }
   // Five minutes either side of the planned minute, only our kind of train.
   const when = new Date(planned - 5 * 60_000);
   when.setUTCSeconds(0, 0);
@@ -106,10 +117,12 @@ export async function trainStatus(q: TrainStatusQuery): Promise<TrainCheck> {
       language: "en",
       ...Object.fromEntries(PRODUCTS.map((p) => [p, String(p === q.product)])),
     });
-    const body = (await bvg(`/stops/${encodeURIComponent(id)}/departures?${params}`)) as { departures?: unknown } | null;
+    const body = (await bvg(`/stops/${encodeURIComponent(id)}/departures?${params}`, purpose)) as { departures?: unknown } | null;
     if (!Array.isArray(body?.departures)) return { status: "unknown" };
     list = body.departures as BvgDeparture[];
     keep(key, list, DEPARTURES_TTL_MS);
   }
-  return checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }));
+  const check = checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }));
+  if (purpose === "platform") keep(platformKey, check, PLATFORM_TTL_MS);
+  return check;
 }

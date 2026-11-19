@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { departures } from "@/lib/api-client";
+import { departures, trainStatus } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
-import { legPlatform, platformOf, platformText } from "@/lib/platform";
+import { boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
+import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
+import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
@@ -29,6 +31,9 @@ interface Props {
   /** Show one leg of the selected route on the map. */
   onFocusLeg: (legIndex: number) => void;
 }
+
+/** Platforms Transitous lacks, from the BVG, for the legs of an opened card (lib/platform-fill.ts). */
+const fillPlatform = platformFiller((leg) => trainStatus(leg, "platform"));
 
 /** How many of the line's next departures to list. */
 const DEPARTURES_SHOWN = 5;
@@ -140,6 +145,7 @@ function LegDetail({
   onTap,
   details,
   detour,
+  bvg,
 }: {
   leg: Leg;
   open: boolean;
@@ -147,13 +153,15 @@ function LegDetail({
   details?: React.ReactNode;
   /** Where this bike leg rides a long way round a station. */
   detour?: DetourSide[];
+  /** The BVG's answer for this train, when Transitous had no platform. */
+  bvg?: TrainCheck;
 }) {
   let what: string;
   if (leg.mode === "BIKE") what = `Ride to ${leg.to.name}`;
   else if (leg.mode === "WALK") what = `Push your bike to ${leg.to.name}`;
   else what = `${leg.lineName ?? leg.transitMode ?? "Transit"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
   const transit = leg.mode === "TRANSIT";
-  const boarding = legPlatform(leg);
+  const boarding = boardingPlatform(leg, bvg);
   const alighting = legPlatform(leg, "to");
 
   return (
@@ -248,6 +256,22 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
   // Another card opened, or a new search: its legs start closed.
   useEffect(() => setOpenLegs(new Set()), [itinerary]);
 
+  // An opened card: the platforms Transitous lacks, from the BVG, one call per such train at
+  // most every two minutes. No space is kept for them; each badge appears when it arrives.
+  const [filled, setFilled] = useState<ReadonlyMap<string, TrainCheck>>(new Map());
+  useEffect(() => {
+    if (!itinerary) return;
+    let current = true;
+    for (const leg of legsToFill(itinerary.legs)) {
+      void fillPlatform(leg).then((check) => {
+        if (current && check.platform) setFilled((map) => new Map(map).set(fillKey(leg), check));
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [itinerary]);
+
   function tapLeg(leg: Leg, j: number) {
     if (leg.mode !== "TRANSIT") {
       onFocusLeg(j);
@@ -341,6 +365,7 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                     open={openLegs.has(j)}
                     onTap={() => tapLeg(leg, j)}
                     detour={detours.get(j)}
+                    bvg={leg.mode === "TRANSIT" ? filled.get(fillKey(leg)) : undefined}
                     details={
                       leg.mode === "TRANSIT" ? (
                         <TrainDetails leg={leg} state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)} />
