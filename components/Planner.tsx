@@ -569,8 +569,9 @@ export function Planner() {
                 />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
-                  are (when you search, or when you leave the route) and is not saved by this app. When a ride has a
-                  lot of cobblestones, its start and end also go to BRouter, to find a way round them.
+                  are (when you search, or when you leave the route). When a ride has a lot of cobblestones, its start and end
+                  also go to BRouter, to find a way round them. The way each trip took is kept only on this device, in History,
+                  and never sent anywhere.
                 </p>
                 <p className="muted small">
                   Times assume 13 km/h, the average cycling speed in Berlin. Bikes are carried only if there is room; prams and
