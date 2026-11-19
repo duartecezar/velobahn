@@ -1013,15 +1013,16 @@ button.link {
   padding: 4px 0;
 }
 
+/* Stretched by the grid to the leg's height. Not min-height: 100%: that percentage of its own
+   row kept the row at its open height in WebKit after a train leg closed. */
 .leg-bar {
   border-radius: 3px;
-  min-height: 100%;
 }
 
 .leg-bar.end {
+  align-self: start;
   background: var(--fg);
   height: 10px;
-  min-height: 0;
   margin-top: 5px;
 }
 

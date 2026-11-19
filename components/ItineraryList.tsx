@@ -12,8 +12,12 @@ import { detourText, stationDetours, type DetourSide } from "@/lib/station-detou
 
 interface Props {
   itineraries: Itinerary[];
+  /** The route highlighted on the map. */
   selected: number;
-  onSelect: (index: number) => void;
+  /** The card open with Start and the legs; none after a search. */
+  open: number | null;
+  /** A card tapped: open it (and choose its route), or close it with null. */
+  onOpen: (index: number | null) => void;
   /** Start the selected route in trip mode. */
   onStart: () => void;
   /** Start is checking the first train with the BVG, or found it cancelled there. */
@@ -224,13 +228,13 @@ function StartButton({
   );
 }
 
-export function ItineraryList({ itineraries, selected, onSelect, onStart, startCheck, onNewRoute, onFocusLeg }: Props) {
+export function ItineraryList({ itineraries, selected, open, onOpen, onStart, startCheck, onNewRoute, onFocusLeg }: Props) {
   const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
   // Departures already fetched for a leg, so closing and opening it makes no new call.
   const [fetched, setFetched] = useState<ReadonlyMap<string, DeparturesState>>(new Map());
-  const itinerary = itineraries[selected];
+  const itinerary = open === null ? undefined : itineraries[open];
 
-  // Another route chosen, or a new search: its legs start closed.
+  // Another card opened, or a new search: its legs start closed.
   useEffect(() => setOpenLegs(new Set()), [itinerary]);
 
   function tapLeg(leg: Leg, j: number) {
@@ -265,11 +269,11 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
     }
   }
 
-  // A route picked on the map: bring its card (and its Start button) into view.
+  // A route picked on the map, or a card opened: bring it (and its Start button) into view.
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
     listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [selected]);
+  }, [selected, open]);
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
   const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
@@ -280,12 +284,13 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
     <ol className="itineraries" ref={listRef}>
       {itineraries.map((it, i) => {
         const isSelected = i === selected;
+        const isOpen = i === open;
         const realTime = it.legs.some((l) => l.realTime);
         const cobbles = itineraryCobblesM(it);
         const detours = stationDetours(it);
         const card = (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
-            <button type="button" className="itinerary-head" aria-expanded={isSelected} onClick={() => onSelect(i)}>
+            <button type="button" className="itinerary-head" aria-expanded={isOpen} onClick={() => onOpen(isOpen ? null : i)}>
               {it.profiles && <span className="profile-label">{profileLabel(it.profiles)}</span>}
               <span className="total">{formatDuration(it.durationSec)}</span>
               <span className="times">
@@ -315,8 +320,8 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
                 </span>
               )}
             </button>
-            {isSelected && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
-            {isSelected && (
+            {isOpen && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
+            {isOpen && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (
                   <LegDetail

@@ -156,6 +156,9 @@ export function Planner() {
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [selected, setSelected] = useState(0);
+  // The route card open with Start and its legs, if any: apart from the selected route, which
+  // stays highlighted on the map when its card is closed. Cards start closed after a search.
+  const [openCard, setOpenCard] = useState<number | null>(null);
   const [center, setCenter] = useState<LatLon | undefined>(undefined);
   const [trip, setTrip] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -225,6 +228,13 @@ export function Planner() {
     if (status.kind !== "done" || tripRef.current) return;
     setStatus({ ...status, itineraries: reorder(status.itineraries, profile) });
     setSelected(0);
+    setOpenCard(null);
+  }
+
+  /** A route card tapped, or a route picked on the map: chosen and opened. Null closes the open card. */
+  function openRoute(index: number | null) {
+    if (index !== null) setSelected(index);
+    setOpenCard(index);
   }
 
   function changeRideMode(only: boolean) {
@@ -248,6 +258,7 @@ export function Planner() {
     setTo(saved.to);
     setStatus({ kind: "done", itineraries: saved.itineraries, from: saved.from, to: saved.to });
     setSelected(saved.selected);
+    setOpenCard(saved.selected);
     setTripItinerary(saved.itinerary);
     setFollowing(true);
     setTrip(true);
@@ -355,6 +366,7 @@ export function Planner() {
         : rankProfiles(res.itineraries, res.leastCycling ?? null, req.arriveBy === true, firstProfile).itineraries;
       found = withPlaceNames(options, start, end);
       setSelected(0);
+      setOpenCard(null);
       setStatus({ kind: "done", itineraries: found, from: start, to: end });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -377,6 +389,7 @@ export function Planner() {
     if (!option || shown.kind !== "done" || at === -1) return;
     setStatus({ ...shown, itineraries: insertAfter(shown.itineraries, at, option) });
     setSelected((s) => (s > at ? s + 1 : s));
+    setOpenCard((o) => (o !== null && o > at ? o + 1 : o));
   }
 
   function swap() {
@@ -610,7 +623,8 @@ export function Planner() {
                 <ItineraryList
                   itineraries={itineraries}
                   selected={selected}
-                  onSelect={setSelected}
+                  open={openCard}
+                  onOpen={openRoute}
                   onStart={startTrip}
                   startCheck={startCheck}
                   onNewRoute={() => void search()}
@@ -682,7 +696,7 @@ export function Planner() {
       <RouteMap
         itinerary={trip ? tripItinerary : selectedItinerary}
         alternatives={alternatives}
-        onSelect={setSelected}
+        onSelect={openRoute}
         from={from && isLocated(from) ? from : null}
         to={to && isLocated(to) ? to : null}
         savedPlaces={savedOnMap}

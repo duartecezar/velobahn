@@ -32,7 +32,7 @@ v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, 
 v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
 v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
-v0.3.1 (2026-11-19): a tap on a station opens its next trains, with delays, platforms, cancellations and whether bikes are allowed.
+v0.3.2 (2026-11-20): route cards start compact and open or close with a tap; closing a train leg no longer leaves an empty gap on the iPhone.
 
 ## Running locally
 

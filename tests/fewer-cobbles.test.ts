@@ -140,3 +140,22 @@ test("after a train: the ride round them arrives later", () => {
   assert.deepEqual(insertAfter([trip, trip], 0, option)[1], option);
   assert.equal(extraText(0), "same time");
 });
+
+test("the way round Fastest is not Fastest too: a profile's label stays on its own card", () => {
+  const fastest: Itinerary = {
+    ...itinerary([leg("BIKE", 0, 6, { cobblestonesM: 830 })]),
+    profiles: ["fastest"],
+  };
+  const least: Itinerary = {
+    ...fastest,
+    profiles: ["least"],
+    vsFastest: { cyclingSec: -300, laterSec: 600, transfers: 1, arriveBy: false },
+  };
+  for (const source of [fastest, least]) {
+    const option = withFewerCobbles(source, 0, ROUND, T)!;
+    assert.ok(option.fewerCobbles);
+    assert.equal("profiles" in option, false);
+    assert.equal("vsFastest" in option, false);
+  }
+  assert.deepEqual(fastest.profiles, ["fastest"]);
+});
