@@ -1503,7 +1503,7 @@ footer {
   display: none;
 }
 
-/* School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
+/* Work, School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
 .slot-toggles {
   display: flex;
   flex-wrap: wrap;
