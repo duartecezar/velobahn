@@ -19,6 +19,7 @@ import type {
 import { toDepartures } from "@/lib/departures";
 import { withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
+import { DAILY_LIMITS } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
 import { decodePolyline } from "@/lib/server/polyline";
 import { mapSteps } from "@/lib/server/steps";
@@ -29,14 +30,15 @@ const MAX_CACHE_ENTRIES = 500;
 const PLAN_TTL_MS = 5 * 60 * 1_000;
 const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;
 const DEPARTURES_TTL_MS = 60 * 1_000;
-const PLAN_DAILY_LIMIT = 200;
 /** "Bike only" rides up to three hours, about 40 km at 13.3 km/h. */
 const BIKE_ONLY_MAX_SEC = 3 * 3600;
-const GEOCODE_DAILY_LIMIT = 1_000;
-/** Departures are fetched only when a train leg is opened, by hand. */
-const DEPARTURES_DAILY_LIMIT = 100;
-/** One per trip, on Start, for the history's time saved: a trip a day is a few of these. */
-const COMPARE_DAILY_LIMIT = 30;
+/**
+ * The ride all the way, a Most cycling option when it arrives at most 10 minutes after the
+ * fastest (lib/profiles.ts): up to two hours, in the same call. Transitous allows six.
+ */
+const DIRECT_MAX_SEC = 2 * 3600;
+/** Least cycling: rides of at most 5 minutes (about 1.1 km) to and from the trains. */
+const LEAST_PRE_POST_SEC = 300;
 /** How far ahead to look for the next trains of one line from one platform. */
 const DEPARTURES_WINDOW_S = 3600;
 const BERLIN_CENTRE: LatLon = { lat: 52.52, lon: 13.405 };
@@ -71,10 +73,11 @@ interface DailyCounter {
   count: number;
 }
 
-type CallKind = "plan" | "geocode" | "departures" | "compare";
+type CallKind = keyof typeof DAILY_LIMITS;
 
 const counters: Record<CallKind, DailyCounter> = {
   plan: { day: "", count: 0 },
+  least: { day: "", count: 0 },
   geocode: { day: "", count: 0 },
   departures: { day: "", count: 0 },
   compare: { day: "", count: 0 },
@@ -103,7 +106,8 @@ function setCached<T>(key: string, value: T, ttlMs: number): void {
   }
 }
 
-function countCall(kind: CallKind, limit: number): number {
+function countCall(kind: CallKind): number {
+  const limit = DAILY_LIMITS[kind];
   const today = new Date().toISOString().slice(0, 10);
   const counter = counters[kind];
   if (counter.day !== today) {
@@ -117,8 +121,8 @@ function countCall(kind: CallKind, limit: number): number {
   return counter.count;
 }
 
-async function fetchJson(path: string, kind: CallKind, limit: number): Promise<unknown> {
-  const callNumber = countCall(kind, limit);
+async function fetchJson(path: string, kind: CallKind): Promise<unknown> {
+  const callNumber = countCall(kind);
   console.info(`[transitous] ${kind} call #${callNumber} today (cache miss)`);
 
   let response: Response;
@@ -230,7 +234,7 @@ export async function geocode(text: string, near?: LatLon): Promise<GeocodeRespo
     numResults: "8",
     language: "en",
   });
-  const raw = await fetchJson(`/api/v1/geocode?${params}`, "geocode", GEOCODE_DAILY_LIMIT);
+  const raw = await fetchJson(`/api/v1/geocode?${params}`, "geocode");
   if (!Array.isArray(raw)) {
     throw new TransitousError("upstream_error", "Transitous returned an invalid geocode response", 502);
   }
@@ -442,24 +446,32 @@ function minuteIso(date = new Date()): string {
   return date.toISOString();
 }
 
-export async function plan(request: PlanRequest): Promise<PlanResponse> {
-  const time = request.time ?? minuteIso();
-  const normalized = [
-    rounded(request.from.lat, 6),
-    rounded(request.from.lon, 6),
-    rounded(request.to.lat, 6),
-    rounded(request.to.lon, 6),
-    time,
-    request.arriveBy === true ? "true" : "false",
-    request.bikeOnly === true ? "bike" : "any",
-  ].join(":");
-  const key = `plan:${normalized}`;
-  const cached = getCached<PlanResponse>(key);
+/** One /plan call, cached for 5 minutes by its exact question. */
+async function planCall(params: URLSearchParams, kind: "plan" | "least"): Promise<Itinerary[]> {
+  const key = `plan:${params}`;
+  const cached = getCached<Itinerary[]>(key);
   if (cached) return cached;
+  const raw = (await fetchJson(`/api/v6/plan?${params}`, kind)) as MotisPlan;
+  const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
+  const direct = Array.isArray(raw?.direct) ? raw.direct : [];
+  try {
+    const itineraries = [...transit, ...direct].map(mapItinerary).sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
+    setCached(key, itineraries, PLAN_TTL_MS);
+    return itineraries;
+  } catch {
+    throw new TransitousError("upstream_error", "Transitous returned an invalid plan response", 502);
+  }
+}
 
+/**
+ * The options from A to B. With `profiles`, a second call in parallel for Least cycling, with
+ * short rides to and from the trains: one search doesn't always find it (docs/decisions.md P3).
+ * That call failing, or over its own daily limit, only leaves Least cycling out.
+ */
+export async function plan(request: PlanRequest): Promise<PlanResponse> {
   const params = new URLSearchParams({
-    fromPlace: `${request.from.lat},${request.from.lon}`,
-    toPlace: `${request.to.lat},${request.to.lon}`,
+    fromPlace: `${rounded(request.from.lat, 6)},${rounded(request.from.lon, 6)}`,
+    toPlace: `${rounded(request.to.lat, 6)},${rounded(request.to.lon, 6)}`,
     requireBikeTransport: "true",
     preTransitModes: "BIKE",
     postTransitModes: "BIKE",
@@ -468,31 +480,27 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
     cyclingSpeed: "3.69",
     maxPreTransitTime: "1800",
     maxPostTransitTime: "1800",
-    time,
+    maxDirectTime: String(DIRECT_MAX_SEC),
+    time: request.time ?? minuteIso(),
     arriveBy: request.arriveBy === true ? "true" : "false",
     transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
   });
   if (request.bikeOnly) {
     // No transit at all: an empty list asks Transitous for the direct ride only, and up to
-    // three hours of it (30 minutes by default), as far as its own server limit allows.
+    // three hours of it, as far as its own server limit allows.
     params.set("transitModes", "");
     params.set("maxDirectTime", String(BIKE_ONLY_MAX_SEC));
+    return { itineraries: await planCall(params, "plan") };
   }
-  const raw = (await fetchJson(`/api/v6/plan?${params}`, "plan", PLAN_DAILY_LIMIT)) as MotisPlan;
-  const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
-  const direct = Array.isArray(raw?.direct) ? raw.direct : [];
+  if (!request.profiles) return { itineraries: await planCall(params, "plan") };
 
-  try {
-    const response: PlanResponse = {
-      itineraries: [...transit, ...direct]
-        .map(mapItinerary)
-        .sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime)),
-    };
-    setCached(key, response, PLAN_TTL_MS);
-    return response;
-  } catch {
-    throw new TransitousError("upstream_error", "Transitous returned an invalid plan response", 502);
-  }
+  const least = new URLSearchParams(params);
+  least.set("maxPreTransitTime", String(LEAST_PRE_POST_SEC));
+  least.set("maxPostTransitTime", String(LEAST_PRE_POST_SEC));
+  // No ride all the way: the main call has it, and here it would only cut slower train options.
+  least.set("maxDirectTime", "0");
+  const [itineraries, leastCycling] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
+  return { itineraries, ...(leastCycling ? { leastCycling } : {}) };
 }
 
 /**
@@ -516,7 +524,7 @@ export async function withoutBike(request: CompareRequest): Promise<CompareRespo
     arriveBy: "false",
     transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
   });
-  const raw = (await fetchJson(`/api/v6/plan?${params}`, "compare", COMPARE_DAILY_LIMIT)) as MotisPlan;
+  const raw = (await fetchJson(`/api/v6/plan?${params}`, "compare")) as MotisPlan;
   const all = [...(Array.isArray(raw?.itineraries) ? raw.itineraries : []), ...(Array.isArray(raw?.direct) ? raw.direct : [])];
   const arrivals = all
     .map((it) => Date.parse((it as { endTime?: unknown }).endTime as string))
@@ -540,7 +548,7 @@ export async function departures(request: DeparturesRequest): Promise<Departures
     window: String(DEPARTURES_WINDOW_S),
     ...(request.mode ? { mode: request.mode } : {}),
   });
-  const raw = await fetchJson(`/api/v6/stoptimes?${params}`, "departures", DEPARTURES_DAILY_LIMIT);
+  const raw = await fetchJson(`/api/v6/stoptimes?${params}`, "departures");
   const response: DeparturesResponse = { departures: toDepartures(raw, request.line, request.directionId) };
   setCached(key, response, DEPARTURES_TTL_MS);
   return response;
