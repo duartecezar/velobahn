@@ -55,6 +55,7 @@ npm run dev        # http://localhost:3000
 - `components/` - the planner UI and the MapLibre map.
 - `lib/contract.ts` - request/response types shared by the UI and the API routes.
 - `lib/server/` - server-only Transitous client.
+- `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
 - `lib/server/data/cobblestones.json` - the OpenStreetMap ids of Berlin's cobbled streets (© OpenStreetMap contributors, ODbL), rebuilt by hand with `scripts/build-cobblestones.mjs`.
 - `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.
 - `docs/` - design decisions and project documentation (English).

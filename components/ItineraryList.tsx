@@ -5,6 +5,7 @@ import { departures } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
+import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 
@@ -273,8 +274,8 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
     listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [selected]);
 
-  // Marked, not moved up: the earliest arrival stays first.
-  const fewerCobbles = fewerCobblesIndex(itineraries);
+  // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
+  const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
 
   return (
     <ol className="itineraries" ref={listRef}>
@@ -300,9 +301,15 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
                 {formatDuration(cyclingSeconds(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
                 {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
-              {(i === fewerCobbles || detours.size > 0) && (
+              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0) && (
                 <span className="route-notes">
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
+                  {it.fewerCobbles && (
+                    <span className="route-note good">
+                      Fewer cobblestones · {extraText(it.fewerCobbles.extraSec)} ·{" "}
+                      {cobbles < 50 ? "under 50 m" : cobblesText(cobbles)} cobblestones
+                    </span>
+                  )}
                   {detours.size > 0 && <span className="route-note">Long way round a station</span>}
                 </span>
               )}

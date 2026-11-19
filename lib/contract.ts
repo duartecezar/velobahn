@@ -81,6 +81,8 @@ export interface Step {
   distanceM: number;
   /** Where the manoeuvre happens, as [lon, lat]. */
   at: [number, number];
+  /** The router doesn't name streets (BRouter): the instruction says only which way to turn. */
+  unnamed?: true;
 }
 
 /** A stop a train or bus passes between boarding and getting off. */
@@ -138,6 +140,11 @@ export interface Itinerary {
   durationSec: number;
   transfers: number;
   legs: Leg[];
+  /** Added by the app: another option with one bike leg on a way round the cobblestones (lib/fewer-cobbles.ts). */
+  fewerCobbles?: {
+    /** How much longer the whole trip takes than the option it comes from. */
+    extraSec: number;
+  };
 }
 
 export interface PlanResponse {
@@ -207,6 +214,25 @@ export function planQuery(req: PlanRequest): string {
   if (req.arriveBy) params.set("arriveBy", "true");
   if (req.bikeOnly) params.set("bikeOnly", "true");
   return params.toString();
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/bike-route?from=<lat>,<lon>&to=<lat>,<lon>
+// A bike route round the cobblestones, by BRouter (lib/server/brouter.ts).
+// ---------------------------------------------------------------------------
+
+export interface BikeRoute {
+  /** [lon, lat] pairs, from start to end. */
+  geometry: [number, number][];
+  lengthM: number;
+  /** Metres on cobbled streets, by the surface BRouter reads from OpenStreetMap. */
+  cobblestonesM: number;
+  steps: Step[];
+}
+
+export interface BikeRouteResponse {
+  /** Null when BRouter can't answer: the app then carries on without it. */
+  route: BikeRoute | null;
 }
 
 export function departuresQuery(req: DeparturesRequest): string {

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
+import { bikeRoute, compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
+import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
@@ -325,14 +326,29 @@ export function Planner() {
       req.time = date.toISOString();
       req.arriveBy = timeMode === "arrive";
     }
+    let found: Itinerary[];
     try {
       const res = await plan(req, controller.signal);
+      found = withPlaceNames(res.itineraries, start, end);
       setSelected(0);
-      setStatus({ kind: "done", itineraries: withPlaceNames(res.itineraries, start, end), from: start, to: end });
+      setStatus({ kind: "done", itineraries: found, from: start, to: end });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setStatus({ kind: "error", message: (err as Error).message });
+      return;
     }
+    // Then, for a bike leg with a lot of cobblestones, one more option round them; on any trouble, none.
+    const avoid = legToAvoid(found);
+    if (!avoid) return;
+    const leg = found[avoid.index].legs[avoid.legIndex];
+    const route = await bikeRoute(leg.from, leg.to, controller.signal);
+    // Not after another search, a cleared one, or a started trip: the list must stay as it was.
+    if (!route || controller.signal.aborted || abortRef.current !== controller || tripRef.current) return;
+    const earliest = req.time && !req.arriveBy ? Date.parse(req.time) : Date.now();
+    const option = withFewerCobbles(found[avoid.index], avoid.legIndex, route, earliest);
+    if (!option) return;
+    setStatus({ kind: "done", itineraries: insertAfter(found, avoid.index, option), from: start, to: end });
+    setSelected((s) => (s > avoid.index ? s + 1 : s));
   }
 
   function swap() {
@@ -553,7 +569,8 @@ export function Planner() {
                 />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
-                  are (when you search, or when you leave the route) and is not saved by this app.
+                  are (when you search, or when you leave the route) and is not saved by this app. When a ride has a
+                  lot of cobblestones, its start and end also go to BRouter, to find a way round them.
                 </p>
                 <p className="muted small">
                   Times assume 13 km/h, the average cycling speed in Berlin. Bikes are carried only if there is room; prams and
@@ -580,6 +597,10 @@ export function Planner() {
             using{" "}
             <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
               these data sources
+            </a>
+            , ways round cobblestones by{" "}
+            <a href="https://brouter.de/brouter/" target="_blank" rel="noopener">
+              BRouter
             </a>
             . Map and street data ©{" "}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
