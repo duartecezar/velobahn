@@ -165,11 +165,13 @@ export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: 
     ...(route.cobblestonesM > 0 ? { cobblestonesM: route.cobblestonesM } : {}),
   };
   const legs = itinerary.legs.map((l, i) => (i === legIndex ? replaced : l));
+  // Not the profile of the option it comes from: that one keeps its label, this one is a variant of it.
+  const { profiles: _profiles, vsFastest: _vs, ...source } = itinerary;
   const start = Date.parse(legs[0].startTime);
   const end = Date.parse(legs[legs.length - 1].endTime);
   const durationTotal = Math.round((end - start) / 1000);
   return {
-    ...itinerary,
+    ...source,
     startTime: legs[0].startTime,
     endTime: legs[legs.length - 1].endTime,
     durationSec: durationTotal,
