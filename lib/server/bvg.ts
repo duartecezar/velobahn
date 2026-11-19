@@ -1,7 +1,7 @@
 import "server-only";
 
 import { USER_AGENT } from "@/lib/server/app";
-import { findOurTrain, pickStop, type BvgDeparture, type BvgStop, type TrainStatus } from "@/lib/train-status";
+import { checkOf, findOurTrain, pickStop, type BvgDeparture, type BvgStop, type TrainCheck } from "@/lib/train-status";
 
 // The BVG's departure boards through v6.bvg.transport.rest, run by volunteers with no
 // guarantee (docs/decisions.md §10): any failure or delay means "unknown", and the app
@@ -87,11 +87,11 @@ async function stopId(q: TrainStatusQuery): Promise<string | null> {
 
 const PRODUCTS = ["suburban", "subway", "tram", "bus", "ferry", "express", "regional"];
 
-/** Whether our train runs, by the BVG's departure board for its station. */
-export async function trainStatus(q: TrainStatusQuery): Promise<TrainStatus> {
+/** Whether our train runs, and from which platform, by the BVG's departure board for its station. */
+export async function trainStatus(q: TrainStatusQuery): Promise<TrainCheck> {
   const planned = Date.parse(q.time);
   const id = await stopId(q);
-  if (!id) return "unknown";
+  if (!id) return { status: "unknown" };
   // Five minutes either side of the planned minute, only our kind of train.
   const when = new Date(planned - 5 * 60_000);
   when.setUTCSeconds(0, 0);
@@ -107,11 +107,9 @@ export async function trainStatus(q: TrainStatusQuery): Promise<TrainStatus> {
       ...Object.fromEntries(PRODUCTS.map((p) => [p, String(p === q.product)])),
     });
     const body = (await bvg(`/stops/${encodeURIComponent(id)}/departures?${params}`)) as { departures?: unknown } | null;
-    if (!Array.isArray(body?.departures)) return "unknown";
+    if (!Array.isArray(body?.departures)) return { status: "unknown" };
     list = body.departures as BvgDeparture[];
     keep(key, list, DEPARTURES_TTL_MS);
   }
-  const ours = findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign });
-  if (!ours) return "unknown";
-  return ours.cancelled === true ? "cancelled" : "running";
+  return checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }));
 }

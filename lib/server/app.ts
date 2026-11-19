@@ -3,7 +3,7 @@ import "server-only";
 // Who calls the services we use, so their operators can reach us (Transitous and Open-Meteo).
 const APP = {
   name: "bike-project",
-  version: "0.3.2",
+  version: "0.3.3",
   contact: "duartecezar51@gmail.com",
 } as const;
 

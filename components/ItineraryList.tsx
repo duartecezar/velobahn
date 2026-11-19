@@ -7,7 +7,9 @@ import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortS
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
+import { legPlatform, platformOf, platformText } from "@/lib/platform";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
+import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 
 interface Props {
@@ -80,6 +82,7 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
   const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
   return (
     <div className="leg-details">
+      {leg.agencyName && <p className="muted small leg-agency">{leg.agencyName}</p>}
       {leg.alerts && leg.alerts.length > 0 && (
         <ul className="leg-alerts" aria-label="Notices">
           {leg.alerts.map((text) => (
@@ -118,10 +121,10 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
                 </span>
                 <span className="departure-what">
                   {d.cancelled ? <b>Cancelled</b> : inMin <= 0 ? "now" : `in ${inMin} min`}
-                  {d.track && ` · Pl. ${d.track}`}
                   {d.bikesAllowed === false && " · no bikes"}
                   {yours && !d.cancelled && " · your train"}
                 </span>
+                {d.track && <PlatformBadge platform={platformOf(d.track, d.scheduledTrack)!} word="Pl." />}
               </li>
             );
           })}
@@ -150,6 +153,8 @@ function LegDetail({
   else if (leg.mode === "WALK") what = `Push your bike to ${leg.to.name}`;
   else what = `${leg.lineName ?? leg.transitMode ?? "Transit"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
   const transit = leg.mode === "TRANSIT";
+  const boarding = legPlatform(leg);
+  const alighting = legPlatform(leg, "to");
 
   return (
     <li className="leg">
@@ -167,8 +172,13 @@ function LegDetail({
               {" "}
               · {formatDuration(leg.durationSec)}
               {leg.distanceM != null && !transit && <> · {formatDistance(leg.distanceM)}</>}
-              {transit && leg.agencyName && <> · {leg.agencyName}</>}
             </span>
+            {boarding && (
+              <>
+                {" "}
+                <PlatformBadge platform={boarding} />
+              </>
+            )}
             {transit && (
               <span className="leg-chevron" aria-hidden="true">
                 ›
@@ -178,6 +188,7 @@ function LegDetail({
           {transit && (
             <div className="leg-time muted">
               {formatClock(leg.endTime)} · get off at {leg.to.name}
+              {alighting && ` · ${platformText(alighting)}`}
             </div>
           )}
           {!transit && (leg.cobblestonesM ?? 0) >= COBBLES_SHOWN_FROM_M && (

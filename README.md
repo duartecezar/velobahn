@@ -32,7 +32,7 @@ v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, 
 v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
 v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
-v0.3.2 (2026-11-20): route cards start compact and open or close with a tap; closing a train leg no longer leaves an empty gap on the iPhone.
+v0.3.3 (2026-11-20): the platform as a badge in the route, the trip banner and the station sheet, in amber when the train was moved.
 
 ## Running locally
 
@@ -58,6 +58,7 @@ npm run dev        # http://localhost:3000
 - `lib/contract.ts` - request/response types shared by the UI and the API routes.
 - `lib/server/` - server-only Transitous client.
 - `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
+- `lib/platform.ts` - the platform a train leaves from or arrives at, from Transitous or the BVG, and how it is written.
 - `lib/profiles.ts` - the three route profiles (Fastest, Least cycling, Most cycling) and how each differs from Fastest.
 - `tests/data/stoptimes-alexanderplatz.json` - one real Transitous departure board at a public station, trimmed to what the station card reads (data sources: https://transitous.org/sources/).
 - `tests/data/plan-mauerpark-charlottenburg.json` - one real Transitous answer between two public places, trimmed to what the profile tests read (data sources: https://transitous.org/sources/).

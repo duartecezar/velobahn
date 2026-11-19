@@ -3,9 +3,10 @@
 // tested without the server.
 
 import type { Departure } from "./contract";
+import { platformOf } from "./platform";
 
 interface MotisStopTime {
-  place?: { departure?: unknown; scheduledDeparture?: unknown; track?: unknown; cancelled?: unknown };
+  place?: { departure?: unknown; scheduledDeparture?: unknown; track?: unknown; scheduledTrack?: unknown; cancelled?: unknown };
   realTime?: unknown;
   mode?: unknown;
   routeColor?: unknown;
@@ -54,7 +55,7 @@ export function toDepartures(raw: unknown, line?: string, directionId?: string):
       const color =
         typeof st.routeColor === "string" && /^#?[0-9a-f]{6}$/i.test(st.routeColor) ? `#${st.routeColor.replace(/^#/, "")}` : undefined;
       // "2 (U8)": the line is on the badge already.
-      const track = typeof st.place?.track === "string" ? st.place.track.replace(/\s*\(.*\)$/, "").trim() : "";
+      const platform = platformOf(st.place?.track, st.place?.scheduledTrack);
       const departure: Departure = {
         line: name,
         ...(typeof st.mode === "string" ? { mode: st.mode } : {}),
@@ -64,7 +65,8 @@ export function toDepartures(raw: unknown, line?: string, directionId?: string):
         scheduledTime: scheduled,
         realTime: st.realTime === true,
         cancelled,
-        ...(track ? { track } : {}),
+        ...(platform ? { track: platform.track } : {}),
+        ...(platform?.was ? { scheduledTrack: platform.was } : {}),
         ...(bikesKnown(st) !== undefined ? { bikesAllowed: bikesKnown(st) } : {}),
       };
       return [departure];
