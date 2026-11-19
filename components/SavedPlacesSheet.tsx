@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { importList } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
-import type { ImportedList } from "@/lib/google-list";
+import { listLinkUrl, NO_LIST_LINK, parseListLink, type ImportedList } from "@/lib/google-list";
 import {
   activeSlots,
   addToList,
@@ -743,13 +743,19 @@ function ImportForm({
   async function find(e: React.FormEvent) {
     e.preventDefault();
     if (!link.trim() || state.kind === "reading") return;
+    // Google's Share text has the list's name before the link: only the link is sent.
+    const found = parseListLink(link);
+    if (!found) {
+      setState({ kind: "failed", message: NO_LIST_LINK });
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setState({ kind: "reading" });
     try {
-      const { list: found } = await importList(link.trim(), controller.signal);
-      setState({ kind: "read", list: found });
+      const { list: read } = await importList(listLinkUrl(found), controller.signal);
+      setState({ kind: "read", list: read });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setState({ kind: "failed", message: (err as Error).message || "Couldn't read the list. Nothing was saved." });
@@ -764,14 +770,17 @@ function ImportForm({
 
   const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
   return (
-    <form className="sheet-body" onSubmit={find}>
+    <form className="sheet-body" onSubmit={find} noValidate>
       <Header title={list ? `Import into ${list.name}` : "Import list"} cancel="Cancel" onCancel={onCancel} />
       <label className="sheet-field">
         Link of a shared Google Maps list
         <input
-          type="url"
+          type="text"
           inputMode="url"
           autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
           placeholder="https://maps.app.goo.gl/…"
           value={link}
           onChange={(e) => {

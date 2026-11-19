@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import type { ApiError, ImportListResponse } from "@/lib/contract";
-import { ListFormatError, parseListLink } from "@/lib/google-list";
+import { ListFormatError, NO_LIST_LINK, parseListLink } from "@/lib/google-list";
 import { GoogleError, importGoogleList, ImportLimitError, ListNotFoundError } from "@/lib/server/google-list";
 
 function error(status: number, code: ApiError["error"]["code"], message: string) {
@@ -12,7 +12,7 @@ function error(status: number, code: ApiError["error"]["code"], message: string)
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
   const link = typeof body?.url === "string" && body.url.length <= 2000 ? parseListLink(body.url) : null;
-  if (!link) return error(400, "bad_request", "Paste the link of a shared Google Maps list (maps.app.goo.gl/…).");
+  if (!link) return error(400, "bad_request", NO_LIST_LINK);
   try {
     const list = await importGoogleList(link);
     return NextResponse.json<ImportListResponse>({ list }, { headers: { "Cache-Control": "no-store" } });
