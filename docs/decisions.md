@@ -134,7 +134,14 @@ Each card shows the total time, the distance and time cycled, the number of tran
 - "Fewer transfers" is not a profile. The transfer count is on every card instead.
 - Either can be added later if it is missed.
 - **Finding (2026-10-30, live test ✅):** one standard search does not always contain a "least cycling" route. On the owner's commute home, the owner's usual route (a short ride to a nearby S-Bahn station, then the Ring) never came back, even with `maxPreTransitTime=360`. So "Least cycling" will probably need its own request with lower `maxPreTransitTime`/`maxPostTransitTime`: about 2 `/plan` calls per search instead of 1.
-- ⚠️ **Not decided yet:** how each profile maps to engine parameters, and the exact thresholds. How much later may "Least cycling" arrive? How much time must transit save for "Most cycling" to use it? The first values will be guesses, tuned with the acceptance test (§10).
+- **Decided (v0.3.0, 2026-11-19).** First values, to be tuned after the owner's rides (code: `lib/profiles.ts`):
+  - **Fastest:** the normal search, the option that arrives first (when arriving by a time, the one that leaves last). A tie goes to the shorter trip, then to fewer transfers.
+  - **Least cycling:** a second `/plan` call in parallel, with `maxPreTransitTime` and `maxPostTransitTime` of 300 s and no ride all the way (`maxDirectTime=0`). Among the options of both calls that arrive at most **15 min** after Fastest, the one that rides the least. It shows when it rides at least **3 min** less than Fastest. If the second call fails, it is left out without a message.
+  - **Most cycling:** no extra call. The normal search now asks for the ride all the way up to 2 h (`maxDirectTime=7200`; Transitous allows 21,600 s). Among the options that arrive at most **10 min** after Fastest, the one that rides the most, which can be the ride all the way. It shows when it rides at least **3 min** more than Fastest. A ride all the way over 30 min shows only as Most cycling, as before.
+  - **The same option twice:** when Fastest itself rides the least or the most of the options near its time, it carries both labels ("Fastest · Most cycling") and there is no second card. When it rides both the least and the most, it is the only option near its time, and it is just "Fastest". An option found by both calls counts once. A cancelled train is never a profile.
+  - **Riding time** is the bike legs only, without pushing the bike at transfers.
+  - **On screen:** the profile's name small above the time; under the summary, only what differs from Fastest ("+8 min cycling · arrives 3 min later · 1 transfer fewer", or "leaves … earlier" when arriving by a time); the cycling minutes and transfers on every card; then Transitous's other options under "Other options", not folded (the list is no longer than before). "Show first: Fastest | Least cycling | Most cycling", above the cards, is remembered on the device. Bike only has no profiles and makes one call. Fewer cobblestones stays right after the option it comes from. Re-routing during a trip makes one call and takes the option that arrives first.
+  - **Live check** (2026-11-19, Mauerpark → Schloss Charlottenburg, 08:00 on a weekday, 2 calls): Fastest bike 8 min + S42 + bike 9 min (29 min); Least cycling U8, S42 and U7, "−7 min cycling · arrives 13 min later · 3 transfers more"; Most cycling bike 19 min to the RE8, "+11 min cycling · arrives 9 min later". On two other public trips (Tierpark → Brandenburger Tor, Tempelhofer Feld → Gesundbrunnen) only Fastest showed: every option rode the same, or no station was within 5 min.
 
 ### P4: Time options
 
@@ -271,7 +278,7 @@ There is no elevator parameter in the API ✅, and Transitous runs with `elevato
 
 ⚠️ **What this means for us.** Phase 1 keeps the code private and relies on the "light prototype testing" allowance. That is only acceptable for a small personal prototype. We must switch to a self-hosted MOTIS before anyone besides the owner uses the app, or as soon as the prototype is no longer "light". Recommended: ask the Transitous team (on their Matrix channel) to confirm that private personal prototype use is fine.
 
-⚠️ **Request budget.** If each search runs up to three `/plan` queries (one per profile), 720 requests is about 240 searches per day. That is plenty for one person.
+⚠️ **Request budget.** Each search with trains makes two `/plan` calls (Fastest and Most cycling share one; Least cycling has its own, P3). Our server counts calls, not searches, with a daily limit per kind: 300 main searches, 200 Least cycling calls, 30 time-saved comparisons and 100 departure lists, 630 in all, under the 720 of light use (`lib/server/transitous-limits.ts`). Address search, another endpoint, has its own 1,000. The counters live in the server's memory, so they restart with it.
 
 **Rejected: Google Maps** (Directions/Routes API) ⚠️ (from general knowledge, not re-checked):
 
@@ -428,7 +435,7 @@ Before anyone besides the owner uses it:
   - The VBB real-time feed has had limited coverage since 2026-06-04 and gets a stricter rate limit on 2026-11-02 🔎.
   - Test: day-time bus legs must never appear in results.
 - **R4: Elevator logic.** Which stations need an elevator, and which elevator serves which platform (T3).
-- **R5: Profile thresholds** are not set yet (P3).
+- **R5: Profile thresholds:** first values set in v0.3.0 (P3); to be tuned after the owner's rides.
 - **R6: Speeds** are averages. They will be tuned with the acceptance test (P5, §10).
 - **R7: Capacity.** There is no data on free bike spaces. The app cannot promise that the rider will get on; staff decide, and prams and wheelchairs go first.
 - **R8: Fare zones.** No official stop → zone dataset exists. The open dataset's age is unknown, and the geometric rule is an approximation.
@@ -503,7 +510,7 @@ The multimodal route (bike → train → bike) works from v0.1, because the rout
 | **v0.2.26** | Bike only, for the whole trip by bike (up to 3 hours). A "Fewer cobblestones" option from BRouter (brouter.de, a profile that avoids sett and cobblestones) when a bike leg has 300 m or more of them; before a train it must still catch the same train. Up to 150 BRouter calls a day; its start and end points go to BRouter, which keeps them for two weeks | ✅ |
 | **v0.2.27** | History as in bike-rental apps: each trip with a small drawing of its trace, and a detail screen with a map. The trace stays on the phone, for the newest 100 trips | ✅ |
 | **Before v0.3** | Explain the commute-home anomaly (§14): done, the bike routing cannot cross a station on foot, an upstream limit. More automated tests for the route and trip logic: 57 (PR #31). The owner reports that times were right on the routes they rode (2026-11-07), without logged numbers. The 3 acceptance-test routes are chosen when v1 is ready | ✅ |
-| **v0.3** | The three profiles side by side, with trade-offs and transfer count; the cycling minutes of each option, so ties between stations can be compared (§14) | ✅ |
+| **v0.3** | The three profiles side by side (P3): Fastest, Least cycling (its own `/plan` call with rides of up to 5 min to and from the trains) and Most cycling (which can be the ride all the way); each card with its label, what differs from Fastest, its cycling minutes and transfers, then "Other options". "Show first" remembered on the device. Two `/plan` calls per search, 630 Transitous calls a day at most | ✅ |
 | **v0.3.1** | Departures from the map: tap a station to see the next trains, with delays, platform and whether bikes are allowed, using the route built for v0.2.16 | ✅ |
 | **v0.4** | Settings: bike type and speed (everyone gets 13.3 km/h until then, e-bikes included), bike ticket; ticket and zone-C warnings. Filter asked for by the owner (2026-11-05): avoid a type of transport (S-Bahn, U-Bahn, regional, tram). To consider: maximum cycling time; a warning about cobblestones (below) | ✅ |
 | **v0.5** | Elevators: FaSta, the three modes, filtering and re-ranking, icons on the map; avoiding stairs and needless transfers | ✅ |
