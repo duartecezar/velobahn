@@ -1525,12 +1525,26 @@ footer {
 }
 
 /* Work, School and Gym, switched on or off under the fixed places (components/SavedPlacesSheet.tsx). */
+/* The title on a line of its own, the chips together below it: scrolled sideways, never wrapped, on a phone too narrow for them. */
 .slot-toggles {
+  padding: 6px 0 12px;
+}
+
+.slot-toggles-title {
+  display: block;
+  padding: 0 16px 6px;
+}
+
+.slot-toggles-chips {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
-  padding: 6px 16px 12px;
+  padding: 2px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.slot-toggles-chips::-webkit-scrollbar {
+  display: none;
 }
 
 /* Importing a Google Maps list (components/SavedPlacesSheet.tsx, ImportForm). */
