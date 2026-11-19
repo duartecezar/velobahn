@@ -30,6 +30,8 @@ const PLAN_TTL_MS = 5 * 60 * 1_000;
 const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;
 const DEPARTURES_TTL_MS = 60 * 1_000;
 const PLAN_DAILY_LIMIT = 200;
+/** "Bike only" rides up to three hours, about 40 km at 13.3 km/h. */
+const BIKE_ONLY_MAX_SEC = 3 * 3600;
 const GEOCODE_DAILY_LIMIT = 1_000;
 /** Departures are fetched only when a train leg is opened, by hand. */
 const DEPARTURES_DAILY_LIMIT = 100;
@@ -449,6 +451,7 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
     rounded(request.to.lon, 6),
     time,
     request.arriveBy === true ? "true" : "false",
+    request.bikeOnly === true ? "bike" : "any",
   ].join(":");
   const key = `plan:${normalized}`;
   const cached = getCached<PlanResponse>(key);
@@ -469,6 +472,12 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
     arriveBy: request.arriveBy === true ? "true" : "false",
     transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
   });
+  if (request.bikeOnly) {
+    // No transit at all: an empty list asks Transitous for the direct ride only, and up to
+    // three hours of it (30 minutes by default), as far as its own server limit allows.
+    params.set("transitModes", "");
+    params.set("maxDirectTime", String(BIKE_ONLY_MAX_SEC));
+  }
   const raw = (await fetchJson(`/api/v6/plan?${params}`, "plan", PLAN_DAILY_LIMIT)) as MotisPlan;
   const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
   const direct = Array.isArray(raw?.direct) ? raw.direct : [];

@@ -208,8 +208,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
   const barRef = useRef<HTMLElement>(null);
-  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination });
-  latest.current = { onPosition, onReroute, onArrive, onFix, destination };
+  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination, itinerary });
+  latest.current = { onPosition, onReroute, onArrive, onFix, destination, itinerary };
 
   useEffect(() => {
     trackRef.current = track;
@@ -267,7 +267,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     setReroute({ kind: "searching" });
     try {
       const { destination: to } = latest.current;
-      const res = await plan({ from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon } });
+      // A ride without trains stays without them: "Bike only" doesn't turn into a train ride.
+      const bikeOnly = !latest.current.itinerary.legs.some((l) => l.mode === "TRANSIT");
+      const res = await plan({ from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon }, ...(bikeOnly ? { bikeOnly } : {}) });
       const next = res.itineraries[0];
       if (!next) throw new Error("no route");
       // The trip ended while searching: a late answer must not bring it back.

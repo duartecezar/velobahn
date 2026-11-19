@@ -66,6 +66,9 @@ type Status =
 // Typing?". Only loading the page again clears that history, so after typing Start saves
 // the trip here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
 // Without typing it doesn't reload: a fresh page may only keep the screen on after a tap.
+/** "Bike only" or "Bike + train", remembered on this device. */
+const RIDE_MODE_KEY = "bike-project:ride-mode";
+
 // localStorage, not sessionStorage: an iPhone closes a page left in the background for
 // a while (another app open on the train), and a web app on the home screen then starts
 // a new session, without the trip.
@@ -142,6 +145,8 @@ export function Planner() {
   const [saved, setSaved] = useState<SavedPlaces>(NO_SAVED_PLACES);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
+  // "Bike only": the whole way by bike, no trains. Remembered on this device.
+  const [bikeOnly, setBikeOnly] = useState(false);
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [selected, setSelected] = useState(0);
@@ -192,6 +197,23 @@ export function Planner() {
 
   // localStorage is only available after mount.
   useEffect(() => setSaved(loadSavedPlaces()), []);
+  useEffect(() => {
+    try {
+      setBikeOnly(localStorage.getItem(RIDE_MODE_KEY) === "bike");
+    } catch {
+      // Storage blocked: bike and train, as by default.
+    }
+  }, []);
+
+  function changeRideMode(only: boolean) {
+    setBikeOnly(only);
+    try {
+      localStorage.setItem(RIDE_MODE_KEY, only ? "bike" : "any");
+    } catch {
+      // Storage blocked: the choice holds until the page closes.
+    }
+    clearResults();
+  }
 
   // Carry on with a trip started before the page loaded (see TRIP_KEY).
   useEffect(() => {
@@ -293,7 +315,7 @@ export function Planner() {
     if (controller.signal.aborted) return;
     if (isHere(from)) setFrom(start);
     if (isHere(to)) setTo(end);
-    const req: PlanRequest = { from: start, to: end };
+    const req: PlanRequest = { from: start, to: end, ...(bikeOnly ? { bikeOnly: true } : {}) };
     if (timeMode !== "now") {
       const date = new Date(timeValue);
       if (Number.isNaN(date.getTime())) {
@@ -490,6 +512,23 @@ export function Planner() {
               near={from && isLocated(from) ? from : center}
               planner={{ saved, onSave: saveAs, onOpenSheet: setSheet, other: from }}
             />
+            <div className="segmented ride-mode" role="radiogroup" aria-label="How">
+              {[
+                { only: false, label: "Bike + train" },
+                { only: true, label: "Bike only" },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={bikeOnly === o.only}
+                  className={bikeOnly === o.only ? "on" : undefined}
+                  onClick={() => changeRideMode(o.only)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
             <TimeControl mode={timeMode} value={timeValue} onModeChange={changeTimeMode} onValueChange={setTimeValue} />
             <button ref={findRouteRef} type="submit" className="primary" disabled={status.kind === "loading"}>
               {status.kind === "loading" ? "Searching…" : "Find route"}
@@ -499,7 +538,7 @@ export function Planner() {
           <section ref={resultsRef} className="results" aria-live="polite">
             {status.kind === "error" && <p className="error">{status.message}</p>}
             {status.kind === "done" && itineraries.length === 0 && (
-              <p>No route found where every train or bus allows bikes. Try another time.</p>
+              <p>{bikeOnly ? "No bike route found. Try Bike + train." : "No route found where every train or bus allows bikes. Try another time."}</p>
             )}
             {itineraries.length > 0 && (
               <>

@@ -45,7 +45,7 @@ export interface GeocodeResponse {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/plan?from=<lat>,<lon>&to=<lat>,<lon>[&time=<ISO>][&arriveBy=true]
+// GET /api/plan?from=<lat>,<lon>&to=<lat>,<lon>[&time=<ISO>][&arriveBy=true][&bikeOnly=true]
 // ---------------------------------------------------------------------------
 
 export interface PlanRequest {
@@ -55,6 +55,8 @@ export interface PlanRequest {
   time?: string;
   /** If true, `time` is the latest arrival time instead of the departure time. */
   arriveBy?: boolean;
+  /** If true, only the ride all the way by bike, without trains. */
+  bikeOnly?: boolean;
 }
 
 /** How the rider moves on a leg. WALK means pushing the bike (transfers). */
@@ -203,6 +205,7 @@ export function planQuery(req: PlanRequest): string {
   const params = new URLSearchParams({ from: formatLatLon(req.from), to: formatLatLon(req.to) });
   if (req.time) params.set("time", req.time);
   if (req.arriveBy) params.set("arriveBy", "true");
+  if (req.bikeOnly) params.set("bikeOnly", "true");
   return params.toString();
 }
 

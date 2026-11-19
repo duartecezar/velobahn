@@ -24,11 +24,17 @@ export async function GET(request: Request) {
     return error(400, "bad_request", "arriveBy must be true or false");
   }
 
+  const bikeOnlyValue = params.get("bikeOnly");
+  if (bikeOnlyValue !== null && bikeOnlyValue !== "true" && bikeOnlyValue !== "false") {
+    return error(400, "bad_request", "bikeOnly must be true or false");
+  }
+
   const planRequest: PlanRequest = {
     from,
     to,
     ...(time ? { time } : {}),
     ...(arriveByValue === "true" ? { arriveBy: true } : {}),
+    ...(bikeOnlyValue === "true" ? { bikeOnly: true } : {}),
   };
   try {
     return NextResponse.json(await plan(planRequest));

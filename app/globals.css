@@ -1708,3 +1708,8 @@ footer {
   background: rgb(234 179 8 / 0.15);
   font-size: 13px;
 }
+
+/* "Bike + train" or "Bike only", above the time choice (components/Planner.tsx). */
+.ride-mode {
+  margin-bottom: 8px;
+}
