@@ -7,6 +7,7 @@ import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
+import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import { addRecord, finishLog, loadHistory, logFix, startLog, storeHistory, type LogFix, type TripLog } from "@/lib/history";
 import {
@@ -426,16 +427,22 @@ export function Planner() {
     // The first train, by the BVG's own board: Transitous misses most cancellations. Up to 4 s;
     // if the BVG can't say, the trip starts as before.
     const firstTrain = selectedItinerary.legs.find((l) => l.mode === "TRANSIT");
+    let ridden = selectedItinerary;
     if (firstTrain && checkable(firstTrain)) {
       setStartCheck({ kind: "checking" });
       const train = await trainStatus(firstTrain);
-      if (train === "cancelled") {
+      if (train.status === "cancelled") {
         setStartCheck({ kind: "cancelled", leg: firstTrain });
         return;
       }
       setStartCheck(undefined);
+      // The same board gives the platform, which Transitous lacks at many S-Bahn stations.
+      const boarded = withBoardingPlatform(firstTrain, train);
+      if (boarded !== firstTrain) {
+        ridden = { ...selectedItinerary, legs: selectedItinerary.legs.map((l) => (l === firstTrain ? boarded : l)) };
+      }
     }
-    const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: selectedItinerary };
+    const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
     tripRef.current = started;
     logRef.current = newLog(started, saved, Date.now());
     const stored = saveTrip();
@@ -444,7 +451,7 @@ export function Planner() {
       location.reload();
       return;
     }
-    setTripItinerary(selectedItinerary);
+    setTripItinerary(ridden);
     setFollowing(true);
     setTrip(true);
   }

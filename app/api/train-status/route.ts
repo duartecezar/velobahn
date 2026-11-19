@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import type { ApiError } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { trainStatus } from "@/lib/server/bvg";
-import type { TrainStatus } from "@/lib/train-status";
+import type { TrainCheck } from "@/lib/train-status";
 
 function error(status: number, code: ApiError["error"]["code"], message: string) {
   return NextResponse.json<ApiError>({ error: { code, message } }, { status });
@@ -11,7 +11,7 @@ function error(status: number, code: ApiError["error"]["code"], message: string)
 
 const PRODUCTS = new Set(["suburban", "subway", "tram", "bus", "ferry", "regional"]);
 
-// Whether the rider's train runs, by the BVG. Any trouble there answers "unknown", never an error:
+// Whether the rider's train runs, and from which platform, by the BVG. Any trouble there answers "unknown", never an error:
 // the app then carries on as it would without the check.
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -28,11 +28,11 @@ export async function GET(request: Request) {
   if (!Number.isFinite(planned) || Math.abs(planned - Date.now()) > 6 * 3600_000) {
     return error(400, "bad_request", "time must be an ISO 8601 date-time within six hours");
   }
-  let status: TrainStatus = "unknown";
+  let check: TrainCheck = { status: "unknown" };
   try {
-    status = await trainStatus({ lat: at.lat, lon: at.lon, station, line, time, headsign, product });
+    check = await trainStatus({ lat: at.lat, lon: at.lon, station, line, time, headsign, product });
   } catch {
     // Unknown, as for any other trouble.
   }
-  return NextResponse.json({ status });
+  return NextResponse.json(check);
 }

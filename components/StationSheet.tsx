@@ -6,7 +6,9 @@ import type { Departure } from "@/lib/contract";
 import { leavesIn, STATION_SHOWN } from "@/lib/departures";
 import { formatClock, shortStationName } from "@/lib/format";
 import { lineStyle } from "@/lib/line-colors";
+import { platformOf } from "@/lib/platform";
 import { ModeSign } from "./ItineraryList";
+import { PlatformBadge } from "./PlatformBadge";
 import type { StationTap } from "./station-card";
 
 type Board = { kind: "loading" } | { kind: "done"; list: Departure[]; at: number } | { kind: "unavailable" };
@@ -37,7 +39,7 @@ function DepartureRow({ departure, nowMs }: { departure: Departure; nowMs: numbe
       <span className="station-departure-where">
         <span className="station-departure-to">{shortStationName(departure.headsign) || departure.line}</span>
         <span className="muted small">
-          {departure.track && `Pl. ${departure.track}`}
+          {departure.track && <PlatformBadge platform={platformOf(departure.track, departure.scheduledTrack)!} word="Pl." />}
           {departure.bikesAllowed === true && (
             <span className="bikes-ok" title="Bikes allowed" aria-label="Bikes allowed">
               {BIKE_ICON}

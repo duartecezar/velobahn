@@ -16,6 +16,7 @@ import type {
   PlanResponse,
   TransitStop,
 } from "@/lib/contract";
+import { cleanTrack } from "@/lib/platform";
 import { STATION_DEPARTURES, STATION_MODES, STATION_RADIUS_M, stationBoard, toDepartures } from "@/lib/departures";
 import { withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
@@ -251,6 +252,8 @@ export async function geocode(text: string, near?: LatLon): Promise<GeocodeRespo
 
 interface MotisPlace {
   name?: unknown;
+  track?: unknown;
+  scheduledTrack?: unknown;
   lat?: unknown;
   lon?: unknown;
   stopId?: unknown;
@@ -328,11 +331,15 @@ function mapLegPlace(value: unknown): LegPlace {
   if (typeof place?.name !== "string" || typeof place.lat !== "number" || typeof place.lon !== "number") {
     throw new Error("Invalid MOTIS leg place");
   }
+  const track = cleanTrack(place.track);
+  const scheduled = cleanTrack(place.scheduledTrack);
   return {
     name: place.name,
     lat: place.lat,
     lon: place.lon,
     ...(typeof place.stopId === "string" ? { stopId: place.stopId } : {}),
+    ...(track ? { track } : {}),
+    ...(track && scheduled && scheduled !== track ? { scheduledTrack: scheduled } : {}),
   };
 }
 

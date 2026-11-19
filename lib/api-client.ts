@@ -22,7 +22,7 @@ import {
   type PlanResponse,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
-import { bvgProduct, type TrainStatus } from "./train-status";
+import { bvgProduct, type TrainCheck } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
 
@@ -123,12 +123,13 @@ export async function compareWithoutBike(req: CompareRequest, signal?: AbortSign
 const TRAIN_STATUS_WAIT_MS = 4000;
 
 /**
- * Whether a train runs, by the BVG's departure board (through our server). Never throws:
- * a failure, a slow answer or no match is "unknown", and the app carries on as before.
+ * Whether a train runs, and from which platform, by the BVG's departure board (through our
+ * server). Never throws: a failure, a slow answer or no match is "unknown", and the app
+ * carries on as before.
  */
-export async function trainStatus(leg: Leg): Promise<TrainStatus> {
+export async function trainStatus(leg: Leg): Promise<TrainCheck> {
   const product = bvgProduct(leg.transitMode);
-  if (USE_MOCK || !product || !leg.lineName) return "unknown";
+  if (USE_MOCK || !product || !leg.lineName) return { status: "unknown" };
   const params = new URLSearchParams({
     at: `${leg.from.lat},${leg.from.lon}`,
     station: leg.from.name,
@@ -140,10 +141,17 @@ export async function trainStatus(leg: Leg): Promise<TrainStatus> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TRAIN_STATUS_WAIT_MS);
   try {
-    const { status } = await getJson<{ status: TrainStatus }>(`/api/train-status?${params}`, controller.signal);
-    return status === "cancelled" || status === "running" ? status : "unknown";
+    const check = await getJson<Partial<TrainCheck>>(`/api/train-status?${params}`, controller.signal);
+    const short = (value: unknown) => (typeof value === "string" && value.length > 0 && value.length <= 10 ? value : undefined);
+    const platform = short(check?.platform);
+    const plannedPlatform = platform ? short(check?.plannedPlatform) : undefined;
+    return {
+      status: check?.status === "cancelled" || check?.status === "running" ? check.status : "unknown",
+      ...(platform ? { platform } : {}),
+      ...(plannedPlatform ? { plannedPlatform } : {}),
+    };
   } catch {
-    return "unknown";
+    return { status: "unknown" };
   } finally {
     clearTimeout(timer);
   }

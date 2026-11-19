@@ -72,6 +72,10 @@ export interface LegPlace extends LatLon {
   name: string;
   /** Present for stops/stations. */
   stopId?: string;
+  /** The platform, with live data when the feed has it, e.g. "2". Only where the timetable gives one. */
+  track?: string;
+  /** The timetable's platform, when it differs from `track`: the train was moved. */
+  scheduledTrack?: string;
 }
 
 /** One turn-by-turn instruction on a BIKE or WALK leg. */
@@ -195,6 +199,8 @@ export interface Departure {
   /** The train, or its stop here, is cancelled. */
   cancelled: boolean;
   track?: string;
+  /** The timetable's platform, when it differs from `track`. */
+  scheduledTrack?: string;
   bikesAllowed?: boolean;
 }
 

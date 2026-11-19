@@ -8,7 +8,8 @@ import type { LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours } from "@/lib/station-detour";
-import { trainCheckDue, trainKey } from "@/lib/train-status";
+import { boardingPlatform, type Platform } from "@/lib/platform";
+import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
   atDestination,
   atDestinationSince,
@@ -37,6 +38,7 @@ import {
   type Track,
 } from "@/lib/trip";
 import { ModeSign, trainName } from "./ItineraryList";
+import { PlatformBadge } from "./PlatformBadge";
 import type { RiderFix } from "./RouteMap";
 import type { WakeState } from "./use-wake-lock";
 
@@ -204,6 +206,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // Trains already asked about at the BVG on this trip: once each, near their station.
   const askedRef = useRef(new Set<string>());
   const [cancelledTrain, setCancelledTrain] = useState<Leg | null>(null);
+  // What the BVG said about each train asked about near its station, for its platform.
+  const [checks, setChecks] = useState<ReadonlyMap<string, TrainCheck>>(new Map());
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
@@ -231,8 +235,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     const due = trainCheckDue(track, progress, now, askedRef.current);
     if (!due) return;
     askedRef.current.add(trainKey(due));
-    void trainStatus(due).then((status) => {
-      if (status === "cancelled" && !endedRef.current) setCancelledTrain(due);
+    void trainStatus(due).then((check) => {
+      if (endedRef.current) return;
+      if (check.status === "cancelled") setCancelledTrain(due);
+      if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
     });
   }, [track, progress, now]);
 
@@ -404,6 +410,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   let big = "Waiting for your location…";
   let small = "";
   let pulse = false;
+  // The train's platform, shown big while waiting and on the way to the station; nothing when unknown.
+  let platform: Platform | null = null;
+  const platformFor = (train: Leg) => boardingPlatform(train, checks.get(trainKey(train)));
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
@@ -412,6 +421,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     big = minutes > 1 ? `Train in ${minutes} min` : now < moment.startMs ? "Train arriving" : "Train due now";
     small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
     if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
+    platform = platformFor(train);
     pulse = minutes <= 1;
   } else if (moment.kind === "on-train") {
     const { leg: train, stopsLeft, minutes } = moment;
@@ -436,6 +446,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       icon = nextLeg ? "↑" : "◎";
       big = formatDistance(progress.remainingLegM);
       small = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
+      if (nextLeg?.mode === "TRANSIT") platform = platformFor(nextLeg);
     }
   }
 
@@ -466,6 +477,11 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           <div>
             <div className="trip-big">{big}</div>
             {small && <div className="trip-small">{small}</div>}
+            {platform && (
+              <div className="trip-platform">
+                <PlatformBadge platform={platform} />
+              </div>
+            )}
           </div>
         </div>
         {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now, gps)} />}

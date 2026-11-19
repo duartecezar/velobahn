@@ -58,6 +58,7 @@ npm run dev        # http://localhost:3000
 - `lib/contract.ts` - request/response types shared by the UI and the API routes.
 - `lib/server/` - server-only Transitous client.
 - `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
+- `lib/platform.ts` - the platform a train leaves from or arrives at, from Transitous or the BVG, and how it is written.
 - `lib/profiles.ts` - the three route profiles (Fastest, Least cycling, Most cycling) and how each differs from Fastest.
 - `tests/data/stoptimes-alexanderplatz.json` - one real Transitous departure board at a public station, trimmed to what the station card reads (data sources: https://transitous.org/sources/).
 - `tests/data/plan-mauerpark-charlottenburg.json` - one real Transitous answer between two public places, trimmed to what the profile tests read (data sources: https://transitous.org/sources/).
