@@ -7,6 +7,7 @@ import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortS
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
+import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 
 interface Props {
@@ -35,10 +36,6 @@ export type StartCheck = { kind: "checking" } | { kind: "cancelled"; leg: Leg };
 /** "S85 at 10:21": a train as the rider knows it, by its line and planned time. */
 export function trainName(leg: Leg): string {
   return `${leg.lineName ?? "train"} at ${formatClock(leg.scheduledStartTime ?? leg.startTime)}`;
-}
-
-function cyclingSeconds(it: Itinerary): number {
-  return it.legs.filter((l) => l.mode === "BIKE").reduce((sum, l) => sum + l.durationSec, 0);
 }
 
 /** The S-Bahn / U-Bahn sign before the line badge, as in Google Maps. */
@@ -276,6 +273,8 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
   const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
+  // After the profiles' cards (lib/profiles.ts), the rest of what Transitous found.
+  const firstOther = itineraries.some((it) => it.profiles) ? itineraries.findIndex((it) => !it.profiles && !it.fewerCobbles) : -1;
 
   return (
     <ol className="itineraries" ref={listRef}>
@@ -284,9 +283,10 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
         const realTime = it.legs.some((l) => l.realTime);
         const cobbles = itineraryCobblesM(it);
         const detours = stationDetours(it);
-        return (
+        const card = (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
             <button type="button" className="itinerary-head" aria-expanded={isSelected} onClick={() => onSelect(i)}>
+              {it.profiles && <span className="profile-label">{profileLabel(it.profiles)}</span>}
               <span className="total">{formatDuration(it.durationSec)}</span>
               <span className="times">
                 {formatClock(it.startTime)} – {formatClock(it.endTime)}
@@ -298,9 +298,10 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
                 ))}
               </span>
               <span className="muted summary">
-                {formatDuration(cyclingSeconds(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
+                {formatDuration(cyclingSec(it))} cycling · {it.transfers} {it.transfers === 1 ? "transfer" : "transfers"}
                 {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
+              {it.vsFastest && vsFastestText(it.vsFastest) && <span className="vs-fastest">{vsFastestText(it.vsFastest)}</span>}
               {(i === fewerCobbles || it.fewerCobbles || detours.size > 0) && (
                 <span className="route-notes">
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
@@ -341,6 +342,13 @@ export function ItineraryList({ itineraries, selected, onSelect, onStart, startC
             )}
           </li>
         );
+        if (i !== firstOther) return card;
+        return [
+          <li key="other-options" className="other-options">
+            <h3>Other options</h3>
+          </li>,
+          card,
+        ];
       })}
     </ol>
   );

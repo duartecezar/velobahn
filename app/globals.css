@@ -935,6 +935,48 @@ button.link {
   grid-column: 1 / -1;
 }
 
+/* The three profiles (lib/profiles.ts): the name small above the time, the difference from Fastest under the summary. */
+.profile-label,
+.vs-fastest {
+  grid-column: 1 / -1;
+}
+
+.profile-label {
+  margin-bottom: -4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.vs-fastest {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.other-options h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* "Show first", above the route cards. */
+.show-first {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.show-first .segmented {
+  flex: 1;
+}
+
+.show-first .segmented button {
+  padding: 6px 2px;
+  font-size: 13px;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

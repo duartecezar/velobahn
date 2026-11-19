@@ -49,7 +49,7 @@ npm run dev        # http://localhost:3000
 - Import the GitHub repository in Vercel; the Next.js defaults work as they are. No environment variables are needed.
 - `vercel.json` sets the framework to Next.js (the project was first imported when `main` had no app, so Vercel did not detect it) and runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
 - GPS (Start trip) only works over HTTPS, so test trip mode on the Vercel URL, not on `localhost` from a phone.
-- The daily `/plan` limit is counted per server instance, so it is a safety net, not an exact global cap.
+- The daily Transitous limits (`lib/server/transitous-limits.ts`) are counted per server instance, so they are a safety net, not an exact global cap.
 
 ## Repository layout
 
@@ -58,6 +58,8 @@ npm run dev        # http://localhost:3000
 - `lib/contract.ts` - request/response types shared by the UI and the API routes.
 - `lib/server/` - server-only Transitous client.
 - `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
+- `lib/profiles.ts` - the three route profiles (Fastest, Least cycling, Most cycling) and how each differs from Fastest.
+- `tests/data/plan-mauerpark-charlottenburg.json` - one real Transitous answer between two public places, trimmed to what the profile tests read (data sources: https://transitous.org/sources/).
 - `lib/server/data/cobblestones.json` - the OpenStreetMap ids of Berlin's cobbled streets (© OpenStreetMap contributors, ODbL), rebuilt by hand with `scripts/build-cobblestones.mjs`.
 - `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.
 - `docs/` - design decisions and project documentation (English).

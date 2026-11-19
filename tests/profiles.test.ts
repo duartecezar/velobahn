@@ -1,0 +1,211 @@
+// The three route profiles: which option each one picks, how it differs from Fastest, the
+// order the cards are shown in, and the daily call limits. One recorded answer is real
+// (Mauerpark to Schloss Charlottenburg, both public places, 2026-11-20 08:00, trimmed to
+// what the profiles read); the other places and trips here are made up.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import type { Itinerary, Leg } from "../lib/contract";
+import {
+  cyclingSec,
+  FIRST_PROFILE_KEY,
+  loadFirstProfile,
+  profileLabel,
+  rankProfiles,
+  reorder,
+  sameOption,
+  storeFirstProfile,
+  vsFastestText,
+} from "../lib/profiles";
+import { DAILY_LIMITS, ROUTE_CALLS_A_DAY } from "../lib/server/transitous-limits";
+
+const T0 = Date.parse("2026-11-19T08:00:00Z");
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString();
+const place = (name: string) => ({ name, lat: 52.5, lon: 13 });
+
+function leg(mode: Leg["mode"], startMin: number, endMin: number, lineName?: string, from = "A", to = "B"): Leg {
+  return {
+    mode,
+    ...(lineName ? { lineName } : {}),
+    from: place(from),
+    to: place(to),
+    startTime: iso(startMin),
+    endTime: iso(endMin),
+    durationSec: (endMin - startMin) * 60,
+    geometry: [],
+    realTime: false,
+  };
+}
+
+/** Ride `before` minutes, the train `line` for `train`, ride `after`; or only ride when `line` is null. */
+function option(startMin: number, before: number, line: string | null, train = 0, after = 0, transfers = 0): Itinerary {
+  const legs = line
+    ? [
+        leg("BIKE", startMin, startMin + before),
+        leg("TRANSIT", startMin + before, startMin + before + train, line, `${line} on`, `${line} off`),
+        leg("BIKE", startMin + before + train, startMin + before + train + after),
+      ]
+    : [leg("BIKE", startMin, startMin + before)];
+  const end = startMin + before + train + after;
+  return { startTime: iso(startMin), endTime: iso(end), durationSec: (end - startMin) * 60, transfers, legs };
+}
+
+const labelsOf = (its: Itinerary[], profiled: number) => its.slice(0, profiled).map((it) => profileLabel(it.profiles!));
+
+test("the recorded answer: Fastest, then Least and Most cycling, each as its own card", () => {
+  const recorded = JSON.parse(readFileSync(new URL("./data/plan-mauerpark-charlottenburg.json", import.meta.url), "utf8")) as {
+    itineraries: Itinerary[];
+    leastCycling: Itinerary[];
+  };
+  const { itineraries, profiled } = rankProfiles(recorded.itineraries, recorded.leastCycling, false);
+  assert.deepEqual(labelsOf(itineraries, profiled), ["Fastest", "Least cycling", "Most cycling"]);
+  const [fastest, least, most] = itineraries;
+  assert.equal(fastest.endTime, "2026-11-20T07:29:00Z");
+  assert.equal(fastest.vsFastest, undefined);
+  // From the second call: U8, S42 and U7, 13 minutes later, 7 minutes less on the bike.
+  assert.equal(vsFastestText(least.vsFastest!), "−7 min cycling · arrives 13 min later · 3 transfers more");
+  // The RE8 from further away: 11 minutes more on the bike, 9 minutes later.
+  assert.equal(vsFastestText(most.vsFastest!), "+11 min cycling · arrives 9 min later");
+  // The 41-minute ride all the way is neither close enough nor short enough to show.
+  assert.ok(itineraries.every((it) => it.legs.some((l) => l.mode === "TRANSIT")));
+  // The other S42 trains follow, by arrival; no card twice.
+  assert.equal(itineraries.length, profiled + 3);
+});
+
+test("a tie in arrival: the shorter trip is Fastest, then the one with fewer transfers", () => {
+  const long = option(0, 10, "S1", 20, 5);
+  const short = option(5, 5, "S2", 20, 5);
+  const fewer = option(5, 5, "U1", 20, 5, 0);
+  const more = { ...option(5, 5, "U2", 20, 5), transfers: 1 };
+  assert.equal(rankProfiles([long, more, short], null, false).itineraries[0].legs[1].lineName, "S2");
+  assert.equal(rankProfiles([more, fewer], null, false).itineraries[0].legs[1].lineName, "U1");
+  // Two options riding equally little: the one arriving first is Least cycling.
+  const fastest = option(0, 15, "S1", 10, 5);
+  const late = option(0, 4, "U1", 25, 4);
+  const later = option(0, 4, "U2", 28, 4);
+  const ranked = rankProfiles([fastest, late, later], null, false);
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "U1");
+  assert.deepEqual(ranked.itineraries[1].profiles, ["least"]);
+});
+
+test("a profile on the same option as another shows once, with both labels", () => {
+  // Fastest also rides the most: one card, "Fastest · Most cycling", and Least cycling apart.
+  const fastest = option(0, 15, "S1", 10, 5);
+  const least = option(0, 3, "U1", 26, 3);
+  const ranked = rankProfiles([fastest, least], null, false);
+  assert.deepEqual(labelsOf(ranked.itineraries, ranked.profiled), ["Fastest · Most cycling", "Least cycling"]);
+  assert.equal(ranked.itineraries.length, 2);
+  // Found by both calls: counted once, as the main search's.
+  const again = structuredClone(least);
+  assert.ok(sameOption(least, again));
+  const both = rankProfiles([fastest, least], [again], false);
+  assert.equal(both.itineraries.length, 2);
+  assert.equal(
+    both.itineraries[1],
+    both.itineraries.find((it) => it.profiles?.includes("least")),
+  );
+  // Only one option near its time: riding both the least and the most, it is just Fastest.
+  const alone = rankProfiles([option(0, 6, "U5", 20, 2)], null, false);
+  assert.deepEqual(labelsOf(alone.itineraries, alone.profiled), ["Fastest"]);
+});
+
+test("no Least cycling: the second call failed or found nothing that rides 3 minutes less within 15", () => {
+  const fastest = option(0, 8, "U6", 14, 8);
+  const others = [option(5, 8, "U6", 14, 8), option(10, 8, "U6", 14, 8)];
+  for (const least of [null, [], [option(0, 7, "U6", 16, 7)], [option(0, 2, "M10", 45, 2)]]) {
+    const ranked = rankProfiles([fastest, ...others], least, false);
+    assert.ok(!ranked.itineraries.some((it) => it.profiles?.includes("least")), JSON.stringify(least?.length));
+  }
+  // A cancelled train is never a profile: Least cycling from it would not start.
+  const cancelled = option(0, 2, "U2", 28, 2);
+  cancelled.legs[1].cancelled = true;
+  const ranked = rankProfiles([fastest, cancelled], null, false);
+  assert.equal(ranked.profiled, 1);
+  assert.ok(ranked.itineraries.includes(cancelled));
+});
+
+test("Most cycling may be the ride all the way; a long one shows only then", () => {
+  const fastest = option(0, 6, "S1", 18, 4);
+  const ride = option(0, 34, null);
+  const ranked = rankProfiles([fastest, ride], null, false);
+  // Fastest rides the least of what is near its time, so it is Least cycling too.
+  assert.deepEqual(labelsOf(ranked.itineraries, ranked.profiled), ["Fastest · Least cycling", "Most cycling"]);
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+24 min cycling · arrives 6 min later");
+  // 12 minutes later is too late for Most cycling, and over 30 minutes it isn't listed at all.
+  const tooLong = option(0, 40, null);
+  const without = rankProfiles([fastest, tooLong], null, false);
+  assert.equal(without.itineraries.length, 1);
+  // Riding all the way is the fastest: Fastest and Most cycling at once.
+  const quick = option(0, 22, null);
+  const only = rankProfiles([quick, option(0, 8, "U1", 20, 4)], null, false);
+  assert.deepEqual(only.itineraries[0].profiles, ["fastest", "most"]);
+  assert.equal(cyclingSec(only.itineraries[0]), 22 * 60);
+});
+
+test("the difference from Fastest, in words: only what differs, and leaving earlier when arriving by a time", () => {
+  assert.equal(
+    vsFastestText({ cyclingSec: 480, laterSec: 180, transfers: -1, arriveBy: false }),
+    "+8 min cycling · arrives 3 min later · 1 transfer fewer",
+  );
+  assert.equal(vsFastestText({ cyclingSec: -300, laterSec: 0, transfers: 2, arriveBy: false }), "−5 min cycling · 2 transfers more");
+  assert.equal(vsFastestText({ cyclingSec: 20, laterSec: -120, transfers: 0, arriveBy: false }), "arrives 2 min earlier");
+  assert.equal(vsFastestText({ cyclingSec: 240, laterSec: 600, transfers: 0, arriveBy: true }), "+4 min cycling · leaves 10 min earlier");
+  // Arriving by 09:00: Fastest leaves last; Most cycling leaves 7 minutes before it.
+  const fastest = option(20, 6, "S1", 20, 6);
+  const more = option(13, 25, "U2", 8, 6);
+  const ranked = rankProfiles([more, fastest], null, true);
+  assert.equal(
+    ranked.itineraries[0],
+    ranked.itineraries.find((it) => it.profiles?.[0] === "fastest"),
+  );
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+19 min cycling · leaves 7 min earlier");
+});
+
+test("Show first: the chosen profile's card on top, Fewer cobblestones still after its own, the rest unchanged", () => {
+  const fastest = option(0, 8, "S42", 12, 9);
+  const least = option(4, 5, "U8", 29, 5, 3);
+  const most = option(6, 19, "RE8", 4, 9);
+  const other = option(5, 8, "S42", 12, 9);
+  const first = rankProfiles([fastest, most, other], [least], false, "most");
+  assert.deepEqual(labelsOf(first.itineraries, first.profiled), ["Most cycling", "Fastest", "Least cycling"]);
+  const variant = { ...first.itineraries[1], fewerCobbles: { extraSec: 60 } };
+  delete variant.profiles;
+  const shown = [first.itineraries[0], first.itineraries[1], variant, ...first.itineraries.slice(2)];
+  const again = reorder(shown, "least");
+  assert.deepEqual(
+    again.map((it) => (it.fewerCobbles ? "cobbles" : it.profiles ? profileLabel(it.profiles) : "other")),
+    ["Least cycling", "Fastest", "cobbles", "Most cycling", "other"],
+  );
+  assert.deepEqual(
+    reorder(again, "fastest").map((it) => (it.fewerCobbles ? "cobbles" : it.profiles ? profileLabel(it.profiles) : "other")),
+    ["Fastest", "cobbles", "Least cycling", "Most cycling", "other"],
+  );
+});
+
+test("the profile shown first is remembered on the device; Fastest when nothing or nonsense is stored", () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  assert.equal(loadFirstProfile(storage), "fastest");
+  storeFirstProfile("least", storage);
+  assert.equal(store.get(FIRST_PROFILE_KEY), "least");
+  assert.equal(loadFirstProfile(storage), "least");
+  store.set(FIRST_PROFILE_KEY, "slowest");
+  assert.equal(loadFirstProfile(storage), "fastest");
+  const blocked = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+  };
+  assert.equal(loadFirstProfile(blocked), "fastest");
+  assert.doesNotThrow(() => storeFirstProfile("most", blocked));
+});
+
+test("calls to Transitous a day: route and timetable calls stay under the 720 of light use", () => {
+  assert.equal(ROUTE_CALLS_A_DAY, DAILY_LIMITS.plan + DAILY_LIMITS.least + DAILY_LIMITS.compare + DAILY_LIMITS.departures);
+  assert.ok(ROUTE_CALLS_A_DAY < 720, String(ROUTE_CALLS_A_DAY));
+  // Every search with trains can make its second call.
+  assert.ok(DAILY_LIMITS.least >= DAILY_LIMITS.plan / 2);
+});

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { bikeRoute, compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
+import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
@@ -148,6 +149,8 @@ export function Planner() {
   const [timeMode, setTimeMode] = useState<TimeMode>("now");
   // "Bike only": the whole way by bike, no trains. Remembered on this device.
   const [bikeOnly, setBikeOnly] = useState(false);
+  // Which profile's card comes first: Fastest unless chosen otherwise on this device (lib/profiles.ts).
+  const [firstProfile, setFirstProfile] = useState<Profile>("fastest");
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [selected, setSelected] = useState(0);
@@ -163,6 +166,9 @@ export function Planner() {
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // The list as now shown, for what arrives after the search (the Fewer cobblestones option).
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const resultsRef = useRef<HTMLElement>(null);
   const findRouteRef = useRef<HTMLButtonElement>(null);
   const typedRef = useRef(false);
@@ -205,6 +211,17 @@ export function Planner() {
       // Storage blocked: bike and train, as by default.
     }
   }, []);
+
+  useEffect(() => setFirstProfile(loadFirstProfile()), []);
+
+  /** Another profile first: the same options, reordered, with the new first one chosen. */
+  function changeFirstProfile(profile: Profile) {
+    setFirstProfile(profile);
+    storeFirstProfile(profile);
+    if (status.kind !== "done" || tripRef.current) return;
+    setStatus({ ...status, itineraries: reorder(status.itineraries, profile) });
+    setSelected(0);
+  }
 
   function changeRideMode(only: boolean) {
     setBikeOnly(only);
@@ -316,7 +333,7 @@ export function Planner() {
     if (controller.signal.aborted) return;
     if (isHere(from)) setFrom(start);
     if (isHere(to)) setTo(end);
-    const req: PlanRequest = { from: start, to: end, ...(bikeOnly ? { bikeOnly: true } : {}) };
+    const req: PlanRequest = { from: start, to: end, ...(bikeOnly ? { bikeOnly: true } : { profiles: true }) };
     if (timeMode !== "now") {
       const date = new Date(timeValue);
       if (Number.isNaN(date.getTime())) {
@@ -329,7 +346,10 @@ export function Planner() {
     let found: Itinerary[];
     try {
       const res = await plan(req, controller.signal);
-      found = withPlaceNames(res.itineraries, start, end);
+      const options = bikeOnly
+        ? res.itineraries
+        : rankProfiles(res.itineraries, res.leastCycling ?? null, req.arriveBy === true, firstProfile).itineraries;
+      found = withPlaceNames(options, start, end);
       setSelected(0);
       setStatus({ kind: "done", itineraries: found, from: start, to: end });
     } catch (err) {
@@ -345,10 +365,14 @@ export function Planner() {
     // Not after another search, a cleared one, or a started trip: the list must stay as it was.
     if (!route || controller.signal.aborted || abortRef.current !== controller || tripRef.current) return;
     const earliest = req.time && !req.arriveBy ? Date.parse(req.time) : Date.now();
-    const option = withFewerCobbles(found[avoid.index], avoid.legIndex, route, earliest);
-    if (!option) return;
-    setStatus({ kind: "done", itineraries: insertAfter(found, avoid.index, option), from: start, to: end });
-    setSelected((s) => (s > avoid.index ? s + 1 : s));
+    const source = found[avoid.index];
+    const option = withFewerCobbles(source, avoid.legIndex, route, earliest);
+    // Right after the option it comes from, wherever "Show first" has moved that one since.
+    const shown = statusRef.current;
+    const at = shown.kind === "done" ? shown.itineraries.indexOf(source) : -1;
+    if (!option || shown.kind !== "done" || at === -1) return;
+    setStatus({ ...shown, itineraries: insertAfter(shown.itineraries, at, option) });
+    setSelected((s) => (s > at ? s + 1 : s));
   }
 
   function swap() {
@@ -558,6 +582,27 @@ export function Planner() {
             )}
             {itineraries.length > 0 && (
               <>
+                {itineraries.some((it) => it.profiles) && (
+                  <div className="show-first">
+                    <span className="muted small" id="show-first-label">
+                      Show first
+                    </span>
+                    <div className="segmented" role="radiogroup" aria-labelledby="show-first-label">
+                      {PROFILES.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={firstProfile === p.id}
+                          className={firstProfile === p.id ? "on" : undefined}
+                          onClick={() => changeFirstProfile(p.id)}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <ItineraryList
                   itineraries={itineraries}
                   selected={selected}
