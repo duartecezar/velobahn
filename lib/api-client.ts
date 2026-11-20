@@ -18,10 +18,13 @@ import {
   type ImportListResponse,
   type LatLon,
   type Leg,
+  type OtherTrain,
+  type OtherTrainsResponse,
   type PlanRequest,
   type PlanResponse,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
+import { OTHER_TRAINS_FROM_MS, wantsOtherTrains } from "./other-trains";
 import { bvgProduct, type TrainCheck } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
@@ -154,6 +157,53 @@ export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "che
     };
   } catch {
     return { status: "unknown" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long the app waits for the other trains: the BVG's journey search is slow, and nothing waits on it. */
+const OTHER_TRAINS_WAIT_MS = 12_000;
+
+/**
+ * Other trains from a train leg's boarding station to its get-off station, by the BVG (through
+ * our server), for an opened leg. Never throws: a failure, a slow answer or the day's limit is
+ * an empty list, and the leg shows no such section.
+ */
+export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
+  const product = bvgProduct(leg.transitMode);
+  if (USE_MOCK || !product || !wantsOtherTrains(leg)) return [];
+  const planned = Date.parse(leg.scheduledStartTime ?? leg.startTime);
+  const params = new URLSearchParams({
+    from: `${leg.from.lat},${leg.from.lon}`,
+    fromName: leg.from.name,
+    to: `${leg.to.lat},${leg.to.lon}`,
+    toName: leg.to.name,
+    time: new Date(Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
+    product,
+    ...(leg.lineName ? { line: leg.lineName } : {}),
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OTHER_TRAINS_WAIT_MS);
+  try {
+    const res = await getJson<Partial<OtherTrainsResponse>>(`/api/other-trains?${params}`, controller.signal);
+    if (!Array.isArray(res?.trains)) return [];
+    const text = (value: unknown, max: number) => typeof value === "string" && value.length > 0 && value.length <= max;
+    const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+    return res.trains.filter(
+      (t): t is OtherTrain =>
+        !!t &&
+        text(t.line, 20) &&
+        text(t.mode, 40) &&
+        date(t.time) &&
+        date(t.scheduledTime) &&
+        typeof t.cancelled === "boolean" &&
+        (t.arrival === undefined || date(t.arrival)) &&
+        (t.track === undefined || text(t.track, 10)) &&
+        (t.scheduledTrack === undefined || text(t.scheduledTrack, 10)),
+    );
+  } catch {
+    return [];
   } finally {
     clearTimeout(timer);
   }

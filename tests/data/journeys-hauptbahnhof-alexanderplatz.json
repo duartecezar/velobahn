@@ -1,0 +1,190 @@
+{
+ "journeys": [
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:46:00+01:00",
+     "plannedDeparture": "2026-11-20T09:46:00+01:00",
+     "arrival": "2026-11-20T09:52:00+01:00",
+     "plannedArrival": "2026-11-20T09:52:00+01:00",
+     "direction": "S Erkner Bhf",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S3",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  },
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:48:00+01:00",
+     "plannedDeparture": "2026-11-20T09:48:00+01:00",
+     "arrival": "2026-11-20T09:54:00+01:00",
+     "plannedArrival": "2026-11-20T09:54:00+01:00",
+     "direction": "S Ahrensfelde Bhf (Berlin)",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S7",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  },
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:51:00+01:00",
+     "plannedDeparture": "2026-11-20T09:51:00+01:00",
+     "arrival": "2026-11-20T09:57:00+01:00",
+     "plannedArrival": "2026-11-20T09:57:00+01:00",
+     "direction": "S Mahlsdorf Bhf (Berlin)",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S5",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  },
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:53:00+01:00",
+     "plannedDeparture": "2026-11-20T09:53:00+01:00",
+     "arrival": "2026-11-20T09:59:00+01:00",
+     "plannedArrival": "2026-11-20T09:59:00+01:00",
+     "direction": "S Friedrichshagen (Berlin)",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S3",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  },
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:56:00+01:00",
+     "plannedDeparture": "2026-11-20T09:56:00+01:00",
+     "arrival": "2026-11-20T10:02:00+01:00",
+     "plannedArrival": "2026-11-20T10:02:00+01:00",
+     "direction": "Flughafen BER",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S9",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  },
+  {
+   "type": "journey",
+   "legs": [
+    {
+     "origin": {
+      "type": "stop",
+      "id": "900003201",
+      "name": "S+U Berlin Hauptbahnhof"
+     },
+     "destination": {
+      "type": "stop",
+      "id": "900100003",
+      "name": "S+U Alexanderplatz Bhf (Berlin)"
+     },
+     "departure": "2026-11-20T09:58:00+01:00",
+     "plannedDeparture": "2026-11-20T09:58:00+01:00",
+     "arrival": "2026-11-20T10:04:00+01:00",
+     "plannedArrival": "2026-11-20T10:04:00+01:00",
+     "direction": "S Ahrensfelde Bhf (Berlin)",
+     "departurePlatform": "15",
+     "plannedDeparturePlatform": "15",
+     "arrivalPlatform": "3",
+     "line": {
+      "type": "line",
+      "name": "S7",
+      "product": "suburban",
+      "mode": "train"
+     }
+    }
+   ]
+  }
+ ]
+}

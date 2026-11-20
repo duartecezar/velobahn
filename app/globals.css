@@ -1097,9 +1097,35 @@ button.link {
   margin-left: auto;
 }
 
-/* The operator, moved out of the leg's header to make room for the platform. */
+/* The operator, at the bottom of an opened train leg. */
 .leg-agency {
-  margin: 0 0 4px;
+  margin: 8px 0 0;
+}
+
+/* The stop to get off at, ending the list of stops on the way. */
+.leg-stops li.leg-stop-off {
+  font-weight: 700;
+}
+
+/* Other trains to the same station: the line's chip first, then the same columns as the departures above. */
+.other-trains li {
+  align-items: baseline;
+}
+
+/* One width for every line, with or without its S or U sign, so the times line up. */
+.other-trains .chip-group {
+  flex: none;
+  width: 64px;
+}
+
+/* Room for a delay ("10:24 +1"), so the minutes line up too. */
+.other-trains .departure-time {
+  min-width: 62px;
+}
+
+/* When a row is too long (a moved platform), the arrival moves to a second line whole. */
+.other-train-arrival {
+  white-space: nowrap;
 }
 
 /* A platform as a badge (components/PlatformBadge.tsx): "Platform 2", amber with "was 1" when moved. */

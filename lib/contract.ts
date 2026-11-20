@@ -209,6 +209,32 @@ export interface DeparturesResponse {
 }
 
 // ---------------------------------------------------------------------------
+// GET /api/other-trains?from=<lat>,<lon>&fromName=…&to=<lat>,<lon>&toName=…&line=…&time=<ISO>&product=…
+// Other trains to the same get-off station, by the BVG (lib/other-trains.ts).
+// ---------------------------------------------------------------------------
+
+export interface OtherTrain {
+  line: string;
+  /** MOTIS transit mode, e.g. "SUBURBAN", for the S or U sign and the line colour. */
+  mode: TransitMode;
+  headsign?: string;
+  /** Departure, ISO 8601, with live data when the BVG has it. */
+  time: string;
+  scheduledTime: string;
+  /** Arrival at the get-off station, ISO 8601, when known. */
+  arrival?: string;
+  track?: string;
+  /** The timetable's platform, when it differs from `track`. */
+  scheduledTrack?: string;
+  cancelled: boolean;
+}
+
+export interface OtherTrainsResponse {
+  /** Empty when there are none, or the BVG can't answer: the section is then left out. */
+  trains: OtherTrain[];
+}
+
+// ---------------------------------------------------------------------------
 // Query-string helpers, so both ends encode requests the same way.
 // ---------------------------------------------------------------------------
 
