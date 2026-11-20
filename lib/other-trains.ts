@@ -50,11 +50,11 @@ export interface BvgJourney {
 const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
 
 /**
- * The BVG's journeys as other trains: one train each, the whole way with no change and no walk,
- * of an S-Bahn, U-Bahn or regional line. Our own line is left out, since its next trains are in
- * the "Next" list just above. Sorted by arrival, then by departure; the same train once.
+ * The BVG's journeys as trains: one train each, the whole way with no change and no walk, of an
+ * S-Bahn, U-Bahn or regional line, our own line included (trip mode takes any of them). Sorted
+ * by arrival, then by departure; the same train once.
  */
-export function otherTrainsOf(journeys: BvgJourney[], ours: { line?: string }): OtherTrain[] {
+export function otherTrainsOf(journeys: BvgJourney[]): OtherTrain[] {
   const trains = new Map<string, OtherTrain>();
   for (const journey of journeys) {
     const legs = journey.legs ?? [];
@@ -64,7 +64,6 @@ export function otherTrainsOf(journeys: BvgJourney[], ours: { line?: string }): 
     const mode = MODES[ride.line?.product ?? ""];
     const plannedDeparture = ride.plannedDeparture ?? ride.departure;
     if (!line || !mode || !plannedDeparture || !Number.isFinite(Date.parse(plannedDeparture))) continue;
-    if (ours.line && lineKey(line) === lineKey(ours.line)) continue;
     const cancelled = ride.cancelled === true;
     const platform = platformOf(ride.departurePlatform, ride.plannedDeparturePlatform);
     const arrival = cancelled ? undefined : (ride.arrival ?? ride.plannedArrival ?? undefined);
@@ -86,9 +85,14 @@ export function otherTrainsOf(journeys: BvgJourney[], ours: { line?: string }): 
   return [...trains.values()].sort((a, b) => arrives(a) - arrives(b) || Date.parse(a.time) - Date.parse(b.time));
 }
 
-/** The trains still to come at `nowMs`, at most `OTHER_TRAINS_SHOWN` of them. */
-export function otherTrainsShown(trains: OtherTrain[], nowMs: number): OtherTrain[] {
-  return trains.filter((t) => Date.parse(t.time) >= nowMs - GONE_AFTER_MS).slice(0, OTHER_TRAINS_SHOWN);
+/**
+ * The other trains an opened leg shows: still to come at `nowMs`, and not of its own line,
+ * whose next trains are in the "Next" list just above. At most `OTHER_TRAINS_SHOWN`.
+ */
+export function otherTrainsShown(trains: OtherTrain[], nowMs: number, ownLine?: string): OtherTrain[] {
+  return trains
+    .filter((t) => Date.parse(t.time) >= nowMs - GONE_AFTER_MS && !(ownLine && lineKey(t.line) === lineKey(ownLine)))
+    .slice(0, OTHER_TRAINS_SHOWN);
 }
 
 /**

@@ -209,7 +209,7 @@ export interface DeparturesResponse {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/other-trains?from=<lat>,<lon>&fromName=…&to=<lat>,<lon>&toName=…&line=…&time=<ISO>&product=…
+// GET /api/other-trains?from=<lat>,<lon>&fromName=…&to=<lat>,<lon>&toName=…&time=<ISO>&product=…
 // Other trains to the same get-off station, by the BVG (lib/other-trains.ts).
 // ---------------------------------------------------------------------------
 

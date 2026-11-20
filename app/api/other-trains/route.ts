@@ -17,11 +17,10 @@ export async function GET(request: Request) {
   const to = parseLatLon(params.get("to"));
   const fromName = params.get("fromName") ?? "";
   const toName = params.get("toName") ?? "";
-  const line = params.get("line") ?? undefined;
   const time = params.get("time") ?? "";
   const product = params.get("product") ?? "";
   const when = Date.parse(time);
-  if (!from || !to || fromName.length > 120 || toName.length > 120 || (line?.length ?? 0) > 20 || !OTHER_TRAIN_PRODUCTS.includes(product)) {
+  if (!from || !to || fromName.length > 120 || toName.length > 120 || !OTHER_TRAIN_PRODUCTS.includes(product)) {
     return error(400, "bad_request", "from, to, time and product are required");
   }
   if (!Number.isFinite(when) || Math.abs(when - Date.now()) > 6 * 3600_000) {
@@ -32,7 +31,6 @@ export async function GET(request: Request) {
     trains = await otherTrains({
       from: { ...from, station: fromName },
       to: { ...to, station: toName },
-      line,
       time,
       product,
     });

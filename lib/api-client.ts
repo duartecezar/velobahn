@@ -24,7 +24,7 @@ import {
   type PlanResponse,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
-import { OTHER_TRAINS_FROM_MS, wantsOtherTrains } from "./other-trains";
+import { OTHER_TRAINS_FROM_MS, otherTrainsAsker, wantsOtherTrains } from "./other-trains";
 import { bvgProduct, type TrainCheck } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
@@ -181,7 +181,6 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
     toName: leg.to.name,
     time: new Date(Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
     product,
-    ...(leg.lineName ? { line: leg.lineName } : {}),
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OTHER_TRAINS_WAIT_MS);
@@ -208,6 +207,12 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
     clearTimeout(timer);
   }
 }
+
+/**
+ * `otherTrains`, asked once per leg in two minutes: an opened leg in the planner and the trip
+ * near its station share the answer.
+ */
+export const askOtherTrains = otherTrainsAsker(otherTrains);
 
 /** How long the app waits for a way round the cobblestones before showing the options without it. */
 const BIKE_ROUTE_WAIT_MS = 8000;

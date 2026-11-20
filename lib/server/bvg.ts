@@ -138,8 +138,6 @@ export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "ch
 export interface OtherTrainsQuery {
   from: { lat: number; lon: number; station: string };
   to: { lat: number; lon: number; station: string };
-  /** Our line, left out of the answer: its next trains are in the "Next" list. */
-  line?: string;
   /** From when, ISO 8601. */
   time: string;
   /** Our train's BVG product, to find the two stations. */
@@ -164,7 +162,7 @@ export async function otherTrains(q: OtherTrainsQuery): Promise<OtherTrain[]> {
       to,
       departure: when.toISOString(),
       transfers: "0",
-      results: "10",
+      results: "12",
       startWithWalking: "false",
       stopovers: "false",
       remarks: "false",
@@ -176,5 +174,5 @@ export async function otherTrains(q: OtherTrainsQuery): Promise<OtherTrain[]> {
     journeys = body.journeys as BvgJourney[];
     keep(key, journeys, OTHERS_TTL_MS);
   }
-  return otherTrainsOf(journeys, { line: q.line });
+  return otherTrainsOf(journeys);
 }

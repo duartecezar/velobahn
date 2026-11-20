@@ -53,11 +53,16 @@ test("which legs ask: S-Bahn, U-Bahn and regional trains, never a tram, a bus, a
   assert.equal(wantsOtherTrains(leg("SUBURBAN", { cancelled: true })), false);
 });
 
-test("the recorded answer: S3, S5 and S9 to Alexanderplatz, our S7 left out, by arrival", () => {
-  const trains = otherTrainsOf(recorded.journeys, { line: "S7" });
+test("the recorded answer: every train to Alexanderplatz by arrival; an opened S7 leg shows the other lines", () => {
+  const trains = otherTrainsOf(recorded.journeys);
   assert.deepEqual(
     trains.map((t) => `${t.line} ${t.scheduledTime.slice(11, 16)}`),
-    ["S3 09:46", "S5 09:51", "S3 09:53", "S9 09:56"],
+    ["S3 09:46", "S7 09:48", "S5 09:51", "S3 09:53", "S9 09:56", "S7 09:58"],
+  );
+  // The S7's own next trains are in the "Next" list just above.
+  assert.deepEqual(
+    otherTrainsShown(trains, Date.parse("2026-11-20T09:40:00+01:00"), "S7").map((t) => t.line),
+    ["S3", "S5", "S3", "S9"],
   );
   assert.deepEqual(trains[0], {
     line: "S3",
@@ -69,27 +74,22 @@ test("the recorded answer: S3, S5 and S9 to Alexanderplatz, our S7 left out, by 
     track: "15",
     cancelled: false,
   });
-  // Without a line of our own, every train counts.
-  assert.equal(otherTrainsOf(recorded.journeys, {}).length, 6);
 });
 
 test("only one train the whole way: no walk, no change, no tram; a cancelled one last; a moved platform", () => {
-  const trains = otherTrainsOf(
-    [
-      { legs: [ride("U5", "subway", "2026-11-20T08:50:00Z", { departurePlatform: "2", plannedDeparturePlatform: "1" })] },
-      { legs: [ride("RE1", "regional", "2026-11-20T08:55:00Z", { arrival: "2026-11-20T08:59:00Z" })] },
-      { legs: [ride("S5", "suburban", "2026-11-20T08:49:00Z", { cancelled: true })] },
-      { legs: [ride("S3", "suburban", "2026-11-20T08:52:00Z", { departure: "2026-11-20T08:54:00Z", arrival: "2026-11-20T09:00:00Z" })] },
-      // The same S3 again (HAFAS can list a train twice): once.
-      { legs: [ride("S3", "suburban", "2026-11-20T08:52:00Z", { departure: "2026-11-20T08:54:00Z", arrival: "2026-11-20T09:00:00Z" })] },
-      { legs: [{ walking: true }, ride("S9", "suburban", "2026-11-20T08:51:00Z")] },
-      { legs: [ride("S9", "suburban", "2026-11-20T08:51:00Z"), ride("U8", "subway", "2026-11-20T09:00:00Z")] },
-      { legs: [ride("M4", "tram", "2026-11-20T08:50:00Z")] },
-      { legs: [{ walking: true }] },
-      {},
-    ],
-    { line: "S7" },
-  );
+  const trains = otherTrainsOf([
+    { legs: [ride("U5", "subway", "2026-11-20T08:50:00Z", { departurePlatform: "2", plannedDeparturePlatform: "1" })] },
+    { legs: [ride("RE1", "regional", "2026-11-20T08:55:00Z", { arrival: "2026-11-20T08:59:00Z" })] },
+    { legs: [ride("S5", "suburban", "2026-11-20T08:49:00Z", { cancelled: true })] },
+    { legs: [ride("S3", "suburban", "2026-11-20T08:52:00Z", { departure: "2026-11-20T08:54:00Z", arrival: "2026-11-20T09:00:00Z" })] },
+    // The same S3 again (HAFAS can list a train twice): once.
+    { legs: [ride("S3", "suburban", "2026-11-20T08:52:00Z", { departure: "2026-11-20T08:54:00Z", arrival: "2026-11-20T09:00:00Z" })] },
+    { legs: [{ walking: true }, ride("S9", "suburban", "2026-11-20T08:51:00Z")] },
+    { legs: [ride("S9", "suburban", "2026-11-20T08:51:00Z"), ride("U8", "subway", "2026-11-20T09:00:00Z")] },
+    { legs: [ride("M4", "tram", "2026-11-20T08:50:00Z")] },
+    { legs: [{ walking: true }] },
+    {},
+  ]);
   assert.deepEqual(
     trains.map((t) => t.line),
     ["U5", "RE1", "S3", "S5"],
@@ -110,7 +110,6 @@ test("shown: the trains still to come, four at most", () => {
     ["08:40", "08:50", "08:51", "08:52", "08:53", "08:54"].map((hm, i) => ({
       legs: [ride(`S${i + 1}`, "suburban", `2026-11-20T${hm}:00Z`)],
     })),
-    {},
   );
   const shown = otherTrainsShown(trains, Date.parse("2026-11-20T08:45:00Z"));
   assert.equal(shown.length, OTHER_TRAINS_SHOWN);
@@ -126,7 +125,7 @@ test("the cache: one call per leg in two minutes, and an empty list when the cal
   const ask = otherTrainsAsker(
     async () => {
       asked++;
-      return otherTrainsOf(recorded.journeys, { line: "S7" });
+      return otherTrainsOf(recorded.journeys);
     },
     () => clock,
   );
@@ -151,9 +150,9 @@ test("the cache: one call per leg in two minutes, and an empty list when the cal
   assert.deepEqual(await failing(s7), []);
 });
 
-test("through our server: the leg's stations and line, and nothing on any trouble", async (t) => {
+test("through our server: the leg's stations, and nothing on any trouble", async (t) => {
   const urls: string[] = [];
-  const good = otherTrainsOf(recorded.journeys, { line: "S7" });
+  const good = otherTrainsOf(recorded.journeys);
   t.mock.method(globalThis, "fetch", async (url: string) => {
     urls.push(url);
     return new Response(JSON.stringify({ trains: [...good, { line: "", mode: "SUBURBAN" }, null] }), { status: 200 });
@@ -161,7 +160,7 @@ test("through our server: the leg's stations and line, and nothing on any troubl
   const s7 = leg("SUBURBAN", { startTime: new Date(Date.now() + 30 * 60_000).toISOString() });
   assert.deepEqual(await otherTrains(s7), good);
   const params = new URL(urls[0], "http://localhost").searchParams;
-  assert.equal(params.get("line"), "S7");
+  assert.equal(params.get("line"), null);
   assert.equal(params.get("product"), "suburban");
   assert.equal(params.get("toName"), "S+U Alexanderplatz");
   // Five minutes before the planned train, as for the "Next" list.
