@@ -32,7 +32,7 @@ v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, 
 v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
 v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
-v0.3.5 (2026-11-20): an opened train leg lists its stops up to the one to get off at, and other trains that go to the same station without a change.
+v0.3.6 (2026-11-20): trip mode accepts any train that goes straight to the same get-off station: offered while waiting, followed when boarded, and named when the planned one is cancelled or missed.
 
 ## Running locally
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { departures, otherTrains, trainStatus } from "@/lib/api-client";
+import { askOtherTrains, departures, trainStatus } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg, OtherTrain } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
@@ -9,7 +9,7 @@ import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
 import { boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
-import { otherTrainsAsker, otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
+import { otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
 import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
@@ -35,8 +35,6 @@ interface Props {
 
 /** Platforms Transitous lacks, from the BVG, for the legs of an opened card (lib/platform-fill.ts). */
 const fillPlatform = platformFiller((leg) => trainStatus(leg, "platform"));
-/** Other trains to an opened leg's get-off station, from the BVG, asked once per leg in two minutes (lib/other-trains.ts). */
-const askOtherTrains = otherTrainsAsker(otherTrains);
 
 /** How many of the line's next departures to list. */
 const DEPARTURES_SHOWN = 5;
@@ -157,7 +155,7 @@ function OtherTrainRow({ train }: { train: OtherTrain }) {
  * the same line from the same platform, other trains to the same station, and who runs it.
  */
 function TrainDetails({ leg, state, others }: { leg: Leg; state: DeparturesState | undefined; others: OtherTrain[] | undefined }) {
-  const otherShown = otherTrainsShown(others ?? [], Date.now());
+  const otherShown = otherTrainsShown(others ?? [], Date.now(), leg.lineName);
   return (
     <div className="leg-details">
       {leg.alerts && leg.alerts.length > 0 && (

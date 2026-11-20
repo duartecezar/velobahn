@@ -17,7 +17,12 @@ export const BOARDING_M = 40;
 /** Only the first part of a transit leg is the station; further along the rider is on the train. */
 export const STATION_LENGTH_M = 400;
 /** Faster than this (about 30 km/h) near a train line, the rider is on the train, not on the bike. */
-const ON_TRAIN_MPS = 8.5;
+export const ON_TRAIN_MPS = 8.5;
+/**
+ * Within this of the boarding stop along the line, and slower than a train, the rider is still
+ * on the platform: waiting, however late it is. Time alone never puts them on the train.
+ */
+export const AT_STOP_M = 150;
 /**
  * A fix less precise than this can't take the rider past a train leg, nor off the
  * route. Inside a train the phone can put the rider a kilometre away for a moment,
@@ -193,6 +198,22 @@ export function waitingForTrain(leg: Leg, progress: Progress, nowMs: number): bo
 }
 
 /**
+ * Whether this fix is the rider moving off on a train: on a train leg, past the platform and
+ * not walking, or at train speed, after a fix that had them on its platform or at the end of the bike leg to it.
+ * Its time tells which train they boarded (lib/trip-trains.ts).
+ */
+export function movedOffOnTrain(track: Track, before: Progress | null, now: Progress, speedMps?: number | null): boolean {
+  if (!before || track.legs[now.legIndex].leg.mode !== "TRANSIT") return false;
+  const wasThere =
+    before.legIndex === now.legIndex
+      ? before.alongM <= AT_STOP_M
+      : before.legIndex === now.legIndex - 1 && before.remainingLegM < STATION_LENGTH_M;
+  // Walking along a long platform is not moving off.
+  const moving = speedMps == null || speedMps > STANDING_MPS;
+  return wasThere && ((now.alongM > AT_STOP_M && moving) || (speedMps ?? 0) > ON_TRAIN_MPS);
+}
+
+/**
  * The moment of the trip, which decides how the banner looks. Position decides when it
  * is fresh; otherwise the timetable does. Errors lean early: getting off too late is worse.
  */
@@ -268,9 +289,15 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
 
   const startMs = Date.parse(leg.startTime);
   const endMs = Date.parse(leg.endTime);
-  // A late train: standing at the boarding station, the rider is still waiting for it.
+  // A late train: standing at the boarding station, the rider is still waiting for it. On the
+  // platform itself, still waiting however late: only moving off puts the rider on a train.
   const standing = along !== null && along.alongM <= STATION_LENGTH_M && (gps.speedMps ?? 0) < STANDING_MPS;
-  if (along ? along.alongM <= STATION_LENGTH_M && (nowMs < startMs || (standing && nowMs < startMs + LATE_TRAIN_MS)) : nowMs < startMs) {
+  const onPlatform = along !== null && along.alongM <= AT_STOP_M && (gps.speedMps ?? 0) < ON_TRAIN_MPS;
+  if (
+    along
+      ? onPlatform || (along.alongM <= STATION_LENGTH_M && (nowMs < startMs || (standing && nowMs < startMs + LATE_TRAIN_MS)))
+      : nowMs < startMs
+  ) {
     return { kind: "waiting", leg, startMs };
   }
 
@@ -377,6 +404,8 @@ export interface Arrival {
   delayMin: number;
   /** The first train the rider will probably miss at the current pace. */
   missed?: Leg;
+  /** When the rider gets to that train's station, in ms since the epoch. */
+  missedReachMs?: number;
 }
 
 /**
@@ -385,22 +414,27 @@ export interface Arrival {
  * is on the line when the fix is fresh; later trains keep their timetable (live
  * delays would cost a Transitous call). Runs on the device only.
  */
-export function estimateArrival(track: Track, progress: Progress, nowMs: number, gps: Gps = NO_FIX): Arrival {
+export function estimateArrival(track: Track, progress: Progress, nowMs: number, gps: Gps = NO_FIX, trainEndMs?: number): Arrival {
   const legs = track.legs;
   const current = legs[progress.legIndex];
   let t: number;
   if (current.leg.mode === "TRANSIT") {
-    t = trainArrivalMs(track, progress.legIndex, progress, nowMs, gps);
+    // Another train than planned, boarded or awaited (lib/trip-trains.ts): its own arrival.
+    t = trainEndMs !== undefined ? Math.max(nowMs, trainEndMs) : trainArrivalMs(track, progress.legIndex, progress, nowMs, gps);
   } else {
     t = nowMs + legTimeLeftMs(current, progress);
   }
   let missed: Leg | undefined;
+  let missedReachMs: number | undefined;
   for (const { leg } of legs.slice(progress.legIndex + 1)) {
     if (leg.mode === "TRANSIT") {
       const start = Date.parse(leg.startTime);
       const end = Date.parse(leg.endTime);
       if (t > start + MISSED_AFTER_MS) {
-        missed ??= leg;
+        if (!missed) {
+          missed = leg;
+          missedReachMs = t;
+        }
         // The next train's time is unknown without a new search; assume one leaves on arrival (optimistic).
         t += end - start;
       } else {
@@ -412,7 +446,7 @@ export function estimateArrival(track: Track, progress: Progress, nowMs: number,
   }
   const planned = Date.parse(legs[legs.length - 1].leg.endTime);
   // Whole minutes only: departures are planned to the minute, so a few seconds late is not a delay.
-  return { atMs: t, delayMin: Math.max(0, Math.floor((t - planned) / 60_000)), missed };
+  return { atMs: t, delayMin: Math.max(0, Math.floor((t - planned) / 60_000)), missed, ...(missed ? { missedReachMs } : {}) };
 }
 
 const TURN: Record<string, { verb: string; arrow: string }> = {

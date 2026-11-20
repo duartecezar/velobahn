@@ -1390,6 +1390,13 @@ footer {
   margin-top: 6px;
 }
 
+/* Another train to the same station, leaving earlier: "or S5 in 2 min · Pl. 3 · arr. 10:07". */
+.trip-or {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
 .trip-platform .platform {
   padding: 2px 10px;
   border-radius: 6px;
