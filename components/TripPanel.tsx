@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { plan, trainStatus } from "@/lib/api-client";
-import type { Itinerary, Leg, Place } from "@/lib/contract";
-import { formatClock, formatDistance, legLabel } from "@/lib/format";
+import { askOtherTrains, plan, trainStatus } from "@/lib/api-client";
+import type { Itinerary, Leg, OtherTrain, Place } from "@/lib/contract";
+import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
 import type { LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours } from "@/lib/station-detour";
-import { boardingPlatform, type Platform } from "@/lib/platform";
+import { wantsOtherTrains } from "@/lib/other-trains";
+import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
+import { boardedTrain, cancelledText, earlierTrain, isOurTrain, missedText, nextTrain, orTrainText } from "@/lib/trip-trains";
 import {
   atDestination,
   atDestinationSince,
@@ -19,6 +21,7 @@ import {
   hasArrived,
   locate,
   MAX_REROUTES,
+  movedOffOnTrain,
   MISSED_AFTER_MS,
   mayReroute,
   nextCountdown,
@@ -129,7 +132,7 @@ const EXIT_ICON = (
   </svg>
 );
 
-function LineBadge({ line }: { line: Leg }) {
+function LineBadge({ line }: { line: Pick<Leg, "lineName" | "transitMode" | "color"> }) {
   const style = lineStyle(line);
   return (
     <span className="trip-line" style={{ background: style.bg, color: style.fg }}>
@@ -208,6 +211,13 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const [cancelledTrain, setCancelledTrain] = useState<Leg | null>(null);
   // What the BVG said about each train asked about near its station, for its platform.
   const [checks, setChecks] = useState<ReadonlyMap<string, TrainCheck>>(new Map());
+  // The trains that go straight to each train leg's get-off station (lib/trip-trains.ts), from
+  // one BVG call per train on this trip: near its station, or once it was missed.
+  const [trainsTo, setTrainsTo] = useState<ReadonlyMap<string, OtherTrain[]>>(new Map());
+  const trainsAskedRef = useRef(new Set<string>());
+  // When the rider moved off each train's platform, to tell which train they boarded.
+  const [movedAt, setMovedAt] = useState<ReadonlyMap<string, number>>(new Map());
+  const progressRef = useRef<Progress | null>(null);
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
@@ -219,6 +229,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     trackRef.current = track;
     legIndexRef.current = 0;
     offSinceRef.current = null;
+    progressRef.current = null;
     // After re-routing, place the rider on the new route right away instead of waiting for the next fix.
     const position = positionRef.current;
     if (position) {
@@ -229,12 +240,24 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     }
   }, [track]);
 
-  // Near the boarding station, or waiting on the platform: ask the BVG once whether the train runs.
-  // Silent unless it is cancelled; no new route is fetched by itself.
+  /** The trains to a train leg's get-off station: asked once per train on this trip, shared with an opened leg in the planner. */
+  function askTrainsTo(train: Leg) {
+    const key = trainKey(train);
+    if (!wantsOtherTrains(train) || trainsAskedRef.current.has(key)) return;
+    trainsAskedRef.current.add(key);
+    void askOtherTrains(train).then((trains) => {
+      if (!endedRef.current && trains.length > 0) setTrainsTo((map) => new Map(map).set(key, trains));
+    });
+  }
+
+  // Near the boarding station, or waiting on the platform: ask the BVG once whether the train runs,
+  // and which other trains go to the same get-off station. Silent unless it is cancelled; no new
+  // route is fetched by itself.
   useEffect(() => {
     const due = trainCheckDue(track, progress, now, askedRef.current);
     if (!due) return;
     askedRef.current.add(trainKey(due));
+    askTrainsTo(due);
     void trainStatus(due).then((check) => {
       if (endedRef.current) return;
       if (check.status === "cancelled") setCancelledTrain(due);
@@ -302,6 +325,13 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         const current = trackRef.current;
         const p = locate(current, raw, legIndexRef.current, pos.coords.speed, pos.coords.accuracy);
         legIndexRef.current = p.legIndex;
+        // Moving off the platform: the time tells which train the rider took.
+        if (movedOffOnTrain(current, progressRef.current, p, pos.coords.speed)) {
+          const key = trainKey(current.legs[p.legIndex].leg);
+          const at = Date.now();
+          setMovedAt((map) => (map.has(key) ? map : new Map(map).set(key, at)));
+        }
+        progressRef.current = p;
         positionRef.current = raw;
         lastFixRef.current = { atMs: Date.now(), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p });
@@ -412,20 +442,53 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   let pulse = false;
   // The train's platform, shown big while waiting and on the way to the station; nothing when unknown.
   let platform: Platform | null = null;
+  // Another train than planned, under the waiting banner ("or S5 in 2 min · …").
+  let orTrain = "";
+  // The arrival of another train than planned, boarded or awaited: the trip's arrival follows it.
+  let trainEndMs: number | undefined;
   const platformFor = (train: Leg) => boardingPlatform(train, checks.get(trainKey(train)));
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
+  const trainsFor = (train: Leg) => trainsTo.get(trainKey(train)) ?? [];
+  const badgeOf = (t: OtherTrain) => <LineBadge line={{ lineName: t.line, transitMode: t.mode }} />;
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
-    const minutes = Math.ceil((moment.startMs - now) / 60_000);
-    icon = <LineBadge line={train} />;
-    big = minutes > 1 ? `Train in ${minutes} min` : now < moment.startMs ? "Train arriving" : "Train due now";
-    small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
-    if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
-    platform = platformFor(train);
-    pulse = minutes <= 1;
+    const trains = trainsFor(train);
+    const oursCancelled =
+      (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) || trains.some((t) => t.cancelled && isOurTrain(train, t));
+    // Still on the platform a minute after the planned time, or the train is cancelled: the next
+    // train to the same get-off station, which may be ours, late.
+    const overdue = now >= moment.startMs + MISSED_AFTER_MS;
+    const next = overdue || oursCancelled ? nextTrain(train, trains, now, oursCancelled) : null;
+    if (next && !isOurTrain(train, next)) {
+      const leavesMs = Date.parse(next.time);
+      const minutes = Math.ceil((leavesMs - now) / 60_000);
+      icon = badgeOf(next);
+      big = minutes > 1 ? `Train in ${minutes} min` : now < leavesMs ? "Train arriving" : "Train due now";
+      small = [`Next to ${shortStationName(train.to.name)}`, next.arrival && `arr. ${formatClock(next.arrival)}`]
+        .filter(Boolean)
+        .join(" · ");
+      platform = next.track ? platformOf(next.track, next.scheduledTrack) : null;
+      pulse = minutes <= 1;
+      if (next.arrival) trainEndMs = Date.parse(next.arrival);
+    } else {
+      // Ours, late by the BVG: its live time.
+      const startMs = next ? Date.parse(next.time) : moment.startMs;
+      const minutes = Math.ceil((startMs - now) / 60_000);
+      icon = <LineBadge line={train} />;
+      big = minutes > 1 ? `Train in ${minutes} min` : now < startMs ? "Train arriving" : "Train due now";
+      small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
+      if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
+      platform = platformFor(train);
+      pulse = minutes <= 1;
+      const earlier = overdue ? null : earlierTrain(train, trains, now);
+      if (earlier) orTrain = orTrainText(earlier, now);
+    }
   } else if (moment.kind === "on-train") {
     const { leg: train, stopsLeft, minutes } = moment;
-    icon = <LineBadge line={train} />;
+    const moved = movedAt.get(trainKey(train));
+    const boarded = moved === undefined ? null : boardedTrain(train, trainsFor(train), moved);
+    icon = boarded ? badgeOf(boarded) : <LineBadge line={train} />;
+    if (boarded?.arrival) trainEndMs = Date.parse(boarded.arrival);
     big = `Get off at ${train.to.name}`;
     small =
       stopsLeft === null
@@ -450,7 +513,15 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     }
   }
 
-  const arrival = progress ? estimateArrival(track, progress, now, gps) : null;
+  const arrival = progress ? estimateArrival(track, progress, now, gps, trainEndMs) : null;
+  // Missed a train on the way to its station: which trains go there instead (one BVG call, once).
+  const missedNow = arrival?.missed && now > Date.parse(arrival.missed.startTime) + MISSED_AFTER_MS ? arrival.missed : null;
+  const missedKey = missedNow ? trainKey(missedNow) : null;
+  useEffect(() => {
+    if (missedNow) askTrainsTo(missedNow);
+  }, [missedKey]);
+  const afterMissed = missedNow ? nextTrain(missedNow, trainsFor(missedNow), arrival?.missedReachMs ?? now, true) : null;
+  const insteadOfCancelled = trainCancelled && cancelledTrain ? nextTrain(cancelledTrain, trainsFor(cancelledTrain), now, true) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - now) / 60_000));
   const kmLeft = (progress ? remainingDistanceM(track, progress) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
@@ -463,7 +534,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       <section className={`trip-banner moment-${trainCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
         {trainCancelled && cancelledTrain && (
           <p className="trip-cancelled" role="alert">
-            Your {trainName(cancelledTrain)} is cancelled. Tap New route.
+            {insteadOfCancelled
+              ? cancelledText(cancelledTrain, insteadOfCancelled)
+              : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
           </p>
         )}
         <div className="trip-instruction">
@@ -482,6 +555,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
                 <PlatformBadge platform={platform} />
               </div>
             )}
+            {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
           </div>
         </div>
         {progress && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, progress, now, gps)} />}
@@ -494,9 +568,15 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         )}
         {arrival?.missed && reroute.kind === "idle" && (
           <p className="trip-note warn">
-            {/* Once it has left by the timetable, say so: the route needs a new train. */}
-            {now > Date.parse(arrival.missed.startTime) + MISSED_AFTER_MS ? "You missed" : "You may miss"} the{" "}
-            {arrival.missed.lineName ?? "train"} at {formatClock(arrival.missed.startTime)}
+            {/* Once it has left by the timetable, say so, with the next train to the same station when the BVG knows one. */}
+            {missedNow && afterMissed ? (
+              missedText(missedNow, afterMissed)
+            ) : (
+              <>
+                {missedNow ? "You missed" : "You may miss"} the {arrival.missed.lineName ?? "train"} at{" "}
+                {formatClock(arrival.missed.startTime)}
+              </>
+            )}
           </p>
         )}
         {gpsError && <p className="trip-note warn">{gpsError}</p>}
