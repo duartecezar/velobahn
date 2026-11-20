@@ -1,6 +1,8 @@
 import "server-only";
 
+import type { OtherTrain } from "@/lib/contract";
 import { dailyLimit } from "@/lib/daily-limit";
+import { OTHER_TRAIN_PRODUCTS, otherTrainsOf, type BvgJourney } from "@/lib/other-trains";
 import { USER_AGENT } from "@/lib/server/app";
 import { checkOf, findOurTrain, pickStop, type BvgDeparture, type BvgStop, type TrainCheck } from "@/lib/train-status";
 
@@ -17,12 +19,18 @@ const DEPARTURES_TTL_MS = 60_000;
 /**
  * Requests to the BVG a day, per purpose. "check": whether the train runs, one or two per
  * check, on Start and once per train near the station. "platform": the platform of a train
- * leg Transitous has none for, when its route card is opened.
+ * leg Transitous has none for, when its route card is opened. "others": the other trains to
+ * a train leg's get-off station, when the leg is opened (one journey search, and each station
+ * looked up once a day).
  */
-export const BVG_DAILY_LIMITS = { check: 300, platform: 200 };
+export const BVG_DAILY_LIMITS = { check: 300, platform: 200, others: 200 };
 export type BvgPurpose = keyof typeof BVG_DAILY_LIMITS;
 /** An opened card's platform, kept this long: closing and opening the card asks nothing. */
 const PLATFORM_TTL_MS = 2 * 60_000;
+/** A journey search takes the BVG 4 to 9 seconds (2026-11-20); nothing waits on it, so it may. */
+const JOURNEYS_TIMEOUT_MS = 9000;
+/** An opened leg's other trains, kept this long. */
+const OTHERS_TTL_MS = 2 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
 
 const cache = new Map<string, { value: unknown; expiresAt: number }>();
@@ -41,14 +49,14 @@ function keep(key: string, value: unknown, ttlMs: number) {
 }
 
 /** Null on any failure, a timeout or the purpose's daily limit. */
-async function bvg(path: string, purpose: BvgPurpose): Promise<unknown | null> {
+async function bvg(path: string, purpose: BvgPurpose, timeoutMs = TIMEOUT_MS): Promise<unknown | null> {
   const number = limit.take(purpose);
   if (number === null) return null;
   console.info(`[bvg] ${purpose} call #${number} today (cache miss)`);
   try {
     const res = await fetch(`${BVG_BASE_URL}${path}`, {
       headers: { "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
     return res.ok ? await res.json() : null;
@@ -70,7 +78,7 @@ export interface TrainStatusQuery {
   product: string;
 }
 
-async function stopId(q: TrainStatusQuery, purpose: BvgPurpose): Promise<string | null> {
+async function stopId(q: Pick<TrainStatusQuery, "lat" | "lon" | "station" | "product">, purpose: BvgPurpose): Promise<string | null> {
   const key = `stop:${q.lat.toFixed(4)},${q.lon.toFixed(4)}:${q.product}`;
   const known = cached<string | null>(key);
   if (known !== undefined) return known;
@@ -125,4 +133,48 @@ export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "ch
   const check = checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }));
   if (purpose === "platform") keep(platformKey, check, PLATFORM_TTL_MS);
   return check;
+}
+
+export interface OtherTrainsQuery {
+  from: { lat: number; lon: number; station: string };
+  to: { lat: number; lon: number; station: string };
+  /** Our line, left out of the answer: its next trains are in the "Next" list. */
+  line?: string;
+  /** From when, ISO 8601. */
+  time: string;
+  /** Our train's BVG product, to find the two stations. */
+  product: string;
+}
+
+/**
+ * The other trains from the boarding station to the get-off station with no change of train,
+ * by one BVG journey search. Empty on any failure, a timeout or the day's limit.
+ */
+export async function otherTrains(q: OtherTrainsQuery): Promise<OtherTrain[]> {
+  const from = await stopId({ ...q.from, product: q.product }, "others");
+  const to = from ? await stopId({ ...q.to, product: q.product }, "others") : null;
+  if (!from || !to || from === to) return [];
+  const when = new Date(Date.parse(q.time));
+  when.setUTCSeconds(0, 0);
+  const key = `journeys:${from}:${to}:${when.toISOString()}`;
+  let journeys = cached<BvgJourney[]>(key);
+  if (!journeys) {
+    const params = new URLSearchParams({
+      from,
+      to,
+      departure: when.toISOString(),
+      transfers: "0",
+      results: "10",
+      startWithWalking: "false",
+      stopovers: "false",
+      remarks: "false",
+      language: "en",
+      ...Object.fromEntries(PRODUCTS.map((p) => [p, String(OTHER_TRAIN_PRODUCTS.includes(p))])),
+    });
+    const body = (await bvg(`/journeys?${params}`, "others", JOURNEYS_TIMEOUT_MS)) as { journeys?: unknown } | null;
+    if (!Array.isArray(body?.journeys)) return [];
+    journeys = body.journeys as BvgJourney[];
+    keep(key, journeys, OTHERS_TTL_MS);
+  }
+  return otherTrainsOf(journeys, { line: q.line });
 }

@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { departures, trainStatus } from "@/lib/api-client";
-import type { Departure, Itinerary, Leg } from "@/lib/contract";
+import { departures, otherTrains, trainStatus } from "@/lib/api-client";
+import type { Departure, Itinerary, Leg, OtherTrain } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
 import { boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
+import { otherTrainsAsker, otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
 import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
@@ -34,6 +35,8 @@ interface Props {
 
 /** Platforms Transitous lacks, from the BVG, for the legs of an opened card (lib/platform-fill.ts). */
 const fillPlatform = platformFiller((leg) => trainStatus(leg, "platform"));
+/** Other trains to an opened leg's get-off station, from the BVG, asked once per leg in two minutes (lib/other-trains.ts). */
+const askOtherTrains = otherTrainsAsker(otherTrains);
 
 /** How many of the line's next departures to list. */
 const DEPARTURES_SHOWN = 5;
@@ -82,12 +85,81 @@ const START_ICON = (
   </svg>
 );
 
-/** A train leg opened: the stops it passes, then the next departures of the same line from the same platform. */
-function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undefined }) {
-  const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
+const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
+
+/** "3 stops before you get off": the stops on the way, then the one to get off at, in bold. */
+function StopsOnTheWay({ leg }: { leg: Leg }) {
+  const stops = leg.stops ?? [];
+  if (stops.length === 0) return null;
+  const alighting = legPlatform(leg, "to");
+  return (
+    <>
+      <h4>
+        {stops.length} {stops.length === 1 ? "stop" : "stops"} before you get off
+      </h4>
+      <ol className="leg-stops" aria-label="Stops on the way">
+        {stops.map((stop, i) => (
+          <li key={i}>
+            <span className="leg-stop-time">{formatClock(stop.departure ?? stop.arrival ?? leg.startTime)}</span>
+            {shortStationName(stop.name)}
+          </li>
+        ))}
+        <li className="leg-stop-off">
+          <span className="leg-stop-time">{formatClock(leg.endTime)}</span>
+          <span>
+            {shortStationName(leg.to.name)} · get off
+            {alighting && (
+              <>
+                {" "}
+                <PlatformBadge platform={alighting} word="Pl." />
+              </>
+            )}
+          </span>
+        </li>
+      </ol>
+    </>
+  );
+}
+
+/** One other train: the line, when it leaves and from which platform, and when it gets there. */
+function OtherTrainRow({ train }: { train: OtherTrain }) {
+  const style = lineStyle({ lineName: train.line, transitMode: train.mode });
+  const late = Math.round((Date.parse(train.time) - Date.parse(train.scheduledTime)) / 60_000);
+  const inMin = minutesFromNow(train.time);
+  return (
+    <li className={train.cancelled ? "other-train cancelled" : "other-train"}>
+      <span className="chip-group">
+        <ModeSign leg={{ transitMode: train.mode }} />
+        <span className="chip" style={{ background: style.bg, color: style.fg }}>
+          {train.line}
+        </span>
+      </span>
+      <span className="departure-time">
+        {train.cancelled ? <s>{formatClock(train.scheduledTime)}</s> : formatClock(train.scheduledTime)}
+        {!train.cancelled && late > 0 && <span className="late"> +{late}</span>}
+      </span>
+      <span className="departure-what">
+        {train.cancelled ? <b>Cancelled</b> : inMin <= 0 ? "now" : `in ${inMin} min`}
+        {!train.cancelled && train.arrival && (
+          <>
+            {" "}
+            <span className="muted other-train-arrival">· arr. {formatClock(train.arrival)}</span>
+          </>
+        )}
+      </span>
+      {train.track && <PlatformBadge platform={platformOf(train.track, train.scheduledTrack)!} word="Pl." />}
+    </li>
+  );
+}
+
+/**
+ * A train leg opened: the stops it passes up to the one to get off at, the next departures of
+ * the same line from the same platform, other trains to the same station, and who runs it.
+ */
+function TrainDetails({ leg, state, others }: { leg: Leg; state: DeparturesState | undefined; others: OtherTrain[] | undefined }) {
+  const otherShown = otherTrainsShown(others ?? [], Date.now());
   return (
     <div className="leg-details">
-      {leg.agencyName && <p className="muted small leg-agency">{leg.agencyName}</p>}
       {leg.alerts && leg.alerts.length > 0 && (
         <ul className="leg-alerts" aria-label="Notices">
           {leg.alerts.map((text) => (
@@ -95,16 +167,7 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
           ))}
         </ul>
       )}
-      {leg.stops && leg.stops.length > 0 && (
-        <ol className="leg-stops" aria-label="Stops on the way">
-          {leg.stops.map((stop, i) => (
-            <li key={i}>
-              <span className="leg-stop-time">{formatClock(stop.departure ?? stop.arrival ?? leg.startTime)}</span>
-              {shortStationName(stop.name)}
-            </li>
-          ))}
-        </ol>
-      )}
+      <StopsOnTheWay leg={leg} />
       <h4>
         Next {leg.lineName ?? "trains"} from {leg.from.name}
       </h4>
@@ -135,6 +198,18 @@ function TrainDetails({ leg, state }: { leg: Leg; state: DeparturesState | undef
           })}
         </ul>
       )}
+      {/* Only when the BVG found some: no space kept, and nothing said when it can't answer. */}
+      {otherShown.length > 0 && (
+        <>
+          <h4>Other trains to {leg.to.name}</h4>
+          <ul className="departures other-trains">
+            {otherShown.map((t) => (
+              <OtherTrainRow key={`${t.line}-${t.scheduledTime}`} train={t} />
+            ))}
+          </ul>
+        </>
+      )}
+      {leg.agencyName && <p className="muted small leg-agency">Operated by {leg.agencyName}</p>}
     </div>
   );
 }
@@ -280,7 +355,18 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
     const next = new Set(openLegs);
     if (!next.delete(j)) next.add(j);
     setOpenLegs(next);
-    if (next.has(j)) void loadDepartures(leg);
+    if (next.has(j)) {
+      void loadDepartures(leg);
+      void loadOtherTrains(leg);
+    }
+  }
+
+  // Other trains to an opened leg's get-off station: one BVG call per leg in two minutes, shown when it answers.
+  const [others, setOthers] = useState<ReadonlyMap<string, OtherTrain[]>>(new Map());
+  async function loadOtherTrains(leg: Leg) {
+    if (!wantsOtherTrains(leg)) return;
+    const trains = await askOtherTrains(leg);
+    setOthers((map) => new Map(map).set(otherTrainsKey(leg), trains));
   }
 
   /** One call, only on a tap, and only if this leg has none yet (a failed one may be tried again by hand). */
@@ -368,7 +454,11 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                     bvg={leg.mode === "TRANSIT" ? filled.get(fillKey(leg)) : undefined}
                     details={
                       leg.mode === "TRANSIT" ? (
-                        <TrainDetails leg={leg} state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)} />
+                        <TrainDetails
+                          leg={leg}
+                          state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)}
+                          others={others.get(otherTrainsKey(leg))}
+                        />
                       ) : undefined
                     }
                   />

@@ -1,0 +1,108 @@
+// Other trains to the same get-off station: in an opened train leg, the next departures of any
+// S-Bahn, U-Bahn or regional line from the same station that stop where the rider gets off,
+// with no change of train. One BVG journey search (v6.bvg.transport.rest, /journeys with
+// transfers=0) through our server, only when the leg is opened. This file is the part without
+// network: which legs, reading the BVG's answer, and the two-minute cache on the phone.
+
+import type { Leg, OtherTrain } from "./contract";
+import { platformOf, PLATFORM_MODES } from "./platform";
+import { bvgProduct } from "./train-status";
+
+/** How many other trains to show. */
+export const OTHER_TRAINS_SHOWN = 4;
+/** How long an answer is kept on the phone: closing and opening the leg asks nothing new. */
+export const OTHER_TRAINS_TTL_MS = 2 * 60_000;
+/** Look a little before the planned train too, as the "Next" list does: the rider may be early. */
+export const OTHER_TRAINS_FROM_MS = 5 * 60_000;
+/** The BVG's products asked for: S-Bahn, U-Bahn and regional trains, never trams, buses or ICEs. */
+export const OTHER_TRAIN_PRODUCTS = ["suburban", "subway", "regional"];
+
+const MODES: Record<string, string> = { suburban: "SUBURBAN", subway: "SUBWAY", regional: "REGIONAL_RAIL" };
+/** A train that left this long ago is no longer shown. */
+const GONE_AFTER_MS = 30_000;
+
+/** A train leg worth asking about: an S-Bahn, U-Bahn or regional train, not cancelled. */
+export function wantsOtherTrains(leg: Leg): boolean {
+  return leg.mode === "TRANSIT" && !leg.cancelled && PLATFORM_MODES.has(leg.transitMode ?? "") && bvgProduct(leg.transitMode) !== null;
+}
+
+/** One leg's question, wherever it appears: from where, to where, the line and when. */
+export function otherTrainsKey(leg: Leg): string {
+  return `${leg.from.stopId ?? leg.from.name}>${leg.to.stopId ?? leg.to.name}:${leg.lineName ?? ""}@${leg.scheduledStartTime ?? leg.startTime}`;
+}
+
+/** The parts of a BVG journey (/journeys) read here. */
+export interface BvgJourney {
+  legs?: {
+    walking?: boolean;
+    line?: { name?: string | null; product?: string | null } | null;
+    direction?: string | null;
+    departure?: string | null;
+    plannedDeparture?: string | null;
+    arrival?: string | null;
+    plannedArrival?: string | null;
+    departurePlatform?: string | null;
+    plannedDeparturePlatform?: string | null;
+    cancelled?: boolean;
+  }[];
+}
+
+const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
+
+/**
+ * The BVG's journeys as other trains: one train each, the whole way with no change and no walk,
+ * of an S-Bahn, U-Bahn or regional line. Our own line is left out, since its next trains are in
+ * the "Next" list just above. Sorted by arrival, then by departure; the same train once.
+ */
+export function otherTrainsOf(journeys: BvgJourney[], ours: { line?: string }): OtherTrain[] {
+  const trains = new Map<string, OtherTrain>();
+  for (const journey of journeys) {
+    const legs = journey.legs ?? [];
+    if (legs.length !== 1 || legs[0].walking) continue;
+    const [ride] = legs;
+    const line = ride.line?.name?.trim();
+    const mode = MODES[ride.line?.product ?? ""];
+    const plannedDeparture = ride.plannedDeparture ?? ride.departure;
+    if (!line || !mode || !plannedDeparture || !Number.isFinite(Date.parse(plannedDeparture))) continue;
+    if (ours.line && lineKey(line) === lineKey(ours.line)) continue;
+    const cancelled = ride.cancelled === true;
+    const platform = platformOf(ride.departurePlatform, ride.plannedDeparturePlatform);
+    const arrival = cancelled ? undefined : (ride.arrival ?? ride.plannedArrival ?? undefined);
+    const train: OtherTrain = {
+      line,
+      mode,
+      ...(ride.direction ? { headsign: ride.direction } : {}),
+      time: cancelled ? plannedDeparture : (ride.departure ?? plannedDeparture),
+      scheduledTime: plannedDeparture,
+      ...(arrival && Number.isFinite(Date.parse(arrival)) ? { arrival } : {}),
+      ...(platform ? { track: platform.track } : {}),
+      ...(platform?.was ? { scheduledTrack: platform.was } : {}),
+      cancelled,
+    };
+    trains.set(`${lineKey(line)}@${Date.parse(plannedDeparture)}`, train);
+  }
+  // A cancelled train arrives nowhere: after the others.
+  const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
+  return [...trains.values()].sort((a, b) => arrives(a) - arrives(b) || Date.parse(a.time) - Date.parse(b.time));
+}
+
+/** The trains still to come at `nowMs`, at most `OTHER_TRAINS_SHOWN` of them. */
+export function otherTrainsShown(trains: OtherTrain[], nowMs: number): OtherTrain[] {
+  return trains.filter((t) => Date.parse(t.time) >= nowMs - GONE_AFTER_MS).slice(0, OTHER_TRAINS_SHOWN);
+}
+
+/**
+ * Asks `ask` about a leg once per two minutes: a second call for the same leg, while the
+ * first is still on its way or after it answered, gets the same answer. Never rejects.
+ */
+export function otherTrainsAsker(ask: (leg: Leg) => Promise<OtherTrain[]>, now: () => number = Date.now) {
+  const answers = new Map<string, { atMs: number; answer: Promise<OtherTrain[]> }>();
+  return (leg: Leg): Promise<OtherTrain[]> => {
+    const key = otherTrainsKey(leg);
+    const known = answers.get(key);
+    if (known && now() - known.atMs < OTHER_TRAINS_TTL_MS) return known.answer;
+    const answer = ask(leg).catch((): OtherTrain[] => []);
+    answers.set(key, { atMs: now(), answer });
+    return answer;
+  };
+}
