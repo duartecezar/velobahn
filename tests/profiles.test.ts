@@ -72,7 +72,7 @@ test("the recorded answer: Fastest, then Least and Most cycling, each as its own
   assert.equal(itineraries.length, profiled + 3);
 });
 
-test("a tie in arrival: the shorter trip is Fastest, then the one with fewer transfers", () => {
+test("a tie in arrival: the one riding less is Fastest, then the one with fewer transfers", () => {
   const long = option(0, 10, "S1", 20, 5);
   const short = option(5, 5, "S2", 20, 5);
   const fewer = option(5, 5, "U1", 20, 5, 0);
@@ -88,10 +88,60 @@ test("a tie in arrival: the shorter trip is Fastest, then the one with fewer tra
   assert.deepEqual(ranked.itineraries[1].profiles, ["least"]);
 });
 
+/** The same option on another kind of train. */
+const on = (it: Itinerary, transitMode: string): Itinerary => ({
+  ...it,
+  legs: it.legs.map((l) => (l.mode === "TRANSIT" ? { ...l, transitMode } : l)),
+});
+
+test("arrivals within 2 minutes tie for Fastest: fewer transfers, then less cycling, then S-Bahn before U-Bahn", () => {
+  // As the owner saw it: a U5 arriving at 19 with 15 min on the bike, an S7 a minute later with 11.
+  const u5 = on(option(0, 4, "U5", 4, 11), "SUBWAY");
+  const s7 = on(option(1, 4, "S7", 8, 7), "SUBURBAN");
+  const ranked = rankProfiles([u5, s7], null, false);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S7");
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest", "least"]);
+  // The U5 compares with the new Fastest: more cycling, a minute earlier.
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "U5");
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+4 min cycling · arrives 1 min earlier");
+  // Three minutes later is no tie.
+  const s7late = on(option(3, 4, "S7", 8, 7), "SUBURBAN");
+  assert.equal(rankProfiles([u5, s7late], null, false).itineraries[0].legs[1].lineName, "U5");
+  // Fewer transfers before less cycling.
+  const changing = { ...s7, transfers: 1 };
+  assert.equal(rankProfiles([u5, changing], null, false).itineraries[0].legs[1].lineName, "U5");
+  // The same cycling and transfers: the S-Bahn, and a regional train too, before the U-Bahn.
+  const u2 = on(option(0, 5, "U2", 10, 5), "SUBWAY");
+  const s5 = on(option(1, 5, "S5", 10, 5), "SUBURBAN");
+  const re1 = on(option(1, 5, "RE1", 10, 5), "REGIONAL_RAIL");
+  assert.equal(rankProfiles([u2, s5], null, false).itineraries[0].legs[1].lineName, "S5");
+  assert.equal(rankProfiles([u2, re1], null, false).itineraries[0].legs[1].lineName, "RE1");
+});
+
+test("the ride all the way is Fastest: up to three train options under it, by arrival, at most 20 minutes later", () => {
+  const ride = option(0, 17, null);
+  // A tram dropping the rider near the destination, found only by the Least cycling call.
+  const tram = on(option(0, 2, "M17", 20, 3), "TRAM");
+  const trains = [option(0, 5, "S1", 12, 5), option(0, 5, "S1", 17, 5), option(0, 5, "S1", 22, 5), option(0, 5, "S1", 40, 5)];
+  const ranked = rankProfiles([ride, ...trains], [tram], false);
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest", "most"]);
+  // Least cycling is the tram (5 min on the bike, arriving 8 min later); then the trains by arrival,
+  // three at most, none arriving more than 20 minutes after the ride.
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "M17");
+  const others = ranked.itineraries.slice(ranked.profiled);
+  assert.deepEqual(
+    others.map((it) => Math.round((Date.parse(it.endTime) - T0) / 60_000)),
+    [22, 27, 32],
+  );
+  // With no train found at all, the ride stays alone.
+  assert.equal(rankProfiles([ride], null, false).itineraries.length, 1);
+});
+
 test("a profile on the same option as another shows once, with both labels", () => {
   // Fastest also rides the most: one card, "Fastest · Most cycling", and Least cycling apart.
   const fastest = option(0, 15, "S1", 10, 5);
-  const least = option(0, 3, "U1", 26, 3);
+  // Three minutes later: no tie for Fastest (lib/profiles.ts FASTEST_TIE_SEC).
+  const least = option(0, 3, "U1", 27, 3);
   const ranked = rankProfiles([fastest, least], null, false);
   assert.deepEqual(labelsOf(ranked.itineraries, ranked.profiled), ["Fastest · Most cycling", "Least cycling"]);
   assert.equal(ranked.itineraries.length, 2);
@@ -208,4 +258,55 @@ test("calls to Transitous a day: route and timetable calls stay under the 720 of
   assert.ok(ROUTE_CALLS_A_DAY < 720, String(ROUTE_CALLS_A_DAY));
   // Every search with trains can make its second call.
   assert.ok(DAILY_LIMITS.least >= DAILY_LIMITS.plan / 2);
+});
+
+test("duplicates in either search do not take train slots or repeat a profile", () => {
+  const ride = option(0, 17, null);
+  const a = option(0, 8, "S1", 8, 8);
+  const b = option(0, 8, "S2", 9, 8);
+  const c = option(0, 8, "S3", 10, 8);
+  const ranked = rankProfiles([ride, a, structuredClone(a)], [structuredClone(a), b, structuredClone(b), c], false);
+  assert.deepEqual(ranked.itineraries.slice(ranked.profiled).map((it) => it.legs[1].lineName), ["S1", "S2", "S3"]);
+  assert.equal(rankProfiles([a, structuredClone(a)], null, false).itineraries.length, 1);
+});
+
+test("exact ranking ties give the same winner and train order regardless of search order", () => {
+  const a = option(0, 8, "S1", 8, 8);
+  const b = option(0, 8, "S2", 8, 8);
+  const winner = (found: Itinerary[]) => rankProfiles(found, null, false).itineraries[0].legs[1].lineName;
+  assert.equal(winner([a, b]), winner([b, a]));
+  const ride = option(0, 17, null);
+  const others = (least: Itinerary[]) => {
+    const ranked = rankProfiles([ride], least, false);
+    return ranked.itineraries.slice(ranked.profiled).map((it) => it.legs[1].lineName);
+  };
+  assert.deepEqual(others([a, b]), others([b, a]));
+});
+
+test("the two-minute tie is anchored to the earliest arrival, not chained through other options", () => {
+  const earliest = option(0, 8, "S1", 4, 8);
+  const boundary = option(0, 7, "S2", 8, 7);
+  const outside = option(0, 6, "S3", 11, 6);
+  for (const found of [[earliest, boundary, outside], [outside, boundary, earliest]]) {
+    assert.equal(rankProfiles(found, null, false).itineraries[0].legs[1].lineName, "S2");
+  }
+});
+
+test("the twenty-minute train cutoff includes its boundary and only applies under a faster bike ride", () => {
+  const ride = option(0, 17, null);
+  const boundary = option(0, 8, "S1", 21, 8);
+  const outside = option(0, 8, "S2", 22, 8);
+  const ranked = rankProfiles([ride, outside], [boundary], false);
+  assert.deepEqual(ranked.itineraries.slice(ranked.profiled), [boundary]);
+  const fastest = option(0, 8, "S3", 4, 8);
+  const late = option(0, 8, "S4", 40, 8);
+  assert.ok(rankProfiles([fastest, late], null, false).itineraries.includes(late));
+});
+
+test("arrive-by near ties compare departure times and keep the vs Fastest signs", () => {
+  const latest = option(20, 8, "S1", 4, 8);
+  const winner = option(18, 6, "S2", 10, 6);
+  const ranked = rankProfiles([latest, winner], null, true);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S2");
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+4 min cycling · leaves 2 min later");
 });
