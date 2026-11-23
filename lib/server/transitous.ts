@@ -20,9 +20,10 @@ import { cleanTrack } from "@/lib/platform";
 import { STATION_DEPARTURES, STATION_MODES, STATION_RADIUS_M, stationBoard, toDepartures } from "@/lib/departures";
 import { withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
-import { DAILY_LIMITS } from "@/lib/server/transitous-limits";
+import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
 import { decodePolyline } from "@/lib/server/polyline";
+import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
@@ -69,20 +70,7 @@ interface CacheEntry<T> {
 
 const cache = new Map<string, CacheEntry<unknown>>();
 
-interface DailyCounter {
-  day: string;
-  count: number;
-}
-
-type CallKind = keyof typeof DAILY_LIMITS;
-
-const counters: Record<CallKind, DailyCounter> = {
-  plan: { day: "", count: 0 },
-  least: { day: "", count: 0 },
-  geocode: { day: "", count: 0 },
-  departures: { day: "", count: 0 },
-  compare: { day: "", count: 0 },
-};
+const countToday = dailyCounter();
 
 function getCached<T>(key: string): T | undefined {
   const entry = cache.get(key);
@@ -108,18 +96,9 @@ function setCached<T>(key: string, value: T, ttlMs: number): void {
 }
 
 function countCall(kind: CallKind): number {
-  const limit = DAILY_LIMITS[kind];
-  const today = new Date().toISOString().slice(0, 10);
-  const counter = counters[kind];
-  if (counter.day !== today) {
-    counter.day = today;
-    counter.count = 0;
-  }
-  if (counter.count >= limit) {
-    throw new TransitousError("rate_limited", "Daily upstream request limit reached", 429);
-  }
-  counter.count += 1;
-  return counter.count;
+  const count = countToday(kind);
+  if (count === null) throw new TransitousError("rate_limited", "Daily upstream request limit reached", 429);
+  return count;
 }
 
 async function fetchJson(path: string, kind: CallKind): Promise<unknown> {
@@ -453,8 +432,11 @@ function minuteIso(date = new Date()): string {
   return date.toISOString();
 }
 
+/** The search without the bike condition: rail, tram and ferry, never buses. */
+const UNFLAGGED_MODES = "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY";
+
 /** One /plan call, cached for 5 minutes by its exact question. */
-async function planCall(params: URLSearchParams, kind: "plan" | "least"): Promise<Itinerary[]> {
+async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unflagged"): Promise<Itinerary[]> {
   const key = `plan:${params}`;
   const cached = getCached<Itinerary[]>(key);
   if (cached) return cached;
@@ -507,7 +489,16 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
   // No ride all the way: the main call has it, and here it would only cut slower train options.
   least.set("maxDirectTime", "0");
   const [itineraries, leastCycling] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
-  return { itineraries, ...(leastCycling ? { leastCycling } : {}) };
+  const response: PlanResponse = { itineraries, ...(leastCycling ? { leastCycling } : {}) };
+  if (!wantsBikesUnknown(itineraries, leastCycling)) return response;
+  // Only the ride all the way came back: once more without the bike condition, for trains the
+  // timetable doesn't say carry bikes (some tram lines, though the BVG takes bikes on trams).
+  // No buses: they don't take bikes. Over its own limit, or failing, it adds nothing.
+  const unflagged = new URLSearchParams(params);
+  unflagged.set("requireBikeTransport", "false");
+  unflagged.set("transitModes", UNFLAGGED_MODES);
+  unflagged.set("maxDirectTime", "0");
+  return withBikesUnknown(response, () => planCall(unflagged, "unflagged"));
 }
 
 /**

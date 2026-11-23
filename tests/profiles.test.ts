@@ -16,8 +16,10 @@ import {
   sameOption,
   storeFirstProfile,
   vsFastestText,
+  wantsBikesUnknown,
+  withBikesUnknown,
 } from "../lib/profiles";
-import { DAILY_LIMITS, ROUTE_CALLS_A_DAY } from "../lib/server/transitous-limits";
+import { dailyCounter, DAILY_LIMITS, ROUTE_CALLS_A_DAY } from "../lib/server/transitous-limits";
 
 const T0 = Date.parse("2026-11-19T08:00:00Z");
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -253,9 +255,13 @@ test("the profile shown first is remembered on the device; Fastest when nothing 
   assert.doesNotThrow(() => storeFirstProfile("most", blocked));
 });
 
-test("calls to Transitous a day: route and timetable calls stay under the 720 of light use", () => {
-  assert.equal(ROUTE_CALLS_A_DAY, DAILY_LIMITS.plan + DAILY_LIMITS.least + DAILY_LIMITS.compare + DAILY_LIMITS.departures);
-  assert.ok(ROUTE_CALLS_A_DAY < 720, String(ROUTE_CALLS_A_DAY));
+test("calls to Transitous a day: route and timetable calls stay within the 720 of light use", () => {
+  assert.equal(
+    ROUTE_CALLS_A_DAY,
+    DAILY_LIMITS.plan + DAILY_LIMITS.least + DAILY_LIMITS.compare + DAILY_LIMITS.unflagged + DAILY_LIMITS.departures,
+  );
+  assert.ok(ROUTE_CALLS_A_DAY <= 720, String(ROUTE_CALLS_A_DAY));
+  assert.equal(DAILY_LIMITS.unflagged, 40);
   // Every search with trains can make its second call.
   assert.ok(DAILY_LIMITS.least >= DAILY_LIMITS.plan / 2);
 });
@@ -309,4 +315,61 @@ test("arrive-by near ties compare departure times and keep the vs Fastest signs"
   const ranked = rankProfiles([latest, winner], null, true);
   assert.equal(ranked.itineraries[0].legs[1].lineName, "S2");
   assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+4 min cycling · leaves 2 min later");
+});
+
+// ---- Trains the timetable doesn't say carry bikes (a third search, only when nothing else came back)
+
+test("the search without the bike condition: only when both searches found nothing but the ride all the way", () => {
+  const ride = option(0, 17, null);
+  const train = option(0, 5, "S1", 12, 5);
+  assert.equal(wantsBikesUnknown([ride], []), true);
+  // The Least cycling search failed: still only the ride.
+  assert.equal(wantsBikesUnknown([ride], null), true);
+  // A train from either search: no third search.
+  assert.equal(wantsBikesUnknown([ride, train], []), false);
+  assert.equal(wantsBikesUnknown([ride], [train]), false);
+  // Nothing at all came back: nothing to put trains under.
+  assert.equal(wantsBikesUnknown([], null), false);
+});
+
+test("its own daily limit of 40, the next day from zero; over it, or failing, nothing is added", async () => {
+  const count = dailyCounter();
+  const day = Date.parse("2026-11-23T10:00:00Z");
+  for (let i = 1; i <= 40; i++) assert.equal(count("unflagged", day), i);
+  assert.equal(count("unflagged", day), null);
+  // The other kinds keep their own count.
+  assert.equal(count("plan", day), 1);
+  assert.equal(count("unflagged", day + 24 * 3600_000), 1);
+
+  const response = { itineraries: [option(0, 17, null)] };
+  const tram = { ...option(0, 2, "M17", 20, 3), legs: option(0, 2, "M17", 20, 3).legs.map((l) => ({ ...l, transitMode: "TRAM" })) };
+  assert.deepEqual(await withBikesUnknown(response, async () => [tram]), { ...response, bikesUnknown: [tram] });
+  // Over the limit (the server throws) or a failed call: the answer as it was.
+  assert.equal(
+    await withBikesUnknown(response, async () => {
+      throw new Error("Daily upstream request limit reached");
+    }),
+    response,
+  );
+  // Only another ride all the way: nothing either.
+  assert.equal(await withBikesUnknown(response, async () => [option(0, 18, null)]), response);
+});
+
+test("trains that may not take bikes: under the ride, three at most by arrival, marked, never a profile", () => {
+  const ride = option(0, 17, null);
+  // Arriving at 25, 30, 35, 26 and 55: the last more than 20 minutes after the ride.
+  const found = [0, 5, 10, 1, 30].map((start, i) => option(start, 2, i === 2 ? "27" : "M17", 20, 3));
+  const ranked = rankProfiles([ride], [], false, "fastest", found);
+  assert.equal(ranked.profiled, 1);
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest"]);
+  const under = ranked.itineraries.slice(1);
+  assert.deepEqual(
+    under.map((it) => Math.round((Date.parse(it.endTime) - T0) / 60_000)),
+    [25, 26, 30],
+  );
+  assert.ok(under.every((it) => it.bikesUnknown === true && it.profiles === undefined));
+  // The ride itself is never marked; nor is a train found with the bike condition.
+  assert.equal(ranked.itineraries[0].bikesUnknown, undefined);
+  const withBikes = rankProfiles([ride, option(0, 5, "S1", 12, 5)], [], false, "fastest", found);
+  assert.ok(withBikes.itineraries.every((it) => it.bikesUnknown === undefined));
 });

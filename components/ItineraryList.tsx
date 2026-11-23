@@ -154,10 +154,22 @@ function OtherTrainRow({ train }: { train: OtherTrain }) {
  * A train leg opened: the stops it passes up to the one to get off at, the next departures of
  * the same line from the same platform, other trains to the same station, and who runs it.
  */
-function TrainDetails({ leg, state, others }: { leg: Leg; state: DeparturesState | undefined; others: OtherTrain[] | undefined }) {
+function TrainDetails({
+  leg,
+  state,
+  others,
+  bikesUnknown,
+}: {
+  leg: Leg;
+  state: DeparturesState | undefined;
+  others: OtherTrain[] | undefined;
+  /** From the search without the bike condition: the timetable doesn't say this train takes bikes. */
+  bikesUnknown: boolean;
+}) {
   const otherShown = otherTrainsShown(others ?? [], Date.now(), leg.lineName);
   return (
     <div className="leg-details">
+      {bikesUnknown && <p className="leg-note">Bikes may not be allowed: the timetable doesn&apos;t say this train takes them.</p>}
       {leg.alerts && leg.alerts.length > 0 && (
         <ul className="leg-alerts" aria-label="Notices">
           {leg.alerts.map((text) => (
@@ -426,8 +438,9 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                 {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
               {it.vsFastest && vsFastestText(it.vsFastest) && <span className="vs-fastest">{vsFastestText(it.vsFastest)}</span>}
-              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0) && (
+              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0 || it.bikesUnknown) && (
                 <span className="route-notes">
+                  {it.bikesUnknown && <span className="route-note">Bikes may not be allowed</span>}
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
                   {it.fewerCobbles && (
                     <span className="route-note good">
@@ -454,6 +467,7 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                       leg.mode === "TRANSIT" ? (
                         <TrainDetails
                           leg={leg}
+                          bikesUnknown={it.bikesUnknown === true}
                           state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)}
                           others={others.get(otherTrainsKey(leg))}
                         />

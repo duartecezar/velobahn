@@ -156,6 +156,8 @@ export interface Itinerary {
   profiles?: Profile[];
   /** Added by the app: how this profile's option differs from Fastest. */
   vsFastest?: VsFastest;
+  /** Added by the app: from the search without the bike condition (PlanResponse.bikesUnknown), so bikes may not be allowed. */
+  bikesUnknown?: true;
 }
 
 export interface PlanResponse {
@@ -163,6 +165,11 @@ export interface PlanResponse {
   itineraries: Itinerary[];
   /** With `profiles`: the options with short rides to and from the trains. Absent when that search failed. */
   leastCycling?: Itinerary[];
+  /**
+   * With `profiles`, when neither search found a train: the train options of one more search
+   * that doesn't require the trains to carry bikes. Absent when there was none, or it failed.
+   */
+  bikesUnknown?: Itinerary[];
 }
 
 // ---------------------------------------------------------------------------

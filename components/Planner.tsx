@@ -364,7 +364,7 @@ export function Planner() {
       const res = await plan(req, controller.signal);
       const options = bikeOnly
         ? res.itineraries
-        : rankProfiles(res.itineraries, res.leastCycling ?? null, req.arriveBy === true, firstProfile).itineraries;
+        : rankProfiles(res.itineraries, res.leastCycling ?? null, req.arriveBy === true, firstProfile, res.bikesUnknown).itineraries;
       found = withPlaceNames(options, start, end);
       setSelected(0);
       setOpenCard(null);
