@@ -102,6 +102,17 @@ test("a long, noisy ride keeps at most 300 points, about a metre each", () => {
   assert.ok(track[0].points.every(([lon, lat]) => lon === round5(lon) && lat === round5(lat)));
 });
 
+test("a trace in more pieces than can fit (a GPS that jumped a lot) still finishes, at two points a piece", () => {
+  // Each jump starts a new piece; 200 of them can't go under 400 points, and End must not hang on it.
+  const pieces = Array.from({ length: 200 }, (_, i) => ({
+    kind: "bike" as const,
+    points: [at(13 + i * 0.001), at(13 + i * 0.001 + 0.0002, 0.0001), at(13 + i * 0.001 + 0.0004)],
+  }));
+  const track = finishTrack(pieces, []);
+  assert.equal(track.length, 200);
+  assert.ok(track.every((part) => part.points.length === 2));
+});
+
 const record = (i: number, withTrack = true): TripRecord => ({
   id: `t${i}`,
   from: "Home",

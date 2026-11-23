@@ -247,7 +247,9 @@ export function finishTrack(track: LogPart[], lines: RiddenLine[]): TrackPart[] 
     ...part,
     points: simplify(part.points, tolerance),
   }));
-  while (simple.reduce((n, part) => n + part.points.length, 0) > TRACK_MAX_POINTS) {
+  // Each piece keeps its two ends, so a trace in more than TRACK_MAX_POINTS / 2 pieces (a GPS
+  // that jumped a lot starts a new piece at each jump) stops there instead of looping for ever.
+  while (simple.reduce((n, part) => n + part.points.length, 0) > TRACK_MAX_POINTS && simple.some((part) => part.points.length > 2)) {
     tolerance *= 1.5;
     simple = parts.map((part) => ({
       ...part,
