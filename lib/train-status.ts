@@ -67,7 +67,8 @@ export function bvgProduct(transitMode: string | undefined): string | null {
   }
 }
 
-const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
+/** A line name without spacing or case differences, shared by the board and trip checks. */
+export const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
 
 /**
  * A station or direction name reduced to what both sides agree on: "S Gesundbrunnen Bhf (Berlin)",

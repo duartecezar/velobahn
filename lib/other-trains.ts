@@ -6,7 +6,7 @@
 
 import type { Leg, OtherTrain } from "./contract";
 import { platformOf, PLATFORM_MODES } from "./platform";
-import { bvgProduct } from "./train-status";
+import { bvgProduct, lineKey } from "./train-status";
 
 /** How many other trains to show. */
 export const OTHER_TRAINS_SHOWN = 4;
@@ -46,8 +46,6 @@ export interface BvgJourney {
     cancelled?: boolean;
   }[];
 }
-
-const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
 
 /**
  * The BVG's journeys as trains: one train each, the whole way with no change and no walk, of an
