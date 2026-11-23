@@ -1,5 +1,6 @@
 import "server-only";
 
+import { dailyLimit } from "@/lib/daily-limit";
 import { USER_AGENT } from "@/lib/server/app";
 import { openMeteoUrl, parseWeather, roundCoord, WEATHER_TTL_MS, type Weather } from "@/lib/weather";
 
@@ -9,7 +10,7 @@ const MAX_CACHE_ENTRIES = 500;
 const WEATHER_DAILY_LIMIT = 1_000;
 
 const cache = new Map<string, { weather: Weather; expiresAt: number }>();
-const counter = { day: "", count: 0 };
+const counter = dailyLimit({ weather: WEATHER_DAILY_LIMIT });
 
 export class WeatherLimitError extends Error {}
 
@@ -20,11 +21,9 @@ export async function weatherAt(lat: number, lon: number): Promise<Weather | nul
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.weather;
 
-  const today = new Date().toISOString().slice(0, 10);
-  if (counter.day !== today) Object.assign(counter, { day: today, count: 0 });
-  if (counter.count >= WEATHER_DAILY_LIMIT) throw new WeatherLimitError("Daily weather limit reached");
-  counter.count += 1;
-  console.info(`[open-meteo] call #${counter.count} today (cache miss)`);
+  const count = counter.take("weather");
+  if (count === null) throw new WeatherLimitError("Daily weather limit reached");
+  console.info(`[open-meteo] call #${count} today (cache miss)`);
 
   try {
     const res = await fetch(openMeteoUrl(cellLat, cellLon), {

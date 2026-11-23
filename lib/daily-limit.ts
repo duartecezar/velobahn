@@ -5,8 +5,7 @@ export function dailyLimit<K extends string>(limits: Record<K, number>, today = 
   const counts = new Map<K, { day: string; count: number }>();
   return {
     /** Counts one call of `kind` and returns its number today, or null when the limit is reached. */
-    take(kind: K): number | null {
-      const day = today();
+    take(kind: K, day = today()): number | null {
       const counter = counts.get(kind);
       const count = counter?.day === day ? counter.count : 0;
       if (count >= limits[kind]) return null;

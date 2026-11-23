@@ -1,3 +1,5 @@
+import { dailyLimit } from "../daily-limit";
+
 // Calls to Transitous a day, per kind, counted on our server (lib/server/transitous.ts).
 // Transitous counts more than 720 /plan requests in 24 hours as heavy use (docs/decisions.md
 // T1); plan, least, compare, unflagged and departures together come to exactly that.
@@ -27,13 +29,6 @@ export type CallKind = keyof typeof DAILY_LIMITS;
 
 /** Counts the calls of each kind per UTC day: the call's number today, or null once its limit is reached. */
 export function dailyCounter(limits: Record<CallKind, number> = DAILY_LIMITS) {
-  const counters = new Map<CallKind, { day: string; count: number }>();
-  return (kind: CallKind, nowMs = Date.now()): number | null => {
-    const day = new Date(nowMs).toISOString().slice(0, 10);
-    const counter = counters.get(kind);
-    const count = counter?.day === day ? counter.count : 0;
-    if (count >= limits[kind]) return null;
-    counters.set(kind, { day, count: count + 1 });
-    return count + 1;
-  };
+  const counter = dailyLimit(limits);
+  return (kind: CallKind, nowMs = Date.now()): number | null => counter.take(kind, new Date(nowMs).toISOString().slice(0, 10));
 }

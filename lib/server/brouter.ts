@@ -1,5 +1,6 @@
 import "server-only";
 
+import { dailyLimit } from "@/lib/daily-limit";
 import type { BikeRoute, LatLon } from "@/lib/contract";
 import { readBrouter } from "@/lib/fewer-cobbles";
 import { USER_AGENT } from "@/lib/server/app";
@@ -21,20 +22,13 @@ const BROUTER_DAILY_LIMIT = 150;
 const MAX_CACHE_ENTRIES = 300;
 
 const cache = new Map<string, { value: BikeRoute | null; expiresAt: number }>();
-const counter = { day: "", count: 0 };
+const counter = dailyLimit({ call: BROUTER_DAILY_LIMIT });
 let profile: { id: string; until: number } | null = null;
 
-function mayCall(): boolean {
-  const today = new Date().toISOString().slice(0, 10);
-  if (counter.day !== today) Object.assign(counter, { day: today, count: 0 });
-  if (counter.count >= BROUTER_DAILY_LIMIT) return false;
-  counter.count += 1;
-  return true;
-}
-
 async function brouter(url: string, init?: RequestInit): Promise<Response | null> {
-  if (!mayCall()) return null;
-  console.info(`[brouter] call #${counter.count} today (cache miss)`);
+  const count = counter.take("call");
+  if (count === null) return null;
+  console.info(`[brouter] call #${count} today (cache miss)`);
   try {
     return await fetch(url, {
       ...init,
