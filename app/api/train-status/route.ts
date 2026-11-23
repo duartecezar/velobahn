@@ -1,13 +1,9 @@
 import { NextResponse } from "next/server";
+import { error } from "@/lib/server/api-response";
 
-import type { ApiError } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { trainStatus } from "@/lib/server/bvg";
 import type { TrainCheck } from "@/lib/train-status";
-
-function error(status: number, code: ApiError["error"]["code"], message: string) {
-  return NextResponse.json<ApiError>({ error: { code, message } }, { status });
-}
 
 const PRODUCTS = new Set(["suburban", "subway", "tram", "bus", "ferry", "regional"]);
 

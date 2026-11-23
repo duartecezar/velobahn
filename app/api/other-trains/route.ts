@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
+import { error } from "@/lib/server/api-response";
 
-import type { ApiError, OtherTrain, OtherTrainsResponse } from "@/lib/contract";
+import type { OtherTrain, OtherTrainsResponse } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { OTHER_TRAIN_PRODUCTS } from "@/lib/other-trains";
 import { otherTrains } from "@/lib/server/bvg";
-
-function error(status: number, code: ApiError["error"]["code"], message: string) {
-  return NextResponse.json<ApiError>({ error: { code, message } }, { status });
-}
 
 // Other trains from a train leg's boarding station to its get-off station, by the BVG. Any trouble there answers
 // an empty list, never an error: the app then leaves the section out.

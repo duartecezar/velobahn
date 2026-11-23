@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
+import { error } from "@/lib/server/api-response";
 
-import type { ApiError, ImportListResponse } from "@/lib/contract";
+import type { ImportListResponse } from "@/lib/contract";
 import { ListFormatError, NO_LIST_LINK, parseListLink } from "@/lib/google-list";
 import { GoogleError, importGoogleList, ImportLimitError, ListNotFoundError } from "@/lib/server/google-list";
-
-function error(status: number, code: ApiError["error"]["code"], message: string) {
-  return NextResponse.json<ApiError>({ error: { code, message } }, { status });
-}
 
 // POST, so the link stays out of request logs. The answer is never cached: it is someone's list.
 export async function POST(request: Request) {

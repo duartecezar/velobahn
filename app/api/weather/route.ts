@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
+import { error } from "@/lib/server/api-response";
 
-import type { ApiError } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { weatherAt, WeatherLimitError } from "@/lib/server/weather";
-
-function error(status: number, code: ApiError["error"]["code"], message: string) {
-  return NextResponse.json<ApiError>({ error: { code, message } }, { status });
-}
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
