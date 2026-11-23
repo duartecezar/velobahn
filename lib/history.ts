@@ -80,6 +80,8 @@ export interface TripRecord {
   savedMin?: number;
   /** The way taken, simplified; absent for older trips and beyond the newest MAX_TRACKS. */
   track?: TrackPart[];
+  /** Marked by the rider as a work trip, for the CSV export (lib/trips-csv.ts); absent otherwise. */
+  work?: true;
 }
 
 export function startLog(from: string, to: string, nowMs: number): TripLog {
@@ -333,6 +335,7 @@ function parseRecord(v: unknown): TripRecord | null {
     lines: Array.isArray(r.lines) ? r.lines.filter((l): l is string => typeof l === "string") : [],
     ...(num(r.savedMin) ? { savedMin: r.savedMin } : {}),
     ...withTrack(parseTrack(r.track)),
+    ...(r.work === true ? { work: true as const } : {}),
   };
 }
 
@@ -375,6 +378,15 @@ export function parseHistory(v: unknown): TripRecord[] {
   return (Array.isArray(v) ? v : []).map(parseRecord).filter((r) => r !== null);
 }
 
+/** The history with one trip marked as a work trip, or not. */
+export function markWork(records: TripRecord[], id: string, work: boolean): TripRecord[] {
+  return records.map((r) => {
+    if (r.id !== id) return r;
+    const { work: _old, ...rest } = r;
+    return work ? { ...rest, work: true } : rest;
+  });
+}
+
 export function loadHistory(): TripRecord[] {
   try {
     return parseHistory(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"));
@@ -407,7 +419,8 @@ export function storeHistory(records: TripRecord[], storage?: Pick<Storage, "set
 
 /** "4.2 km", "850 m". */
 export function formatKm(m: number): string {
-  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+  // Tenths rounded half up, as in the CSV export (2050 m is 2.1 km; toFixed alone gives 2.0).
+  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(Math.round(m / 100) / 10).toFixed(1)} km`;
 }
 
 /** "12 min", "1 h 5 min", "−3 min": a cost shows as plainly as a saving. */
