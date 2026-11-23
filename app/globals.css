@@ -2002,6 +2002,58 @@ footer {
   cursor: pointer;
 }
 
+/* Export CSV: the period, which trips, then the file (components/HistorySheet.tsx). */
+.history-export-open {
+  align-self: flex-start;
+  margin: 0 0 8px;
+}
+
+.history-export {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.history-export-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.history-export p {
+  margin: 0;
+}
+
+/* Work trip: a switch in the trip's detail. */
+.history-work {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.history-work > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-work input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
 .history-totals-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

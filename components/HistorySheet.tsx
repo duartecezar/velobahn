@@ -6,6 +6,7 @@ import {
   formatKm,
   formatMinutes,
   loadHistory,
+  markWork,
   monthStart,
   storeHistory,
   totalsSince,
@@ -13,6 +14,8 @@ import {
   type Totals,
   type TripRecord,
 } from "@/lib/history";
+import { EXPORT_PERIODS, tripsCsv, type ExportPeriod } from "@/lib/trips-csv";
+import { shareOrDownload } from "@/lib/share-csv";
 import { SwipeRow, type Asking } from "./SavedPlacesSheet";
 import { TrackThumb } from "./TrackThumb";
 import { TripMap } from "./TripMap";
@@ -50,8 +53,91 @@ function TotalsCard({ title, totals }: { title: string; totals: Totals }) {
   );
 }
 
-/** One trip on its own: the map of the way taken, then its numbers, and Delete. */
-function TripDetail({ trip, onBack, onDelete }: { trip: TripRecord; onBack: () => void; onDelete: () => void }) {
+/** Export CSV: which period and which trips, then the file, made here on the phone. */
+function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () => void }) {
+  const [period, setPeriod] = useState<ExportPeriod>("this-month");
+  const [workOnly, setWorkOnly] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="history-export" aria-label="Export CSV">
+      <label className="sheet-field">
+        Period
+        <select
+          value={period}
+          onChange={(e) => {
+            setPeriod(e.target.value as ExportPeriod);
+            setNote(null);
+          }}
+        >
+          {EXPORT_PERIODS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="sheet-field">
+        Trips
+        <select
+          value={workOnly ? "work" : "all"}
+          onChange={(e) => {
+            setWorkOnly(e.target.value === "work");
+            setNote(null);
+          }}
+        >
+          <option value="all">All trips</option>
+          <option value="work">Work trips only</option>
+        </select>
+      </label>
+      <div className="history-export-actions">
+        <button type="button" className="link" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="history-open"
+          disabled={busy}
+          onClick={() => {
+            const csv = tripsCsv(records, { period, workOnly, nowMs: Date.now() });
+            if (!csv) {
+              setNote(workOnly ? "No work trips in this period." : "No trips in this period.");
+              return;
+            }
+            setBusy(true);
+            setNote(null);
+            void shareOrDownload(csv)
+              .then((how) => {
+                if (how !== "cancelled") setNote(`${csv.trips} ${csv.trips === 1 ? "trip" : "trips"} in ${csv.name}.`);
+              })
+              .catch(() => setNote("Couldn't export the file. Please try again."))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Export
+        </button>
+      </div>
+      {note && (
+        <p className="muted small" role="status">
+          {note}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** One trip on its own: the map of the way taken, then its numbers, whether it was for work, and Delete. */
+function TripDetail({
+  trip,
+  onBack,
+  onDelete,
+  onWork,
+}: {
+  trip: TripRecord;
+  onBack: () => void;
+  onDelete: () => void;
+  onWork: (work: boolean) => void;
+}) {
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -96,6 +182,13 @@ function TripDetail({ trip, onBack, onDelete }: { trip: TripRecord; onBack: () =
         <dt>Time saved</dt>
         <dd>{trip.savedMin !== undefined ? `${formatMinutes(trip.savedMin)} against public transport and walking` : "Unknown"}</dd>
       </dl>
+      <label className="history-work">
+        <span>
+          <b>Work trip</b>
+          <span className="muted small">For the CSV export: export work trips only.</span>
+        </span>
+        <input type="checkbox" role="switch" checked={trip.work === true} onChange={(e) => onWork(e.target.checked)} />
+      </label>
       {asking ? (
         <div className="history-confirm" role="group" aria-label="Confirm delete">
           <span>Delete this trip?</span>
@@ -123,6 +216,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
   const [records, setRecords] = useState<TripRecord[]>(() => loadHistory());
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ id: string; what: Asking } | null>(null);
+  const [exporting, setExporting] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const now = Date.now();
 
@@ -158,6 +252,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
               setOpen(null);
               update(records.filter((r) => r.id !== opened.id));
             }}
+            onWork={(work) => update(markWork(records, opened.id, work))}
           />
         ) : (
           <>
@@ -172,6 +267,14 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
               <TotalsCard title="This week" totals={totalsSince(records, weekStart(now))} />
               <TotalsCard title="This month" totals={totalsSince(records, monthStart(now))} />
             </div>
+            {records.length > 0 &&
+              (exporting ? (
+                <ExportPanel records={records} onClose={() => setExporting(false)} />
+              ) : (
+                <button type="button" className="history-open history-export-open" onClick={() => setExporting(true)}>
+                  Export CSV
+                </button>
+              ))}
             {records.length === 0 ? (
               <p className="muted small">No trips yet. A trip ridden with Start appears here when you arrive or end it.</p>
             ) : (
@@ -223,8 +326,8 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
               </button>
             )}
             <p className="muted small">
-              Kept only on this device, with the way each trip took, and never sent anywhere. Tap a trip for its map; swipe it left to
-              delete it.
+              Kept only on this device, with the way each trip took, and never sent anywhere: an exported file is made here, and goes only
+              where you send it. Tap a trip for its map; swipe it left to delete it.
             </p>
           </>
         )}
