@@ -176,8 +176,8 @@ export function allSaved(saved: SavedPlaces): SavedPlace[] {
     const i = saved.lists.findIndex((l) => l.id === e.listId);
     return i === -1 ? saved.lists.length : i;
   };
-  const own = saved.places.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i);
-  return [...activeSlots(saved).map((slot) => saved[slot]), ...own.map(({ e }) => e)].filter((e) => e !== undefined);
+  const own = [...saved.places].sort((a, b) => rank(a) - rank(b));
+  return [...activeSlots(saved).map((slot) => saved[slot]), ...own].filter((e) => e !== undefined);
 }
 
 export function iconOf(entry: Pick<SavedPlace, "id" | "icon" | "listId">, saved: SavedPlaces): string {

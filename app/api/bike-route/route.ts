@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
+import { error } from "@/lib/server/api-response";
 
-import type { ApiError, BikeRouteResponse } from "@/lib/contract";
+import type { BikeRouteResponse } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { distanceM } from "@/lib/geo";
 import { bikeRoute } from "@/lib/server/brouter";
-
-function error(status: number, code: ApiError["error"]["code"], message: string) {
-  return NextResponse.json<ApiError>({ error: { code, message } }, { status });
-}
 
 /** Berlin and around it: the only rides the app plans. */
 const AREA = { south: 52.2, north: 52.85, west: 12.9, east: 13.95 };

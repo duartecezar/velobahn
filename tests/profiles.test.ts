@@ -402,3 +402,18 @@ test("every daily counter retains its limit and resets independently at UTC midn
   }
   assert.equal(ROUTE_CALLS_A_DAY, 720);
 });
+
+test("blocked access to localStorage keeps the default profile without throwing", (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() { throw new DOMException("Storage blocked", "SecurityError"); },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  assert.equal(loadFirstProfile(), "fastest");
+  assert.doesNotThrow(() => storeFirstProfile("least"));
+  assert.equal(loadFirstProfile({ getItem: () => "most" }), "most");
+});

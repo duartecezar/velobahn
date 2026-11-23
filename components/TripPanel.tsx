@@ -15,7 +15,6 @@ import { boardedTrain, cancelledText, earlierTrain, isOurTrain, missedText, next
 import {
   atDestination,
   atDestinationSince,
-  BOARDING_M,
   buildTrack,
   estimateArrival,
   hasArrived,

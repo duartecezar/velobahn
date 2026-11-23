@@ -1,5 +1,7 @@
 "use client";
 
+import { Sheet } from "./Sheet";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { importList } from "@/lib/api-client";
 import type { LatLon, Place } from "@/lib/contract";
@@ -58,13 +60,6 @@ interface Props {
 export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Props) {
   const [view, setView] = useState<View>(request);
   const [openLists, setOpenLists] = useState<ReadonlySet<string>>(new Set());
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
 
   // A form opened from the list goes back to it; one opened from the planner closes.
   const back = () => (request.kind === "all" ? setView({ kind: "all" }) : onClose());
@@ -72,15 +67,7 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
   const editingList = view.kind === "list" ? saved.lists.find((l) => l.id === view.id) : undefined;
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="sheet"
-      aria-label="Saved places"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-    >
+    <Sheet label="Saved places" onClose={onClose}>
       {view.kind === "all" && (
         <AllPlaces
           saved={saved}
@@ -134,7 +121,7 @@ export function SavedPlacesSheet({ request, saved, near, onChange, onClose }: Pr
           onCancel={() => setView(view.listId ? { kind: "list", id: view.listId } : { kind: "all" })}
         />
       )}
-    </dialog>
+    </Sheet>
   );
 }
 

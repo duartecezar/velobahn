@@ -5,6 +5,7 @@
 
 import type { Leg, OtherTrain } from "./contract";
 import { formatClock } from "./format";
+import { lineKey } from "./train-status";
 
 /** Our planned departure and the BVG's must be this close to be the same train (as in train-status.ts). */
 const SAME_TRAIN_MS = 90_000;
@@ -23,7 +24,6 @@ const departs = (t: OtherTrain) => Date.parse(t.time);
 const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
 /** The first to arrive, then the first to leave. */
 const byArrival = (a: OtherTrain, b: OtherTrain) => arrives(a) - arrives(b) || departs(a) - departs(b);
-const lineKey = (name: string) => name.replace(/\s+/g, "").toUpperCase();
 
 /** Whether this train of the list is the planned one: same line, same planned minute. */
 export function isOurTrain(leg: Leg, train: OtherTrain): boolean {

@@ -124,3 +124,11 @@ test("adding to a list skips places already there (same address or within 30 m),
   const other = addToList(putList(saved, { id: "M", name: "Other", icon: "⭐" }), "M", [importedEntry({ title: "Teststraße 1", address: "Teststraße 1, 10115 Berlin", lat: 52.53, lon: 13.39 }, "M")]);
   assert.equal(other.added, 1);
 });
+
+test("malformed URL escapes are invalid list links, not exceptions", () => {
+  for (const path of ["%", "%GG", "%E0%A4%A"]) {
+    const bad = `https://www.google.com/maps/@/data=${path}`;
+    assert.equal(parseListLink(bad), null);
+    assert.deepEqual(parseListLink(`${bad} https://maps.app.goo.gl/AbC123xyz`), { short: "https://maps.app.goo.gl/AbC123xyz" });
+  }
+});

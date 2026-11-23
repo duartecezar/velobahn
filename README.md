@@ -33,6 +33,7 @@ v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
 v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
 v0.3.11 (2026-11-23): History exports a CSV of a period's trips, all or work trips only, made on the phone; each trip can be marked as a work trip.
+v0.3.12 (2026-11-23): code cleanup: shared request handling, daily counters and sheets; fixes for cancelled requests, malformed list links and blocked preference storage, with stored data and service limits unchanged.
 
 ## Running locally
 
