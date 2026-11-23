@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bikeRoute, stationDepartures } from "../lib/api-client";
+import { ApiRequestError, bikeRoute, geocode, importList, stationDepartures } from "../lib/api-client";
 
 test("cancelled station and bike requests do not start a fetch", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
@@ -10,4 +10,53 @@ test("cancelled station and bike requests do not start a fetch", async (t) => {
   assert.equal(await stationDepartures(at, controller.signal), null);
   assert.equal(await bikeRoute(at, at, controller.signal), null);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("GET and list import retain API errors, network errors and cancellation", async (t) => {
+  const controller = new AbortController();
+  const requests = [
+    () => geocode({ q: "Alexanderplatz" }, controller.signal),
+    () => importList("https://maps.app.goo.gl/example", controller.signal),
+  ];
+  for (const request of requests) {
+    t.mock.method(globalThis, "fetch", async () => Response.json(
+      { error: { code: "rate_limited", message: "Try tomorrow" } }, { status: 429 },
+    ));
+    await assert.rejects(request, { code: "rate_limited", message: "Try tomorrow" });
+    t.mock.method(globalThis, "fetch", async () => new Response("gateway", { status: 502 }));
+    await assert.rejects(request, { code: "internal", message: "Request failed (502)" });
+    t.mock.method(globalThis, "fetch", async () => { throw new TypeError("offline"); });
+    await assert.rejects(request, (error: unknown) => error instanceof ApiRequestError && error.code === "network");
+    const aborted = new DOMException("Cancelled", "AbortError");
+    t.mock.method(globalThis, "fetch", async () => { throw aborted; });
+    await assert.rejects(request, (error: unknown) => error === aborted);
+  }
+});
+
+test("station and bike requests abort in flight and keep their eight-second deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal: AbortSignal | null | undefined;
+  t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
+    signal = init.signal;
+    return new Promise<Response>((_resolve, reject) => {
+      signal!.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")), { once: true });
+    });
+  });
+  const at = { lat: 52.5, lon: 13.4 };
+  for (const request of [
+    (parent: AbortSignal) => stationDepartures(at, parent),
+    (parent: AbortSignal) => bikeRoute(at, at, parent),
+  ]) {
+    const controller = new AbortController();
+    const cancelled = request(controller.signal);
+    controller.abort();
+    assert.equal(signal?.aborted, true);
+    assert.equal(await cancelled, null);
+    const timed = request(new AbortController().signal);
+    t.mock.timers.tick(7999);
+    assert.equal(signal?.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signal?.aborted, true);
+    assert.equal(await timed, null);
+  }
 });

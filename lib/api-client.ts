@@ -39,10 +39,10 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { signal });
+    res = await fetch(url, init);
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
     throw new ApiRequestError("Could not reach the server. Check your connection.", "network");
@@ -55,19 +55,33 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return body as T;
 }
 
+/** A request with its own deadline, also cancelled when its view closes. */
+async function timedJson<T>(url: string, waitMs: number, signal?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), waitMs);
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop);
+  try {
+    return await requestJson<T>(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
 export async function geocode(req: GeocodeRequest, signal?: AbortSignal): Promise<GeocodeResponse> {
   if (USE_MOCK) return mockGeocode(req.q);
-  return getJson<GeocodeResponse>(`/api/geocode?${geocodeQuery(req)}`, signal);
+  return requestJson<GeocodeResponse>(`/api/geocode?${geocodeQuery(req)}`, { signal });
 }
 
 export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   if (USE_MOCK) return mockPlan(req);
-  return getJson<PlanResponse>(`/api/plan?${planQuery(req)}`, signal);
+  return requestJson<PlanResponse>(`/api/plan?${planQuery(req)}`, { signal });
 }
 
 export async function departures(req: DeparturesRequest, signal?: AbortSignal): Promise<DeparturesResponse> {
   if (USE_MOCK) return { departures: [] };
-  return getJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, signal);
+  return requestJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, { signal });
 }
 
 /** How long the station card waits for its departures before saying they are unavailable. */
@@ -80,47 +94,32 @@ const STATION_DEPARTURES_WAIT_MS = 8000;
 export async function stationDepartures(at: LatLon, signal?: AbortSignal): Promise<Departure[] | null> {
   if (USE_MOCK) return [];
   if (signal?.aborted) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), STATION_DEPARTURES_WAIT_MS);
-  const stop = () => controller.abort();
-  signal?.addEventListener("abort", stop);
   try {
-    const res = await getJson<DeparturesResponse>(`/api/departures?${departuresQuery({ at, time: new Date().toISOString() })}`, controller.signal);
+    const res = await timedJson<DeparturesResponse>(
+      `/api/departures?${departuresQuery({ at, time: new Date().toISOString() })}`,
+      STATION_DEPARTURES_WAIT_MS,
+      signal,
+    );
     return Array.isArray(res?.departures) ? res.departures : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
   }
 }
 
 /** A shared Google Maps list, read by our server (two requests to Google, started by a tap). */
 export async function importList(url: string, signal?: AbortSignal): Promise<ImportListResponse> {
-  let res: Response;
-  try {
-    res = await fetch("/api/import-list", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url }),
-      signal,
-    });
-  } catch (err) {
-    if ((err as Error).name === "AbortError") throw err;
-    throw new ApiRequestError("Could not reach the server. Check your connection.", "network");
-  }
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const apiError = (body as ApiError | null)?.error;
-    throw new ApiRequestError(apiError?.message ?? `Request failed (${res.status})`, apiError?.code ?? "internal");
-  }
-  return body as ImportListResponse;
+  return requestJson<ImportListResponse>("/api/import-list", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+    signal,
+  });
 }
 
 /** The same trip without a bike, for the history's time saved. */
 export async function compareWithoutBike(req: CompareRequest, signal?: AbortSignal): Promise<CompareResponse> {
   if (USE_MOCK) return { minutes: null };
-  return getJson<CompareResponse>(`/api/compare?${compareQuery(req)}`, signal);
+  return requestJson<CompareResponse>(`/api/compare?${compareQuery(req)}`, { signal });
 }
 
 /** How long the app waits for the BVG check before carrying on without it. */
@@ -144,10 +143,8 @@ export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "che
     // A platform for an opened route card, counted apart from the cancellation checks.
     ...(purpose === "platform" ? { for: "platform" } : {}),
   });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TRAIN_STATUS_WAIT_MS);
   try {
-    const check = await getJson<Partial<TrainCheck>>(`/api/train-status?${params}`, controller.signal);
+    const check = await timedJson<Partial<TrainCheck>>(`/api/train-status?${params}`, TRAIN_STATUS_WAIT_MS);
     const short = (value: unknown) => (typeof value === "string" && value.length > 0 && value.length <= 10 ? value : undefined);
     const platform = short(check?.platform);
     const plannedPlatform = platform ? short(check?.plannedPlatform) : undefined;
@@ -158,8 +155,6 @@ export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "che
     };
   } catch {
     return { status: "unknown" };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -183,10 +178,8 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
     time: new Date(Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
     product,
   });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OTHER_TRAINS_WAIT_MS);
   try {
-    const res = await getJson<Partial<OtherTrainsResponse>>(`/api/other-trains?${params}`, controller.signal);
+    const res = await timedJson<Partial<OtherTrainsResponse>>(`/api/other-trains?${params}`, OTHER_TRAINS_WAIT_MS);
     if (!Array.isArray(res?.trains)) return [];
     const text = (value: unknown, max: number) => typeof value === "string" && value.length > 0 && value.length <= max;
     const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -204,8 +197,6 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
     );
   } catch {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -222,17 +213,10 @@ const BIKE_ROUTE_WAIT_MS = 8000;
 export async function bikeRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<BikeRoute | null> {
   if (USE_MOCK || signal?.aborted) return null;
   const params = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}` });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), BIKE_ROUTE_WAIT_MS);
-  const stop = () => controller.abort();
-  signal?.addEventListener("abort", stop);
   try {
-    const { route } = await getJson<BikeRouteResponse>(`/api/bike-route?${params}`, controller.signal);
+    const { route } = await timedJson<BikeRouteResponse>(`/api/bike-route?${params}`, BIKE_ROUTE_WAIT_MS, signal);
     return route ?? null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
   }
 }
