@@ -12,6 +12,7 @@ import {
   mayReroute,
   nextCountdown,
   offRouteSince,
+  offRouteText,
   remainingDistanceM,
   rerouteDue,
   tripMoment,
@@ -179,6 +180,87 @@ test("a ride on the train with poor fixes at a stop asks for no new route", () =
     assert.equal(legIndex, 1, `still on the train after ${s} s`);
     assert.equal(rerouteDue(since, r, now), false, `no new route after ${s} s`);
   }
+});
+
+test("a late train with noisy fixes beside a road the last bike leg takes: never a bike banner before the get-off station", () => {
+  // The train runs 13.01 → 13.05 and arrives three minutes late, at 23. The last bike leg turns
+  // back west along a road 50 m north of the line, so a stopped train's fix can land on that road.
+  const roadLat = 0.00045;
+  const track = trackOf(
+    leg("BIKE", 13.0, 13.01, 0, 10),
+    leg("TRANSIT", 13.01, 13.05, 12, 20),
+    leg("BIKE", 13.05, 13.02, 20, 30, { geometry: [at(13.05), at(13.05, roadLat), at(13.02, roadLat)] }),
+  );
+  const getOffStationLon = 13.05 - 400 / 68_000;
+  let legIndex = 1;
+  let last: { ms: number; accuracyM: number; speedMps: number } | null = null;
+  for (let s = 13 * 60; s <= 23 * 60; s += 5) {
+    const now = T0 + s * 1000;
+    const lon = 13.01 + (0.04 * (s - 13 * 60)) / (10 * 60);
+    const kind = (s / 5) % 4;
+    // Minutes 20 to 22.5: no fix at all, past the planned arrival (a tunnel, a pocket).
+    const gap = s >= 20 * 60 && s < 22.5 * 60;
+    if (!gap && kind !== 3) {
+      const fix =
+        kind === 0
+          ? { position: at(lon, 0.00036), accuracyM: 15, speedMps: 1 } // stopped, 40 m towards the road
+          : kind === 1
+            ? { position: at(lon), accuracyM: 20, speedMps: 12 }
+            : { position: at(13.03, roadLat), accuracyM: 300, speedMps: 0 }; // on the road, but a poor fix
+      const p = locate(track, fix.position, legIndex, fix.speedMps, fix.accuracyM);
+      legIndex = p.legIndex;
+      last = { ms: now, ...fix };
+    }
+    const progress = locate(track, at(lon), legIndex);
+    const gps: Gps = { fresh: last !== null && now - last.ms < 30_000 && last.accuracyM <= 150, speedMps: last?.speedMps };
+    const moment = tripMoment(track, { ...progress, legIndex }, now, gps);
+    if (lon < getOffStationLon) {
+      assert.equal(legIndex, 1, `on the train after ${s} s`);
+      assert.notEqual(moment.kind, "riding", `a bike banner after ${s} s`);
+    }
+  }
+  // Off the train and riding along that road: the bike leg.
+  assert.equal(locate(track, at(13.045, roadLat), 1, 4, 10).legIndex, 2);
+});
+
+test("the first fix after boarding keeps the train even beside the later bike leg", () => {
+  const roadLat = 0.00045;
+  const track = trackOf(
+    leg("BIKE", 13.0, 13.01, 0, 10),
+    leg("TRANSIT", 13.01, 13.05, 12, 20),
+    leg("BIKE", 13.05, 13.02, 20, 30, { geometry: [at(13.05), at(13.05, roadLat), at(13.02, roadLat)] }),
+  );
+  // No fix since the bike approach: this fix first finds the train, then the closer road.
+  assert.equal(locate(track, at(13.03, 0.00036), 0, 1, 15).legIndex, 1);
+  assert.equal(locate(track, at(13.03, 0.00036), 0, 12, 15).legIndex, 1);
+  // A precise fix after getting off still moves straight to the last bike leg.
+  assert.equal(locate(track, at(13.049, roadLat), 0, 4, 15).legIndex, 2);
+});
+
+test("past the planned arrival with no fresh fix, a late train is still being ridden: get off, not ride on", () => {
+  const track = ride();
+  const onTrain = locate(track, at(13.04), 1, 12, 20);
+  const moment = tripMoment(track, onTrain, T0 + 21 * MIN, { fresh: false });
+  assert.equal(moment.kind, "get-off");
+  // A fix on the bike leg after it moves on, as before.
+  assert.equal(tripMoment(track, locate(track, at(13.055), 1, 4, 10), T0 + 21 * MIN, FRESH).kind, "riding");
+});
+
+test("off the route in a station, with poor fixes: a new route all the same when it is off by more than the error", () => {
+  const track = ride();
+  const far = locate(track, at(13.005, 0.0033), 0); // about 370 m off
+  // 80 m out, 370 m off: off for sure.
+  assert.equal(offRouteSince(null, track, far, T0, { accuracyM: 80 }), T0);
+  const since = offRouteSince(T0, track, far, T0 + 20_000, { accuracyM: 80 });
+  assert.equal(rerouteDue(since, { count: 0, lastAt: 0, inFlight: false }, T0 + 20_000), true);
+  // 100 m off with a 300 m error says nothing.
+  const near = locate(track, at(13.005, 0.0009), 0);
+  assert.equal(offRouteSince(null, track, near, T0, { accuracyM: 300 }), null);
+});
+
+test("off the route with the new routes used up: the note says so", () => {
+  assert.equal(offRouteText(360, { count: 2 }), "You are 360 m off the route");
+  assert.equal(offRouteText(360, { count: MAX_REROUTES }), "You are 360 m off the route. No new routes left on this trip (5 used)");
 });
 
 test("a new route only after 20 s off the route", () => {

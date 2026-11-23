@@ -75,11 +75,20 @@ test("near the destination on an earlier leg never counts", () => {
   assert.equal(atDestination(track, progress, DESTINATION, DESTINATION, 5, 0), false);
 });
 
-test("a route passing its destination long before the end does not count", () => {
-  const track = trackOf(leg("BIKE", 13.03, 13.05, 0, 10));
-  const progress = locate(track, DESTINATION, 0);
+test("at the destination by another way than the route: it counts, however much of the route is left", () => {
+  // The last leg goes on 1.4 km past the pin; the rider came along a path the route doesn't take.
+  const track = trackOf(leg("BIKE", 13.0, 13.01, 0, 10), leg("BIKE", 13.01, 13.05, 10, 20));
+  const pin: LonLat = [13.03, LAT + 0.0015]; // about 170 m north of the route
+  const nearPin: LonLat = [13.03, LAT + 0.0013]; // about 22 m from the pin
+  const progress = locate(track, nearPin, 1);
   assert.ok(progress.remainingLegM > 100);
-  assert.equal(atDestination(track, progress, DESTINATION, DESTINATION, 5, 0), false);
+  assert.equal(atDestination(track, progress, pin, nearPin, 10, 1), true);
+  // Off the route with the progress left on an earlier leg (another way from the start): there too.
+  assert.ok(progress.offRouteM > 60);
+  assert.equal(atDestination(track, { ...progress, legIndex: 0 }, pin, nearPin, 10, 1), true);
+  // Still a good fix only, and no more than 30 m.
+  assert.equal(atDestination(track, progress, pin, nearPin, 65, 1), null);
+  assert.equal(atDestination(track, progress, pin, [13.03, LAT + 0.001], 10, 1), false);
 });
 
 test("the end of the route counts when the pin itself is further away", () => {

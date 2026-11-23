@@ -227,7 +227,7 @@ const round5 = ([lon, lat]: LonLat): LonLat => [Math.round(lon * 1e5) / 1e5, Mat
 
 /**
  * The trace to keep: each train cut where the rider got off, pieces of a single point left
- * out, then simplified until at most TRACK_MAX_POINTS remain, to about a metre.
+ * out, then simplified to TRACK_MAX_POINTS or two ends per piece, to about a metre.
  */
 export function finishTrack(track: LogPart[], lines: RiddenLine[]): TrackPart[] {
   const parts = track
@@ -242,18 +242,17 @@ export function finishTrack(track: LogPart[], lines: RiddenLine[]): TrackPart[] 
       };
     })
     .filter((part) => part.points.length >= 2);
+  // Each piece keeps its two ends, even when that alone exceeds the point budget.
+  const maxPoints = Math.max(TRACK_MAX_POINTS, parts.length * 2);
   let tolerance = TRACK_TOLERANCE_M;
-  let simple = parts.map((part) => ({
-    ...part,
-    points: simplify(part.points, tolerance),
-  }));
-  while (simple.reduce((n, part) => n + part.points.length, 0) > TRACK_MAX_POINTS) {
-    tolerance *= 1.5;
+  let simple: TrackPart[];
+  do {
     simple = parts.map((part) => ({
       ...part,
       points: simplify(part.points, tolerance),
     }));
-  }
+    tolerance *= 1.5;
+  } while (simple.reduce((n, part) => n + part.points.length, 0) > maxPoints);
   return simple.map((part) => ({ ...part, points: part.points.map(round5) }));
 }
 

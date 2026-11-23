@@ -27,6 +27,7 @@ import {
   nextCountdown,
   offRouteSince,
   OFF_ROUTE_M,
+  offRouteText,
   remainingDistanceM,
   rerouteDue,
   SNAP_M,
@@ -279,9 +280,14 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const trainCancelled =
     cancelledTrain !== null && itinerary.legs.some((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(cancelledTrain));
 
-  // The arrival estimate also moves while the rider stands still.
+  // The arrival estimate also moves while the rider stands still. So does re-routing: standing
+  // off the route, in a station say, the phone may stop sending fixes.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 5_000);
+    const id = setInterval(() => {
+      const now = Date.now();
+      setNow(now);
+      if (rerouteDue(offSinceRef.current, reroutesRef.current, now)) void findNewRouteRef.current();
+    }, 5_000);
     return () => clearInterval(id);
   }, []);
 
@@ -563,9 +569,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         {reroute.kind === "searching" && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
-        {offRoute && reroute.kind === "idle" && (
-          <p className="trip-note warn">You are {formatDistance(progress.offRouteM)} off the route</p>
-        )}
+        {offRoute && reroute.kind === "idle" && <p className="trip-note warn">{offRouteText(progress.offRouteM, r)}</p>}
         {arrival?.missed && reroute.kind === "idle" && (
           <p className="trip-note warn">
             {/* Once it has left by the timetable, say so, with the next train to the same station when the BVG knows one. */}
