@@ -32,7 +32,7 @@ v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, 
 v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
 v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
 v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
-v0.3.8 (2026-11-23): Fastest settles near-ties by transfers, cycling and the kind of train, and train options show under a faster ride all the way.
+v0.3.9 (2026-11-23): when only the ride all the way comes back, trains whose timetable doesn't say they carry bikes show under it, marked "Bikes may not be allowed".
 
 ## Running locally
 
