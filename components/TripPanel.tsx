@@ -284,8 +284,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // off the route, in a station say, the phone may stop sending fixes.
   useEffect(() => {
     const id = setInterval(() => {
-      setNow(Date.now());
-      if (rerouteDue(offSinceRef.current, reroutesRef.current, Date.now())) void findNewRouteRef.current();
+      const now = Date.now();
+      setNow(now);
+      if (rerouteDue(offSinceRef.current, reroutesRef.current, now)) void findNewRouteRef.current();
     }, 5_000);
     return () => clearInterval(id);
   }, []);

@@ -25,8 +25,8 @@ export const ON_TRAIN_MPS = 8.5;
  */
 export const AT_STOP_M = 150;
 /**
- * A fix less precise than this can't take the rider past a train leg, nor off the
- * route. Inside a train the phone can put the rider a kilometre away for a moment,
+ * A fix less precise than this can't take the rider past a train leg.
+ * Inside a train the phone can put the rider a kilometre away for a moment,
  * and progress never comes back once it has moved on.
  */
 const PRECISE_FIX_M = 50;
@@ -38,7 +38,7 @@ export const TRAIN_SNAP_M = 200;
 const ARRIVE_RADIUS_M = 30;
 /** A less precise fix says nothing about arriving, in either direction. */
 const ARRIVE_MAX_ACCURACY_M = 50;
-/** The route must be nearly over: it can pass close to its own destination earlier on. */
+/** Arriving at the path end instead of the pin requires this little route left. */
 const ARRIVE_ROUTE_LEFT_M = 100;
 /** Planned time this close to getting off: warn even without a position (GPS is poor on trains and in tunnels). */
 const GET_OFF_BEFORE_MS = 90_000;
@@ -117,16 +117,17 @@ export function locate(
   };
 
   let best = project(fromLegIndex);
-  // At train speed on a train leg, a poor fix must not jump ahead to the bike leg after it.
-  const onTrainLeg = track.legs[fromLegIndex].leg.mode === "TRANSIT";
-  const onMovingTrain = onTrainLeg && (speedMps ?? 0) > ON_TRAIN_MPS;
   const precise = accuracyM == null || accuracyM <= PRECISE_FIX_M;
-  // Before the get-off station, a train stopped at a station or slowing down can put the phone
-  // by a road along the line that a later bike leg takes: only a fix far from the line leaves it.
-  const beforeGetOff = onTrainLeg && track.legs[fromLegIndex].lengthM - best.alongM > STATION_LENGTH_M;
-  if (!onMovingTrain && best.offsetM > (beforeGetOff ? TRAIN_SNAP_M : STAY_ON_LEG_M)) {
+  if (best.offsetM > STAY_ON_LEG_M) {
     for (let i = fromLegIndex + 1; i < track.legs.length; i++) {
       if (!precise && track.legs[i - 1].leg.mode === "TRANSIT") break;
+      const current = track.legs[best.i];
+      // Keep a train found in this search too: the first fix after boarding may still
+      // start on the bike approach, with a later bike path beside the train line.
+      if (current.leg.mode === "TRANSIT") {
+        const beforeGetOff = current.lengthM - best.alongM > STATION_LENGTH_M;
+        if ((speedMps ?? 0) > ON_TRAIN_MPS || best.offsetM <= (beforeGetOff ? TRAIN_SNAP_M : STAY_ON_LEG_M)) break;
+      }
       const candidate = project(i);
       if (candidate.offsetM < best.offsetM) best = candidate;
     }

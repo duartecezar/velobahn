@@ -223,6 +223,20 @@ test("a late train with noisy fixes beside a road the last bike leg takes: never
   assert.equal(locate(track, at(13.045, roadLat), 1, 4, 10).legIndex, 2);
 });
 
+test("the first fix after boarding keeps the train even beside the later bike leg", () => {
+  const roadLat = 0.00045;
+  const track = trackOf(
+    leg("BIKE", 13.0, 13.01, 0, 10),
+    leg("TRANSIT", 13.01, 13.05, 12, 20),
+    leg("BIKE", 13.05, 13.02, 20, 30, { geometry: [at(13.05), at(13.05, roadLat), at(13.02, roadLat)] }),
+  );
+  // No fix since the bike approach: this fix first finds the train, then the closer road.
+  assert.equal(locate(track, at(13.03, 0.00036), 0, 1, 15).legIndex, 1);
+  assert.equal(locate(track, at(13.03, 0.00036), 0, 12, 15).legIndex, 1);
+  // A precise fix after getting off still moves straight to the last bike leg.
+  assert.equal(locate(track, at(13.049, roadLat), 0, 4, 15).legIndex, 2);
+});
+
 test("past the planned arrival with no fresh fix, a late train is still being ridden: get off, not ride on", () => {
   const track = ride();
   const onTrain = locate(track, at(13.04), 1, 12, 20);
