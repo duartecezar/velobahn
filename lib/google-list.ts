@@ -36,7 +36,13 @@ const LIST_ID = /^[A-Za-z0-9_-]{10,100}$/;
 export function listIdFromUrl(url: URL): string | null {
   if (!isGoogleMaps(url)) return null;
   const fromPath = url.pathname.match(/^\/maps\/placelists\/list\/([^/?#]+)/)?.[1];
-  const fromData = decodeURIComponent(url.pathname).match(/!11m\d+!2s([A-Za-z0-9_-]+)/)?.[1];
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+  const fromData = path.match(/!11m\d+!2s([A-Za-z0-9_-]+)/)?.[1];
   const id = fromPath ?? fromData;
   return id && LIST_ID.test(id) ? id : null;
 }
