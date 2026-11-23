@@ -373,3 +373,32 @@ test("trains that may not take bikes: under the ride, three at most by arrival, 
   const withBikes = rankProfiles([ride, option(0, 5, "S1", 12, 5)], [], false, "fastest", found);
   assert.ok(withBikes.itineraries.every((it) => it.bikesUnknown === undefined));
 });
+
+test("unflagged duplicates do not consume the three train slots", () => {
+  const ride = option(0, 17, null);
+  const trains = [0, 1, 2].map((start) => option(start, 2, "M17", 20, 3));
+  const ranked = rankProfiles([ride], [], false, "fastest", [trains[0], structuredClone(trains[0]), ...trains.slice(1)]);
+  assert.deepEqual(ranked.itineraries.slice(1).map((it) => it.startTime), trains.map((it) => it.startTime));
+});
+
+test("the display uses the same fallback trigger as the server, including cancelled allowed trains", () => {
+  const ride = option(0, 17, null);
+  const train = option(0, 5, "S1", 12, 5);
+  train.legs[1].cancelled = true;
+  const fallback = [option(0, 2, "M17", 20, 3)];
+  for (const [found, least] of [[[ride, train], []], [[ride], [train]]]) {
+    assert.equal(wantsBikesUnknown(found, least), false);
+    assert.ok(rankProfiles(found, least, false, "fastest", fallback).itineraries.every((it) => !it.bikesUnknown));
+  }
+});
+
+test("every daily counter retains its limit and resets independently at UTC midnight", () => {
+  const count = dailyCounter();
+  const day = Date.parse("2026-11-23T23:59:59Z");
+  for (const kind of Object.keys(DAILY_LIMITS) as (keyof typeof DAILY_LIMITS)[]) {
+    for (let i = 1; i <= DAILY_LIMITS[kind]; i++) assert.equal(count(kind, day), i);
+    assert.equal(count(kind, day), null);
+    assert.equal(count(kind, day + 1000), 1);
+  }
+  assert.equal(ROUTE_CALLS_A_DAY, 720);
+});

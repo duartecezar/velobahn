@@ -145,9 +145,12 @@ export function rankProfiles(
   const top = profiled.map(([it, profiles]) => ({ ...it, profiles, ...(it === fastest ? {} : { vsFastest: vs(it) }) }));
   // The others stay as Transitous found them, but a long ride all the way only as Most cycling.
   // Behind a ride all the way, the trains that come closest to it, from both calls.
+  const alternatives = wantsBikesUnknown(found, least)
+    ? uniqueOptions(bikesUnknown).filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true }))
+    : pool;
   const others = hasTransit(fastest)
     ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC))
-    : (pool.some(hasTransit) ? pool : bikesUnknown.filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true })))
+    : alternatives
         .filter((it) => !labels.has(it) && hasTransit(it) && laterSec(it, fastest, arriveBy) <= TRAINS_UNDER_BIKE_LATER_SEC)
         .sort(sooner)
         .slice(0, TRAINS_UNDER_BIKE);

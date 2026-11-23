@@ -251,7 +251,9 @@ export function formatLatLon(p: LatLon): string {
 
 export function parseLatLon(value: string | null): LatLon | null {
   if (!value) return null;
-  const [lat, lon] = value.split(",").map(Number);
+  const parts = value.split(",");
+  if (parts.length !== 2 || parts.some((part) => !part.trim())) return null;
+  const [lat, lon] = parts.map(Number);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };
