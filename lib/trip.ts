@@ -2,6 +2,7 @@
 // Everything here runs on the device; positions are never sent anywhere.
 
 import type { Itinerary, Leg, Step } from "./contract";
+import { formatDistance } from "./format";
 import { cumulativeDistances, distanceM, nearestIndex, projectOnLine, type LonLat } from "./geo";
 
 /** Within this distance of the current leg we don't look at other legs (avoids jumping to a train line next to the bike path). */
@@ -117,9 +118,13 @@ export function locate(
 
   let best = project(fromLegIndex);
   // At train speed on a train leg, a poor fix must not jump ahead to the bike leg after it.
-  const onMovingTrain = track.legs[fromLegIndex].leg.mode === "TRANSIT" && (speedMps ?? 0) > ON_TRAIN_MPS;
+  const onTrainLeg = track.legs[fromLegIndex].leg.mode === "TRANSIT";
+  const onMovingTrain = onTrainLeg && (speedMps ?? 0) > ON_TRAIN_MPS;
   const precise = accuracyM == null || accuracyM <= PRECISE_FIX_M;
-  if (!onMovingTrain && best.offsetM > STAY_ON_LEG_M) {
+  // Before the get-off station, a train stopped at a station or slowing down can put the phone
+  // by a road along the line that a later bike leg takes: only a fix far from the line leaves it.
+  const beforeGetOff = onTrainLeg && track.legs[fromLegIndex].lengthM - best.alongM > STATION_LENGTH_M;
+  if (!onMovingTrain && best.offsetM > (beforeGetOff ? TRAIN_SNAP_M : STAY_ON_LEG_M)) {
     for (let i = fromLegIndex + 1; i < track.legs.length; i++) {
       if (!precise && track.legs[i - 1].leg.mode === "TRANSIT") break;
       const candidate = project(i);
@@ -163,7 +168,8 @@ export function remainingDistanceM(track: Track, progress: Progress): number {
 
 /**
  * Whether this fix puts the rider at the destination: true, false, or null when the
- * fix is too imprecise to tell. Only ever true on the final leg.
+ * fix is too imprecise to tell. Only on the final leg, or off the route: a route that
+ * passes close to its own destination earlier on doesn't end the trip.
  */
 export function atDestination(
   track: Track,
@@ -173,13 +179,15 @@ export function atDestination(
   accuracyM: number,
   speedMps?: number | null,
 ): boolean | null {
-  if (progress.legIndex !== track.legs.length - 1) return false;
+  const lastLeg = progress.legIndex === track.legs.length - 1;
+  if (!lastLeg && progress.offRouteM <= OFF_ROUTE_M) return false;
   if (accuracyM > ARRIVE_MAX_ACCURACY_M) return null;
-  if ((speedMps ?? 0) > ON_TRAIN_MPS || progress.remainingLegM > ARRIVE_ROUTE_LEFT_M) return false;
-  const routeEnd = track.legs[progress.legIndex].leg.geometry.at(-1);
+  if ((speedMps ?? 0) > ON_TRAIN_MPS) return false;
+  // At the destination, whichever way the rider came.
+  if (distanceM(position, destination) <= ARRIVE_RADIUS_M) return true;
   // The route ends on the nearest path, which can be far from a pin in a park or a big building.
-  const distance = Math.min(distanceM(position, destination), routeEnd ? distanceM(position, routeEnd) : Infinity);
-  return distance <= ARRIVE_RADIUS_M;
+  const routeEnd = track.legs[progress.legIndex].leg.geometry.at(-1);
+  return lastLeg && progress.remainingLegM <= ARRIVE_ROUTE_LEFT_M && !!routeEnd && distanceM(position, routeEnd) <= ARRIVE_RADIUS_M;
 }
 
 /** Since when the rider has been at the destination, after one more fix. An imprecise fix changes nothing. */
@@ -274,7 +282,10 @@ function legAtTime(track: Track, nowMs: number): number {
 export function tripMoment(track: Track, progress: Progress | null, nowMs: number, gps: Gps): Moment {
   const byTime = legAtTime(track, nowMs);
   // Progress only moves forward, so without a fresh fix the timetable can move it on, never back.
-  const index = progress && gps.fresh ? progress.legIndex : Math.max(progress?.legIndex ?? 0, byTime);
+  // Nor off a train: inside one the fix is often poor, and a late train is still being ridden
+  // after its planned arrival, until a fix puts the rider on the leg after it.
+  const onTrain = progress !== null && track.legs[progress.legIndex].leg.mode === "TRANSIT";
+  const index = progress && (gps.fresh || onTrain) ? progress.legIndex : Math.max(progress?.legIndex ?? 0, byTime);
   const along = progress && gps.fresh && progress.legIndex === index ? progress : null;
   const current = track.legs[index];
   const leg = current.leg;
@@ -373,7 +384,8 @@ export interface Reroutes {
 /**
  * Since when the rider has been off the route, after one more fix. Only bike and push
  * legs count: a train has no route to leave, and at train speed the rider is on one
- * even if the bike leg before it never ended. An imprecise fix changes nothing.
+ * even if the bike leg before it never ended. An imprecise fix counts only when it is off
+ * by more than its error (in a station, say, where fixes are poor); otherwise it changes nothing.
  */
 export function offRouteSince(
   since: number | null,
@@ -383,13 +395,21 @@ export function offRouteSince(
   fix: { accuracyM?: number | null; speedMps?: number | null } = {},
 ): number | null {
   if (track.legs[progress.legIndex].leg.mode === "TRANSIT" || (fix.speedMps ?? 0) > ON_TRAIN_MPS) return null;
-  if (fix.accuracyM != null && fix.accuracyM > PRECISE_FIX_M) return since;
+  if (fix.accuracyM != null && fix.accuracyM > PRECISE_FIX_M) {
+    return progress.offRouteM - fix.accuracyM > OFF_ROUTE_M ? (since ?? nowMs) : since;
+  }
   return progress.offRouteM > OFF_ROUTE_M ? (since ?? nowMs) : null;
 }
 
 /** Whether a new route may be fetched now. A tap on New route skips the one-a-minute wait, never the limit of five. */
 export function mayReroute(r: Reroutes, nowMs: number, asked = false): boolean {
   return !r.inFlight && r.count < MAX_REROUTES && (asked || nowMs - r.lastAt >= REROUTE_GAP_MS);
+}
+
+/** The note under the banner off the route; once the new routes are used up, it says so instead of nothing happening. */
+export function offRouteText(offRouteM: number, r: Pick<Reroutes, "count">): string {
+  const off = `You are ${formatDistance(offRouteM)} off the route`;
+  return r.count < MAX_REROUTES ? off : `${off}. No new routes left on this trip (${MAX_REROUTES} used)`;
 }
 
 /** Off the route long enough, and allowed: fetch a new route from here. */
