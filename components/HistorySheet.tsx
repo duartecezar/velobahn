@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Sheet } from "./Sheet";
+
+import { useState } from "react";
 import { formatClock } from "@/lib/format";
 import {
   formatKm,
@@ -217,14 +219,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ id: string; what: Asking } | null>(null);
   const [exporting, setExporting] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const now = Date.now();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
 
   // What could be written: when storage is full, the oldest traces have gone.
   function update(next: TripRecord[]) {
@@ -234,15 +229,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
   const opened = records.find((r) => r.id === open);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="sheet"
-      aria-label="History"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-    >
+    <Sheet label="History" onClose={onClose}>
       <div className="sheet-body">
         {opened ? (
           <TripDetail
@@ -332,6 +319,6 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </dialog>
+    </Sheet>
   );
 }
