@@ -60,3 +60,14 @@ test("station and bike requests abort in flight and keep their eight-second dead
     assert.equal(await timed, null);
   }
 });
+
+test("cancelling while a response body is being read stays a cancellation", async (t) => {
+  const aborted = new DOMException("Cancelled", "AbortError");
+  t.mock.method(globalThis, "fetch", async () => {
+    const response = new Response(null);
+    t.mock.method(response, "json", async () => { throw aborted; });
+    return response;
+  });
+  await assert.rejects(() => geocode({ q: "Alexanderplatz" }), (error: unknown) => error === aborted);
+  await assert.rejects(() => importList("https://maps.app.goo.gl/example"), (error: unknown) => error === aborted);
+});

@@ -47,7 +47,10 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
     if ((err as Error).name === "AbortError") throw err;
     throw new ApiRequestError("Could not reach the server. Check your connection.", "network");
   }
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((err: unknown) => {
+    if ((err as Error).name === "AbortError") throw err;
+    return null;
+  });
   if (!res.ok) {
     const apiError = (body as ApiError | null)?.error;
     throw new ApiRequestError(apiError?.message ?? `Request failed (${res.status})`, apiError?.code ?? "internal");
