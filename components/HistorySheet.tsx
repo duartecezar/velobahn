@@ -14,7 +14,8 @@ import {
   type Totals,
   type TripRecord,
 } from "@/lib/history";
-import { EXPORT_PERIODS, tripsCsv, type CsvFile, type ExportPeriod } from "@/lib/trips-csv";
+import { EXPORT_PERIODS, tripsCsv, type ExportPeriod } from "@/lib/trips-csv";
+import { shareOrDownload } from "@/lib/share-csv";
 import { SwipeRow, type Asking } from "./SavedPlacesSheet";
 import { TrackThumb } from "./TrackThumb";
 import { TripMap } from "./TripMap";
@@ -52,34 +53,12 @@ function TotalsCard({ title, totals }: { title: string; totals: Totals }) {
   );
 }
 
-/** On the phone: the share sheet with the file (Save to Files, Mail) when there is one, else a download. */
-async function shareOrDownload(csv: CsvFile): Promise<"shared" | "downloaded" | "cancelled"> {
-  const file = new File([csv.text], csv.name, { type: "text/csv;charset=utf-8" });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: csv.name });
-      return "shared";
-    } catch (err) {
-      if ((err as Error).name === "AbortError") return "cancelled";
-      // Not allowed here after all: download instead.
-    }
-  }
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = csv.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return "downloaded";
-}
-
 /** Export CSV: which period and which trips, then the file, made here on the phone. */
 function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () => void }) {
   const [period, setPeriod] = useState<ExportPeriod>("this-month");
   const [workOnly, setWorkOnly] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   return (
     <section className="history-export" aria-label="Export CSV">
       <label className="sheet-field">
@@ -118,15 +97,21 @@ function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () 
         <button
           type="button"
           className="history-open"
+          disabled={busy}
           onClick={() => {
             const csv = tripsCsv(records, { period, workOnly, nowMs: Date.now() });
             if (!csv) {
               setNote(workOnly ? "No work trips in this period." : "No trips in this period.");
               return;
             }
-            void shareOrDownload(csv).then((how) => {
-              if (how !== "cancelled") setNote(`${csv.trips} ${csv.trips === 1 ? "trip" : "trips"} in ${csv.name}.`);
-            });
+            setBusy(true);
+            setNote(null);
+            void shareOrDownload(csv)
+              .then((how) => {
+                if (how !== "cancelled") setNote(`${csv.trips} ${csv.trips === 1 ? "trip" : "trips"} in ${csv.name}.`);
+              })
+              .catch(() => setNote("Couldn't export the file. Please try again."))
+              .finally(() => setBusy(false));
           }}
         >
           Export

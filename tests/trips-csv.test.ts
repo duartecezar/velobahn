@@ -1,13 +1,14 @@
 // The History as a CSV: quoting, the BOM, the totals row, the period and work filters, and no file
-// for an empty period. Made-up trips and places; times in the phone's own zone, as in History.
+// for an empty period. Made-up trips and places; times in Europe/Berlin regardless of the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatKm, markWork, parseHistory, type TripRecord } from "../lib/history";
-import { csvField, periodSlug, tripsCsv } from "../lib/trips-csv";
+import { csvField, periodRange, periodSlug, tripsCsv } from "../lib/trips-csv";
 
 /** A trip on a local day and time, `min` minutes long. */
 function trip(id: string, [y, mo, d, h, mi]: number[], min: number, extra: Partial<TripRecord> = {}): TripRecord {
-  const start = new Date(y, mo - 1, d, h, mi);
+  // These fixture dates are outside the DST change days; those use explicit UTC instants below.
+  const start = new Date(Date.UTC(y, mo - 1, d, h, mi) - (mo >= 4 && mo <= 9 ? 2 : 1) * 3600_000);
   return {
     id,
     from: "Place A",
@@ -23,7 +24,7 @@ function trip(id: string, [y, mo, d, h, mi]: number[], min: number, extra: Parti
   };
 }
 
-const NOW = new Date(2026, 10, 23, 12, 0).getTime(); // 23 November 2026, noon
+const NOW = Date.parse("2026-11-23T12:00:00+01:00"); // 23 November 2026, noon
 const rowsOf = (text: string) => text.replace(/^﻿/, "").split("\r\n").slice(0, -1);
 
 test("csv: one row per trip, oldest first, with the columns asked for", () => {
@@ -78,7 +79,7 @@ test("csv: a totals row that adds up what the rows show", () => {
   assert.equal(rows.length, 1 + 3 + 1);
 });
 
-test("csv: the period, by when each trip started, in the phone's time", () => {
+test("csv: the period, by when each trip started, in Berlin time", () => {
   const records = [
     trip("oct-last", [2026, 10, 31, 23, 50], 20),
     trip("nov-first", [2026, 11, 1, 0, 10], 20),
@@ -96,7 +97,7 @@ test("csv: the period, by when each trip started, in the phone's time", () => {
   assert.equal(periodSlug("last-month", NOW), "2026-10");
   assert.equal(periodSlug("last-year", NOW), "2025");
   // January: last month is December of last year.
-  assert.equal(periodSlug("last-month", new Date(2027, 0, 5).getTime()), "2026-12");
+  assert.equal(periodSlug("last-month", Date.parse("2027-01-05T00:00:00+01:00")), "2026-12");
   assert.equal(tripsCsv(records, { period: "all", workOnly: false, nowMs: NOW })!.name, "trips-all.csv");
 });
 
@@ -120,4 +121,50 @@ test("csv: nothing in the period, no file", () => {
   assert.equal(tripsCsv(records, { period: "this-month", workOnly: false, nowMs: NOW }), null);
   assert.equal(tripsCsv(records, { period: "all", workOnly: true, nowMs: NOW }), null);
   assert.equal(tripsCsv([], { period: "all", workOnly: false, nowMs: NOW }), null);
+});
+
+test("csv: Berlin month and year boundaries use the start instant, including midnight crossings", () => {
+  const r = trip("edge", [2026, 11, 1, 0, 0], 20, {
+    startedAt: "2026-10-31T23:10:00Z", endedAt: "2026-10-31T23:30:00Z",
+  });
+  const csv = tripsCsv([r], { period: "this-month", workOnly: false, nowMs: Date.parse("2026-10-31T23:20:00Z") })!;
+  assert.equal(csv.name, "trips-2026-11.csv");
+  assert.ok(rowsOf(csv.text)[1].startsWith("2026-11-01,00:10,00:30,"));
+  const crossing = { ...r, startedAt: "2026-10-31T22:50:00Z" };
+  assert.equal(tripsCsv([crossing], { period: "this-month", workOnly: false, nowMs: NOW }), null);
+  assert.equal(periodSlug("this-year", Date.parse("2026-12-31T23:10:00Z")), "2027");
+  assert.equal(periodSlug("last-month", Date.parse("2026-12-31T23:10:00Z")), "2026-12");
+});
+
+test("csv: Berlin DST changes affect clocks, never elapsed duration", () => {
+  for (const [start, end, clocks] of [
+    ["2026-03-29T00:30:00Z", "2026-03-29T01:30:00Z", "01:30,03:30"],
+    ["2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z", "02:30,02:30"],
+  ]) {
+    const r = trip("dst", [2026, 1, 1, 0, 0], 0, { startedAt: start, endedAt: end });
+    const row = rowsOf(tripsCsv([r], { period: "all", workOnly: false, nowMs: NOW })!.text)[1];
+    assert.ok(row.includes(`,${clocks},`));
+    assert.equal(row.split(",")[8], "60");
+  }
+});
+
+test("csv: numeric negatives stay numbers while formula-like text stays text", () => {
+  const r = trip("negative", [2026, 11, 1, 9, 0], 10, { bikeM: -2100, from: "-Place A", to: "=Place B", lines: ["@Line"] });
+  const rows = rowsOf(tripsCsv([r], { period: "all", workOnly: false, nowMs: NOW })!.text);
+  assert.equal(rows[1].split(",")[3], "'-Place A");
+  assert.equal(rows[1].split(",")[5], "-2.1");
+  assert.equal(rows[2].split(",")[5], "-2.1");
+  assert.equal(rows[1].split(",")[9], "'@Line");
+});
+
+test("csv: period endpoints account for different offsets across a DST month", () => {
+  for (const [now, from, to] of [
+    ["2026-03-15T12:00:00Z", "2026-02-28T23:00:00Z", "2026-03-31T22:00:00Z"],
+    ["2026-10-15T12:00:00Z", "2026-09-30T22:00:00Z", "2026-10-31T23:00:00Z"],
+  ]) {
+    assert.deepEqual(periodRange("this-month", Date.parse(now)), { fromMs: Date.parse(from), toMs: Date.parse(to) });
+    const make = (startedAt: string) => trip(startedAt, [2026, 1, 1, 0, 0], 0, { startedAt });
+    const csv = tripsCsv([make(from), make(to)], { period: "this-month", workOnly: false, nowMs: Date.parse(now) })!;
+    assert.equal(csv.trips, 1);
+  }
 });
