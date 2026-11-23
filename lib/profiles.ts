@@ -215,18 +215,18 @@ export function vsFastestText(vs: VsFastest): string {
 /** The profile shown first, remembered on this device. */
 export const FIRST_PROFILE_KEY = "bike-project:first-profile";
 
-export function loadFirstProfile(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): Profile {
+export function loadFirstProfile(storage?: Pick<Storage, "getItem">): Profile {
   try {
-    const value = storage?.getItem(FIRST_PROFILE_KEY);
+    const value = (storage ?? globalThis.localStorage)?.getItem(FIRST_PROFILE_KEY);
     return PROFILES.some((p) => p.id === value) ? (value as Profile) : "fastest";
   } catch {
     return "fastest";
   }
 }
 
-export function storeFirstProfile(profile: Profile, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+export function storeFirstProfile(profile: Profile, storage?: Pick<Storage, "setItem">): void {
   try {
-    storage?.setItem(FIRST_PROFILE_KEY, profile);
+    (storage ?? globalThis.localStorage)?.setItem(FIRST_PROFILE_KEY, profile);
   } catch {
     // Storage blocked: the choice holds until the page closes.
   }
