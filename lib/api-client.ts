@@ -79,6 +79,7 @@ const STATION_DEPARTURES_WAIT_MS = 8000;
  */
 export async function stationDepartures(at: LatLon, signal?: AbortSignal): Promise<Departure[] | null> {
   if (USE_MOCK) return [];
+  if (signal?.aborted) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), STATION_DEPARTURES_WAIT_MS);
   const stop = () => controller.abort();
@@ -219,7 +220,7 @@ const BIKE_ROUTE_WAIT_MS = 8000;
 
 /** A bike ride round the cobblestones, by BRouter through our server; null on any trouble. */
 export async function bikeRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<BikeRoute | null> {
-  if (USE_MOCK) return null;
+  if (USE_MOCK || signal?.aborted) return null;
   const params = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}` });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BIKE_ROUTE_WAIT_MS);
