@@ -22,6 +22,11 @@ export const MOST_RIDES_SEC = 3 * 60;
 export const MOST_LATER_SEC = 10 * 60;
 /** A ride all the way longer than this shows only as Most cycling, as before the profiles (Transitous' own default). */
 export const DIRECT_SHOWN_SEC = 30 * 60;
+/** Arriving this close to the first arrival is a tie for Fastest, settled by transfers, cycling and the kind of train. */
+export const FASTEST_TIE_SEC = 2 * 60;
+/** When the ride all the way is Fastest, the train options shown under it: at most this many, arriving at most this much later. */
+export const TRAINS_UNDER_BIKE = 3;
+export const TRAINS_UNDER_BIKE_LATER_SEC = 20 * 60;
 
 /** How a profile's option differs from Fastest. "later" is arriving later, or leaving earlier when arriving by a time. */
 export interface VsFastest {
@@ -37,6 +42,8 @@ export function cyclingSec(it: Itinerary): number {
 }
 
 const hasTransit = (it: Itinerary) => it.legs.some((l) => l.mode === "TRANSIT");
+/** The S-Bahn and regional trains take bikes better than the U-Bahn: 1 for an option with a U-Bahn in it. */
+const subway = (it: Itinerary) => (it.legs.some((l) => l.transitMode === "SUBWAY") ? 1 : 0);
 const cancelled = (it: Itinerary) => it.legs.some((l) => l.cancelled);
 
 /** How much worse an option's timing is than another's: arriving later, or (arriving by a time) leaving earlier. */
@@ -66,17 +73,22 @@ export interface Ranked {
 /**
  * The three profiles from the main search (`found`, with the ride all the way among them) and
  * the Least cycling call (`least`, null when it failed). Fastest is the earliest arrival (with
- * `arriveBy`, the latest departure); a tie goes to the shorter trip, then fewer transfers.
+ * `arriveBy`, the latest departure); options within 2 minutes of it tie, and the tie goes to
+ * fewer transfers, then less cycling, then S-Bahn or regional train before U-Bahn.
  * Least and Most cycling are the options, among those close enough in time, that ride the
  * least and the most; each shows as its own card when it rides at least 3 minutes less or
  * more, and as a second label on Fastest when Fastest itself rides the least or the most.
- * A cancelled option is never a profile.
+ * A cancelled option is never a profile. When the ride all the way is Fastest, up to three
+ * train options arriving at most 20 minutes later follow it, by arrival.
  */
 export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arriveBy: boolean, first: Profile = "fastest"): Ranked {
   const usable = found.filter((it) => !cancelled(it));
   const sooner = (a: Itinerary, b: Itinerary) => laterSec(a, b, arriveBy) || a.durationSec - b.durationSec || a.transfers - b.transfers;
-  const fastest = [...usable].sort(sooner)[0];
-  if (!fastest) return { itineraries: found, profiled: 0 };
+  const earliest = [...usable].sort(sooner)[0];
+  if (!earliest) return { itineraries: found, profiled: 0 };
+  const fastest = usable
+    .filter((it) => laterSec(it, earliest, arriveBy) <= FASTEST_TIE_SEC)
+    .sort((a, b) => a.transfers - b.transfers || cyclingSec(a) - cyclingSec(b) || subway(a) - subway(b) || sooner(a, b))[0];
 
   // Least cycling looks at both calls; an option found by both counts once, as the main search's.
   const extra = (least ?? []).filter((it) => !cancelled(it) && !found.some((f) => sameOption(f, it)));
@@ -104,7 +116,13 @@ export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arri
   });
   const top = profiled.map(([it, profiles]) => ({ ...it, profiles, ...(it === fastest ? {} : { vsFastest: vs(it) }) }));
   // The others stay as Transitous found them, but a long ride all the way only as Most cycling.
-  const others = found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC));
+  // Behind a ride all the way, the trains that come closest to it, from both calls.
+  const others = hasTransit(fastest)
+    ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC))
+    : pool
+        .filter((it) => !labels.has(it) && hasTransit(it) && laterSec(it, fastest, arriveBy) <= TRAINS_UNDER_BIKE_LATER_SEC)
+        .sort(sooner)
+        .slice(0, TRAINS_UNDER_BIKE);
   return { itineraries: [...top, ...others], profiled: top.length };
 }
 

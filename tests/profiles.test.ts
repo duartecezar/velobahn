@@ -72,7 +72,7 @@ test("the recorded answer: Fastest, then Least and Most cycling, each as its own
   assert.equal(itineraries.length, profiled + 3);
 });
 
-test("a tie in arrival: the shorter trip is Fastest, then the one with fewer transfers", () => {
+test("a tie in arrival: the one riding less is Fastest, then the one with fewer transfers", () => {
   const long = option(0, 10, "S1", 20, 5);
   const short = option(5, 5, "S2", 20, 5);
   const fewer = option(5, 5, "U1", 20, 5, 0);
@@ -88,10 +88,60 @@ test("a tie in arrival: the shorter trip is Fastest, then the one with fewer tra
   assert.deepEqual(ranked.itineraries[1].profiles, ["least"]);
 });
 
+/** The same option on another kind of train. */
+const on = (it: Itinerary, transitMode: string): Itinerary => ({
+  ...it,
+  legs: it.legs.map((l) => (l.mode === "TRANSIT" ? { ...l, transitMode } : l)),
+});
+
+test("arrivals within 2 minutes tie for Fastest: fewer transfers, then less cycling, then S-Bahn before U-Bahn", () => {
+  // As the owner saw it: a U5 arriving at 19 with 15 min on the bike, an S7 a minute later with 11.
+  const u5 = on(option(0, 4, "U5", 4, 11), "SUBWAY");
+  const s7 = on(option(1, 4, "S7", 8, 7), "SUBURBAN");
+  const ranked = rankProfiles([u5, s7], null, false);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S7");
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest", "least"]);
+  // The U5 compares with the new Fastest: more cycling, a minute earlier.
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "U5");
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+4 min cycling · arrives 1 min earlier");
+  // Three minutes later is no tie.
+  const s7late = on(option(3, 4, "S7", 8, 7), "SUBURBAN");
+  assert.equal(rankProfiles([u5, s7late], null, false).itineraries[0].legs[1].lineName, "U5");
+  // Fewer transfers before less cycling.
+  const changing = { ...s7, transfers: 1 };
+  assert.equal(rankProfiles([u5, changing], null, false).itineraries[0].legs[1].lineName, "U5");
+  // The same cycling and transfers: the S-Bahn, and a regional train too, before the U-Bahn.
+  const u2 = on(option(0, 5, "U2", 10, 5), "SUBWAY");
+  const s5 = on(option(1, 5, "S5", 10, 5), "SUBURBAN");
+  const re1 = on(option(1, 5, "RE1", 10, 5), "REGIONAL_RAIL");
+  assert.equal(rankProfiles([u2, s5], null, false).itineraries[0].legs[1].lineName, "S5");
+  assert.equal(rankProfiles([u2, re1], null, false).itineraries[0].legs[1].lineName, "RE1");
+});
+
+test("the ride all the way is Fastest: up to three train options under it, by arrival, at most 20 minutes later", () => {
+  const ride = option(0, 17, null);
+  // A tram dropping the rider near the destination, found only by the Least cycling call.
+  const tram = on(option(0, 2, "M17", 20, 3), "TRAM");
+  const trains = [option(0, 5, "S1", 12, 5), option(0, 5, "S1", 17, 5), option(0, 5, "S1", 22, 5), option(0, 5, "S1", 40, 5)];
+  const ranked = rankProfiles([ride, ...trains], [tram], false);
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest", "most"]);
+  // Least cycling is the tram (5 min on the bike, arriving 8 min later); then the trains by arrival,
+  // three at most, none arriving more than 20 minutes after the ride.
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "M17");
+  const others = ranked.itineraries.slice(ranked.profiled);
+  assert.deepEqual(
+    others.map((it) => Math.round((Date.parse(it.endTime) - T0) / 60_000)),
+    [22, 27, 32],
+  );
+  // With no train found at all, the ride stays alone.
+  assert.equal(rankProfiles([ride], null, false).itineraries.length, 1);
+});
+
 test("a profile on the same option as another shows once, with both labels", () => {
   // Fastest also rides the most: one card, "Fastest · Most cycling", and Least cycling apart.
   const fastest = option(0, 15, "S1", 10, 5);
-  const least = option(0, 3, "U1", 26, 3);
+  // Three minutes later: no tie for Fastest (lib/profiles.ts FASTEST_TIE_SEC).
+  const least = option(0, 3, "U1", 27, 3);
   const ranked = rankProfiles([fastest, least], null, false);
   assert.deepEqual(labelsOf(ranked.itineraries, ranked.profiled), ["Fastest · Most cycling", "Least cycling"]);
   assert.equal(ranked.itineraries.length, 2);
