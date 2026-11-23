@@ -156,6 +156,8 @@ export interface Itinerary {
   profiles?: Profile[];
   /** Added by the app: how this profile's option differs from Fastest. */
   vsFastest?: VsFastest;
+  /** Added by the app: from the search without the bike condition (PlanResponse.bikesUnknown), so bikes may not be allowed. */
+  bikesUnknown?: true;
 }
 
 export interface PlanResponse {
@@ -163,6 +165,11 @@ export interface PlanResponse {
   itineraries: Itinerary[];
   /** With `profiles`: the options with short rides to and from the trains. Absent when that search failed. */
   leastCycling?: Itinerary[];
+  /**
+   * With `profiles`, when neither search found a train: the train options of one more search
+   * that doesn't require the trains to carry bikes. Absent when there was none, or it failed.
+   */
+  bikesUnknown?: Itinerary[];
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +251,9 @@ export function formatLatLon(p: LatLon): string {
 
 export function parseLatLon(value: string | null): LatLon | null {
   if (!value) return null;
-  const [lat, lon] = value.split(",").map(Number);
+  const parts = value.split(",");
+  if (parts.length !== 2 || parts.some((part) => !part.trim())) return null;
+  const [lat, lon] = parts.map(Number);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };

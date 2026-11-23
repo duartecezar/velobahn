@@ -4,7 +4,7 @@
 // and from the trains (lib/server/transitous.ts), because one search doesn't always find it.
 // This file is the part without network: picking the three, and saying how each differs.
 
-import type { Itinerary } from "./contract";
+import type { Itinerary, PlanResponse } from "./contract";
 
 export type Profile = "fastest" | "least" | "most";
 
@@ -94,9 +94,16 @@ export interface Ranked {
  * least and the most; each shows as its own card when it rides at least 3 minutes less or
  * more, and as a second label on Fastest when Fastest itself rides the least or the most.
  * A cancelled option is never a profile. When the ride all the way is Fastest, up to three
- * train options arriving at most 20 minutes later follow it, by arrival.
+ * train options arriving at most 20 minutes later follow it, by arrival; when neither search
+ * found one, from `bikesUnknown` (PlanResponse.bikesUnknown), marked so, and never a profile.
  */
-export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arriveBy: boolean, first: Profile = "fastest"): Ranked {
+export function rankProfiles(
+  found: Itinerary[],
+  least: Itinerary[] | null,
+  arriveBy: boolean,
+  first: Profile = "fastest",
+  bikesUnknown: Itinerary[] = [],
+): Ranked {
   found = uniqueOptions(found);
   const usable = found.filter((it) => !cancelled(it));
   const sooner = (a: Itinerary, b: Itinerary) => {
@@ -138,13 +145,31 @@ export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arri
   const top = profiled.map(([it, profiles]) => ({ ...it, profiles, ...(it === fastest ? {} : { vsFastest: vs(it) }) }));
   // The others stay as Transitous found them, but a long ride all the way only as Most cycling.
   // Behind a ride all the way, the trains that come closest to it, from both calls.
+  const alternatives = wantsBikesUnknown(found, least)
+    ? uniqueOptions(bikesUnknown).filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true }))
+    : pool;
   const others = hasTransit(fastest)
     ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC))
-    : pool
+    : alternatives
         .filter((it) => !labels.has(it) && hasTransit(it) && laterSec(it, fastest, arriveBy) <= TRAINS_UNDER_BIKE_LATER_SEC)
         .sort(sooner)
         .slice(0, TRAINS_UNDER_BIKE);
   return { itineraries: [...top, ...others], profiled: top.length };
+}
+
+/**
+ * Whether to search once more without the bike condition: both searches found only the ride
+ * all the way (the Least cycling one may have failed), so the ride wins with nothing under it.
+ */
+export function wantsBikesUnknown(found: Itinerary[], least: Itinerary[] | null): boolean {
+  return found.length > 0 && !found.some(hasTransit) && !(least ?? []).some(hasTransit);
+}
+
+/** The answer with that search's train options added; on any trouble (its daily limit, a failure), as it was. */
+export async function withBikesUnknown(response: PlanResponse, search: () => Promise<Itinerary[]>): Promise<PlanResponse> {
+  const found = await search().catch(() => []);
+  const bikesUnknown = found.filter(hasTransit);
+  return bikesUnknown.length > 0 ? { ...response, bikesUnknown } : response;
 }
 
 /**
