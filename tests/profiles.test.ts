@@ -259,3 +259,54 @@ test("calls to Transitous a day: route and timetable calls stay under the 720 of
   // Every search with trains can make its second call.
   assert.ok(DAILY_LIMITS.least >= DAILY_LIMITS.plan / 2);
 });
+
+test("duplicates in either search do not take train slots or repeat a profile", () => {
+  const ride = option(0, 17, null);
+  const a = option(0, 8, "S1", 8, 8);
+  const b = option(0, 8, "S2", 9, 8);
+  const c = option(0, 8, "S3", 10, 8);
+  const ranked = rankProfiles([ride, a, structuredClone(a)], [structuredClone(a), b, structuredClone(b), c], false);
+  assert.deepEqual(ranked.itineraries.slice(ranked.profiled).map((it) => it.legs[1].lineName), ["S1", "S2", "S3"]);
+  assert.equal(rankProfiles([a, structuredClone(a)], null, false).itineraries.length, 1);
+});
+
+test("exact ranking ties give the same winner and train order regardless of search order", () => {
+  const a = option(0, 8, "S1", 8, 8);
+  const b = option(0, 8, "S2", 8, 8);
+  const winner = (found: Itinerary[]) => rankProfiles(found, null, false).itineraries[0].legs[1].lineName;
+  assert.equal(winner([a, b]), winner([b, a]));
+  const ride = option(0, 17, null);
+  const others = (least: Itinerary[]) => {
+    const ranked = rankProfiles([ride], least, false);
+    return ranked.itineraries.slice(ranked.profiled).map((it) => it.legs[1].lineName);
+  };
+  assert.deepEqual(others([a, b]), others([b, a]));
+});
+
+test("the two-minute tie is anchored to the earliest arrival, not chained through other options", () => {
+  const earliest = option(0, 8, "S1", 4, 8);
+  const boundary = option(0, 7, "S2", 8, 7);
+  const outside = option(0, 6, "S3", 11, 6);
+  for (const found of [[earliest, boundary, outside], [outside, boundary, earliest]]) {
+    assert.equal(rankProfiles(found, null, false).itineraries[0].legs[1].lineName, "S2");
+  }
+});
+
+test("the twenty-minute train cutoff includes its boundary and only applies under a faster bike ride", () => {
+  const ride = option(0, 17, null);
+  const boundary = option(0, 8, "S1", 21, 8);
+  const outside = option(0, 8, "S2", 22, 8);
+  const ranked = rankProfiles([ride, outside], [boundary], false);
+  assert.deepEqual(ranked.itineraries.slice(ranked.profiled), [boundary]);
+  const fastest = option(0, 8, "S3", 4, 8);
+  const late = option(0, 8, "S4", 40, 8);
+  assert.ok(rankProfiles([fastest, late], null, false).itineraries.includes(late));
+});
+
+test("arrive-by near ties compare departure times and keep the vs Fastest signs", () => {
+  const latest = option(20, 8, "S1", 4, 8);
+  const winner = option(18, 6, "S2", 10, 6);
+  const ranked = rankProfiles([latest, winner], null, true);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S2");
+  assert.equal(vsFastestText(ranked.itineraries[1].vsFastest!), "+4 min cycling · leaves 2 min later");
+});
