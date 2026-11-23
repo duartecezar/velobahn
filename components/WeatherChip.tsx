@@ -9,6 +9,7 @@ import {
   getWeather,
   roundCoord,
   weatherIcon,
+  type ForecastColumn,
   type Weather,
   type WeatherStore,
 } from "@/lib/weather";
@@ -50,6 +51,7 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
   const [weather, setWeather] = useState<Weather | null>(null);
   const [tick, setTick] = useState(0);
   const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   // Only the rounded square matters: moving inside it changes nothing.
   const square = at ? `${roundCoord(at[1])},${roundCoord(at[0])}` : null;
   const latest = useRef(at);
@@ -77,6 +79,15 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
     };
   }, [square, tick]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Advance the strip while it is open without making another weather request.
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [open]);
+
+  useEffect(() => setOpen(false), [trip, square]);
+
   if (!weather || !at) return null;
   const temperature = Math.round(weather.temperatureC);
   const chance = chanceText(weather);
@@ -102,7 +113,7 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
       </div>
     );
   }
-  const columns = forecastColumns(weather, Date.now());
+  const columns = forecastColumns(weather, now);
   return (
     <>
       <button
@@ -111,56 +122,71 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
         aria-label={`${label}. Show the next hours`}
         aria-expanded={open}
         disabled={columns.length === 0}
-        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setNow(Date.now());
+          setOpen(true);
+        }}
       >
         {face}
       </button>
-      {open && columns.length > 0 && <WeatherSheet weather={weather} onClose={() => setOpen(false)} />}
+      {open && columns.length > 0 && <WeatherSheet columns={columns} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 /** The next hours in one row, as the Conditions strip of Apple's Weather: the sunrise or sunset in its place. */
-function WeatherSheet({ weather, onClose }: { weather: Weather; onClose: () => void }) {
-  const columns = forecastColumns(weather, Date.now());
+function WeatherSheet({ columns, onClose }: { columns: ForecastColumn[]; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    const dialog = dialogRef.current;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   return (
-    <>
-      {/* A tap anywhere outside closes it. */}
-      <div className="weather-backdrop" onClick={onClose} />
-      <section className="weather-sheet" role="dialog" aria-label="The next hours">
-        <header>
-          <h2>Next hours</h2>
-          <button type="button" className="station-sheet-close" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
-        </header>
-        <ol className="weather-hours">
-          {columns.map((c) => (
-            <li key={`${c.kind}:${c.key}`} className={c.kind === "sun" ? "sun" : undefined}>
-              <span className="weather-hour">{c.label}</span>
-              <span className="weather-hour-emoji" role="img" aria-label={c.icon?.label ?? "Unknown"}>
-                {c.icon?.emoji ?? "·"}
-              </span>
-              {/* Always there, empty below 20%, so the temperatures stay in one line. */}
-              <span className="weather-hour-chance">{c.kind === "hour" && c.chance !== null ? `${c.chance}%` : ""}</span>
-              <span className="weather-hour-value">{c.kind === "hour" ? `${Math.round(c.temperatureC)}°` : c.text}</span>
-            </li>
-          ))}
-        </ol>
-        <p className="weather-credit">
-          Weather by{" "}
-          <a href="https://open-meteo.com/" target="_blank" rel="noopener">
-            Open-Meteo
-          </a>
-        </p>
-      </section>
-    </>
+    <dialog
+      ref={dialogRef}
+      className="weather-sheet"
+      aria-label="The next hours"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) onClose();
+      }}
+    >
+      <header>
+        <h2>Next hours</h2>
+        <button type="button" className="station-sheet-close" aria-label="Close" onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <ol className="weather-hours" tabIndex={0} aria-label="Hourly forecast">
+        {columns.map((c) => (
+          <li key={`${c.kind}:${c.key}`} className={c.kind === "sun" ? "sun" : undefined}>
+            <span className="weather-hour">{c.label}</span>
+            <span className="weather-hour-emoji" role="img" aria-label={c.icon?.label ?? "Unknown"}>
+              {c.icon?.emoji ?? "·"}
+            </span>
+            {/* Always there, empty below 20%, so the temperatures stay in one line. */}
+            <span className="weather-hour-chance">{c.kind === "hour" && c.chance !== null ? `${c.chance}%` : ""}</span>
+            <span className="weather-hour-value">{c.kind === "hour" ? `${Math.round(c.temperatureC)}°` : c.text}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="weather-credit">
+        Weather by{" "}
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener">
+          Open-Meteo
+        </a>
+      </p>
+    </dialog>
   );
 }

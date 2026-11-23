@@ -11,6 +11,7 @@ const HOURS_AHEAD = 3;
 const SHEET_HOURS = 13;
 /** Below this chance the chip shows only the temperature (the owner's rule); the sheet too, hour by hour. */
 export const SHOW_CHANCE_FROM = 20;
+/** One forecast hour in milliseconds, including across local clock changes. */
 const HOUR_MS = 3600_000;
 
 export interface HourForecast {
@@ -90,30 +91,37 @@ export function openMeteoUrl(lat: number, lon: number): string {
 
 /** Open-Meteo's times, asked for in UTC, come without a zone: "2026-11-23T15:03". */
 const utcIso = (v: unknown): string | null => {
-  if (typeof v !== "string") return null;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(v)) return null;
   const ms = Date.parse(`${v}Z`);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(v) ? new Date(ms).toISOString() : null;
 };
 
 /** The parts of an Open-Meteo answer the chip and the sheet show, or null if the temperature isn't there. */
 export function parseWeather(raw: unknown): Weather | null {
   const data = raw as {
-    current?: { temperature_2m?: unknown; weather_code?: unknown; is_day?: unknown };
+    current?: { time?: unknown; temperature_2m?: unknown; weather_code?: unknown; is_day?: unknown };
     hourly?: Record<string, unknown>;
     daily?: { sunrise?: unknown; sunset?: unknown };
   };
   const temperature = data?.current?.temperature_2m;
-  if (typeof temperature !== "number") return null;
+  if (typeof temperature !== "number" || !Number.isFinite(temperature)) return null;
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const probability = (v: unknown) => {
+    const n = number(v);
+    return n !== null && n >= 0 && n <= 100 ? n : 0;
+  };
   const hourly = data.hourly ?? {};
-  const hours = list(hourly.time).flatMap((t, i): HourForecast[] => {
+  const times = list(hourly.time).slice(0, SHEET_HOURS);
+  const start = utcIso(data.current?.time) ?? times.map(utcIso).find((time) => time !== null);
+  const fromHour = start ? Math.floor(Date.parse(start) / HOUR_MS) * HOUR_MS : 0;
+  const hours = times.flatMap((t, i): HourForecast[] => {
     const time = utcIso(t);
     const temperatureC = number(list(hourly.temperature_2m)[i]);
-    if (!time || temperatureC === null) return [];
+    if (!time || temperatureC === null || Date.parse(time) < fromHour || Date.parse(time) >= fromHour + SHEET_HOURS * HOUR_MS) return [];
     const code = number(list(hourly.weather_code)[i]);
     return [
-      { time, temperatureC, code, isDay: list(hourly.is_day)[i] !== 0, chance: number(list(hourly.precipitation_probability)[i]) ?? 0 },
+      { time, temperatureC, code, isDay: list(hourly.is_day)[i] !== 0, chance: probability(list(hourly.precipitation_probability)[i]) },
     ];
   });
   // The chip's chance and kind, over the first hours as before.
@@ -122,13 +130,13 @@ export function parseWeather(raw: unknown): Weather | null {
       .slice(0, HOURS_AHEAD)
       .map(number)
       .filter((x): x is number => x !== null);
-  const chances = firstHours(hourly.precipitation_probability);
+  const chances = list(hourly.precipitation_probability).slice(0, HOURS_AHEAD).map(probability);
   const snow = firstHours(hourly.snowfall).some((cm) => cm > 0);
   // Only the sunrises and sunsets the sheet can show.
   const fromMs = hours.length > 0 ? Date.parse(hours[0].time) : 0;
   const toMs = hours.length > 0 ? Date.parse(hours[hours.length - 1].time) + HOUR_MS : 0;
   const sun = (["sunrise", "sunset"] as const)
-    .flatMap((kind) => list(data.daily?.[kind]).map((t) => ({ time: utcIso(t), kind })))
+    .flatMap((kind) => list(data.daily?.[kind]).slice(0, 2).map((t) => ({ time: utcIso(t), kind })))
     .filter(
       (e): e is { time: string; kind: "sunrise" | "sunset" } =>
         e.time !== null && Date.parse(e.time) >= fromMs && Date.parse(e.time) < toMs,
@@ -172,50 +180,40 @@ export type ForecastColumn =
 
 /** The sheet's strip from `nowMs`: "Now" first, then each hour, with a chance only from 20%, and the sun's times between them. */
 export function forecastColumns(weather: Weather, nowMs: number): ForecastColumn[] {
-  // An answer kept from before the sheet has no hours.
-  const hours = (weather.hours ?? []).filter((h) => Date.parse(h.time) + HOUR_MS > nowMs);
-  const chanceOf = (c: number) => (c >= SHOW_CHANCE_FROM ? c : null);
-  const columns: ForecastColumn[] = [];
-  hours.forEach((h, i) => {
-    const startMs = Date.parse(h.time);
-    columns.push(
-      i === 0
-        ? // Now: the current conditions, with this hour's chance.
-          {
-            kind: "hour",
-            key: h.time,
-            label: "Now",
-            icon: weatherIcon(weather.code, weather.isDay),
-            temperatureC: weather.temperatureC,
-            chance: chanceOf(h.chance),
-          }
-        : {
-            kind: "hour",
-            key: h.time,
-            label: new Date(startMs).toLocaleTimeString("en-GB", { hour: "2-digit" }),
-            icon: weatherIcon(h.code, h.isDay),
-            temperatureC: h.temperatureC,
-            chance: chanceOf(h.chance),
-          },
-    );
-    // A sunrise or sunset within this hour, still to come, right after it.
-    for (const e of weather.sun ?? []) {
-      const ms = Date.parse(e.time);
-      if (ms < startMs || ms >= startMs + HOUR_MS || ms < nowMs) continue;
-      columns.push({
-        kind: "sun",
-        key: e.time,
-        label: clock(e.time),
-        icon: e.kind === "sunrise" ? { emoji: "🌅", label: "Sunrise" } : { emoji: "🌇", label: "Sunset" },
-        text: e.kind === "sunrise" ? "Sunrise" : "Sunset",
-      });
-    }
+  const endMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS + SHEET_HOURS * HOUR_MS;
+  const hours = (weather.hours ?? []).filter((h) => Date.parse(h.time) + HOUR_MS > nowMs && Date.parse(h.time) < endMs);
+  if (hours.length === 0) return [];
+  const columns: ForecastColumn[] = hours.map((h) => {
+    const now = Date.parse(h.time) <= nowMs;
+    return {
+      kind: "hour",
+      key: h.time,
+      label: now ? "Now" : clock(h.time, false),
+      icon: weatherIcon(now ? weather.code : h.code, now ? weather.isDay : h.isDay),
+      temperatureC: now ? weather.temperatureC : h.temperatureC,
+      chance: h.chance >= SHOW_CHANCE_FROM ? h.chance : null,
+    };
   });
-  return columns;
+  const until = Math.min(endMs, Math.max(...hours.map((h) => Date.parse(h.time))) + HOUR_MS);
+  for (const e of weather.sun ?? []) {
+    const ms = Date.parse(e.time);
+    if (ms < nowMs || ms >= until) continue;
+    const text = e.kind === "sunrise" ? "Sunrise" : "Sunset";
+    columns.push({
+      kind: "sun",
+      key: e.time,
+      label: clock(e.time),
+      icon: { emoji: e.kind === "sunrise" ? "🌅" : "🌇", label: text },
+      text,
+    });
+  }
+  // Stable sorting puts a sun event exactly on the hour after that hour's forecast.
+  return columns.sort((a, b) => Date.parse(a.key) - Date.parse(b.key));
 }
 
-/** "16:03", in the phone's time zone (as lib/format.ts formatClock). */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+/** Forecast clocks always use Berlin time, regardless of the phone's zone. */
+const clock = (iso: string, minutes = true) =>
+  new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", ...(minutes ? { minute: "2-digit" } : {}) });
 
 /** The chip's second line, "40% rain" or "40% snow", or null when the chance is too small to mention. */
 export function chanceText(weather: Pick<Weather, "chance" | "kind">): string | null {

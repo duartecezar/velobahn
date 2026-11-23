@@ -1214,15 +1214,15 @@ button.weather:disabled {
   font-size: 15px;
 }
 
-.weather-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 19;
+.weather-sheet::backdrop {
+  background: transparent;
 }
 
 /* The next hours, as Apple's Weather shows them: one row, the sun's times in their place. */
 .weather-sheet {
-  position: absolute;
+  position: fixed;
+  margin: 0;
+  border: none;
   z-index: 20;
   top: calc(10px + env(safe-area-inset-top) + 60px);
   left: 410px;

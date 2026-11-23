@@ -167,7 +167,7 @@ test("weather: a failure shows nothing and isn't kept", async () => {
 
 const recorded = JSON.parse(readFileSync(new URL("./data/open-meteo-berlin-mitte.json", import.meta.url), "utf8")) as unknown;
 const at = (iso: string) => Date.parse(iso);
-const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
 
 test("weather: the emoji for each WMO code, by day and by night, with a word for screen readers", () => {
   assert.deepEqual(weatherIcon(0, true), { emoji: "☀️", label: "Sunny" });
@@ -252,4 +252,69 @@ test("weather: Open-Meteo is asked for the sheet's fields in the same one call",
   assert.equal(url.searchParams.get("hourly"), "temperature_2m,weather_code,is_day,precipitation_probability,snowfall");
   assert.equal(url.searchParams.get("daily"), "sunrise,sunset");
   assert.equal(url.searchParams.get("forecast_hours"), "13");
+});
+
+test("weather: Berlin hours across both DST changes, independent of the phone zone", () => {
+  const w = parseWeather(recorded)!;
+  for (const [times, expected] of [
+    [["2026-03-29T00:00:00Z", "2026-03-29T01:00:00Z", "2026-03-29T02:00:00Z"], ["Now", "03", "04"]],
+    [["2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z", "2026-10-25T02:00:00Z"], ["Now", "02", "03"]],
+  ]) {
+    const hours = times.map((time) => ({ ...w.hours[0], time }));
+    const columns = forecastColumns({ ...w, hours, sun: [] }, at(times[0]) + 30 * 60_000);
+    assert.deepEqual(columns.map((c) => c.label), expected);
+  }
+});
+
+test("weather: a missing current hour never labels a future forecast Now", () => {
+  const w = parseWeather(recorded)!;
+  const columns = forecastColumns({ ...w, hours: w.hours.slice(1) }, at("2026-11-23T13:45:00Z"));
+  assert.equal(columns[0].label, "15");
+  assert.equal(columns[0].kind === "hour" && columns[0].temperatureC, w.hours[1].temperatureC);
+});
+
+test("weather: invalid values are omitted and oversized answers stay inside thirteen hours", () => {
+  assert.equal(parseWeather({ current: { temperature_2m: NaN } }), null);
+  assert.equal(parseWeather({ current: { temperature_2m: Infinity } }), null);
+  assert.deepEqual(parseWeather({ current: { temperature_2m: 3 }, hourly: { time: {} }, daily: { sunrise: 1 } })?.hours, []);
+  const time = Array.from({ length: 100 }, (_, i) => new Date(at("2026-11-23T13:00:00Z") + i * 3600_000).toISOString().slice(0, -5));
+  const w = parseWeather({
+    current: { time: "2026-11-23T13:45", temperature_2m: 3 },
+    hourly: { time, temperature_2m: time.map(() => 4), precipitation_probability: [150, -1, 20], snowfall: [0, 0, 0, 5] },
+    daily: { sunset: ["2026-11-23T13:45", "2026-11-24T01:59", "2026-11-24T02:00"] },
+  })!;
+  assert.equal(w.hours.length, 13);
+  assert.equal(w.chance, 20);
+  assert.equal(w.kind, "rain");
+  assert.deepEqual(w.hours.slice(0, 3).map((h) => h.chance), [0, 0, 20]);
+  const sun = forecastColumns(w, at("2026-11-23T13:45:00Z")).filter((c) => c.kind === "sun");
+  assert.deepEqual(sun.map((c) => c.label), ["14:45", "02:59"]);
+  assert.ok(JSON.stringify(w).length < 3000);
+});
+
+test("weather: v1 browser entries cannot mask the sheet's new answer", async () => {
+  const store = memoryStore();
+  const nowMs = at("2026-11-23T13:45:00Z");
+  store.set("bike.weather:52.50,13.40", JSON.stringify({ atMs: nowMs, weather: { temperatureC: 90 } }));
+  const fresh = parseWeather(recorded)!;
+  const { calls, fetcher } = countingFetch({ weather: fresh });
+  assert.deepEqual(await getWeather(52.5, 13.4, { store, nowMs, fetcher }), fresh);
+  assert.equal(calls.length, 1);
+});
+
+test("weather: sun events at the first and last hour stay in order and the end boundary is excluded", () => {
+  const raw = JSON.parse(JSON.stringify(recorded));
+  raw.daily = { sunrise: ["2026-11-23T13:45", "2026-11-24T02:00"], sunset: ["2026-11-24T01:59"] };
+  const w = parseWeather(raw)!;
+  const columns = forecastColumns(w, at("2026-11-23T13:45:00Z"));
+  assert.equal(columns[1].kind, "sun");
+  assert.equal(columns.at(-1)?.label, "02:59");
+  assert.equal(w.sun.length, 2);
+  // A missing temperature does not lose a sun event between the surrounding hours.
+  w.hours = w.hours.filter((h) => h.time !== "2026-11-23T15:00:00.000Z");
+  w.sun = [{ kind: "sunset", time: "2026-11-23T15:03:00.000Z" }];
+  const gap = forecastColumns(w, at("2026-11-23T13:45:00Z"));
+  const index = gap.findIndex((c) => c.kind === "sun");
+  assert.equal(gap[index - 1].label, "15");
+  assert.equal(gap[index + 1].label, "17");
 });
