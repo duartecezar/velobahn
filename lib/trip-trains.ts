@@ -130,7 +130,8 @@ export function boardedTrain(leg: Leg, trains: OtherTrain[], movedAtMs: number):
     .sort((a, b) => miss(departs(a)) - miss(departs(b)))[0];
   if (!best) return null;
   const ours = ourDepartureMs(leg, trains);
-  return fits(ours) && miss(ours) <= miss(departs(best)) ? null : best;
+  const cancelled = leg.cancelled || trains.some((t) => isOurTrain(leg, t) && t.cancelled);
+  return !cancelled && fits(ours) && miss(ours) <= miss(departs(best)) ? null : best;
 }
 
 /**
@@ -150,7 +151,7 @@ export function otherTrainBoarded(
   const ourArrivalMs = ours?.arrival ? Date.parse(ours.arrival) : Date.parse(leg.endTime);
   const notLeft = nowMs < ourDepartureMs(leg, trains) - LEFT_AFTER_MS;
   const alreadyThere = nowMs > ourArrivalMs + ARRIVED_MS && on.alongM < on.lengthM - on.stationM;
-  if (!notLeft && !alreadyThere) return null;
+  if (!leg.cancelled && !ours?.cancelled && !notLeft && !alreadyThere) return null;
   const expectedM = (t: OtherTrain) => Math.min(1, (nowMs - departs(t)) / (arrives(t) - departs(t))) * on.lengthM;
   const miss = (t: OtherTrain) => Math.abs(expectedM(t) - on.alongM);
   return (

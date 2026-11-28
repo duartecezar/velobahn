@@ -7,7 +7,7 @@ import type { Itinerary, Leg, OtherTrain } from "../lib/contract";
 import { formatClock } from "../lib/format";
 import type { LonLat } from "../lib/geo";
 import { buildTrack, estimateArrival, locate, movedOffOnTrain, nextCountdown, tripMoment } from "../lib/trip";
-import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText } from "../lib/trip-trains";
+import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText, otherTrainBoarded } from "../lib/trip-trains";
 
 // Going east along one line of latitude, about 68 m per 0.001° of longitude: 10 min by bike to
 // the station, the S42 at minute 12 for 6 km with two stops, then 10 min by bike.
@@ -115,6 +115,16 @@ test("the S42 cancelled with an S9 to the same station: take the S9, else as bef
   assert.equal(cancelledText(s42, instead!), `Your S42 is cancelled · take the S9 at ${formatClock(rel(10))}, Pl. 3`);
   assert.equal(nextTrain(s42, [{ ...ours, cancelled: true }], min(-2), true), null);
   assert.equal(nextTrain(s42, [], min(-2), true), null);
+});
+
+test("a cancelled planned train cannot win boarding detection", () => {
+  const replacement = train("S9", 0, 12);
+  const cancelled = [{ ...ours, cancelled: true }, replacement];
+  assert.equal(boardedTrain(s42, cancelled, min(0.5)), replacement);
+  assert.equal(
+    otherTrainBoarded(s42, cancelled, min(2), { alongM: 1000, lengthM: 6000, stationM: 400 }),
+    replacement,
+  );
 });
 
 test("standing on the platform 20 minutes after the planned time: still waiting, for the next train", () => {
