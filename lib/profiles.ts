@@ -5,6 +5,7 @@
 // This file is the part without network: picking the three, and saying how each differs.
 
 import type { Itinerary, PlanResponse } from "./contract";
+import { cumulativeDistances } from "./geo";
 
 export type Profile = "fastest" | "least" | "most";
 
@@ -28,6 +29,13 @@ export const FASTEST_TIE_SEC = 2 * 60;
 export const TRAINS_UNDER_BIKE = 3;
 /** Other train options may arrive at most this much later than the fastest ride all the way. */
 export const TRAINS_UNDER_BIKE_LATER_SEC = 20 * 60;
+/** A short hop: trains covering under 2 km, or 3 stops or fewer, in all (owner, 2026-11-28). */
+export const SHORT_HOP_M = 2000;
+export const SHORT_HOP_STOPS = 3;
+/** A short hop goes when another option, not a short hop, arrives at most this much after it. */
+export const SHORT_HOP_LATER_SEC = 5 * 60;
+/** A new route during a trip rides all the way when that arrives at most this much after the train option. */
+export const REROUTE_RIDE_LATER_SEC = 2 * 60;
 
 /** How a profile's option differs from Fastest. "later" is arriving later, or leaving earlier when arriving by a time. */
 export interface VsFastest {
@@ -43,6 +51,49 @@ export function cyclingSec(it: Itinerary): number {
 }
 
 const hasTransit = (it: Itinerary) => it.legs.some((l) => l.mode === "TRANSIT");
+
+/**
+ * Whether the trains of an option are a short hop: under 2 km, or 3 stops or fewer, all together.
+ * What the feed doesn't say (no line drawn, no stops listed) doesn't make a hop short.
+ */
+export function isShortHop(it: Itinerary): boolean {
+  const trains = it.legs.filter((l) => l.mode === "TRANSIT");
+  if (trains.length === 0) return false;
+  const lengths = trains.map((l) => l.distanceM ?? ((l.geometry?.length ?? 0) >= 2 ? cumulativeDistances(l.geometry).at(-1)! : null));
+  const short = lengths.every((m) => m !== null) && lengths.reduce((sum: number, m) => sum + m!, 0) < SHORT_HOP_M;
+  // Each train goes one stop further than the stops it passes.
+  const stops = trains.every((l) => l.stops) && trains.reduce((sum, l) => sum + l.stops!.length + 1, 0) <= SHORT_HOP_STOPS;
+  return short || stops;
+}
+
+/**
+ * The options without the short hops that another option, not a short hop and not cancelled,
+ * arrives within 5 minutes of (with `arriveBy`, leaves at most 5 minutes before): riding there,
+ * or a real train ride, is as good. The other short hops stay, to be shown last.
+ */
+export function withoutShortHops(options: Itinerary[], arriveBy: boolean, others: Itinerary[] = options): Itinerary[] {
+  const solid = others.filter((o) => !isShortHop(o) && !cancelled(o));
+  return options.filter((it) => !isShortHop(it) || !solid.some((o) => laterSec(o, it, arriveBy) <= SHORT_HOP_LATER_SEC));
+}
+
+/**
+ * The new route to take during a trip, from one /plan answer: never cancelled, never a short hop
+ * another option comes close to, and the ride all the way when it arrives at most 2 minutes after
+ * the earliest train option (so never a train arriving after it). Null when nothing is left.
+ */
+export function rerouteOption(options: Itinerary[]): Itinerary | null {
+  const usable = withoutShortHops(
+    options.filter((it) => !cancelled(it)),
+    false,
+  );
+  const byArrival = (a: Itinerary, b: Itinerary) => Date.parse(a.endTime) - Date.parse(b.endTime);
+  const ride = usable.filter((it) => !hasTransit(it)).sort(byArrival)[0];
+  // A short hop that stayed is still the last choice.
+  const trains = usable.filter(hasTransit).sort((a, b) => Number(isShortHop(a)) - Number(isShortHop(b)) || byArrival(a, b));
+  const train = trains[0];
+  if (!ride || !train) return ride ?? train ?? null;
+  return laterSec(ride, train, false) <= REROUTE_RIDE_LATER_SEC ? ride : train;
+}
 /** The S-Bahn and regional trains take bikes better than the U-Bahn: 1 for an option with a U-Bahn in it. */
 const subway = (it: Itinerary) => (it.legs.some((l) => l.transitMode === "SUBWAY") ? 1 : 0);
 const cancelled = (it: Itinerary) => it.legs.some((l) => l.cancelled);
@@ -96,6 +147,9 @@ export interface Ranked {
  * A cancelled option is never a profile. When the ride all the way is Fastest, up to three
  * train options arriving at most 20 minutes later follow it, by arrival; when neither search
  * found one, from `bikesUnknown` (PlanResponse.bikesUnknown), marked so, and never a profile.
+ * A train option arriving after the ride all the way is never Fastest. Short hops (under 2 km or
+ * 3 stops of train) go when another option arrives within 5 minutes of them; the others are never
+ * a profile, unless every option is one, and come last.
  */
 export function rankProfiles(
   found: Itinerary[],
@@ -104,8 +158,17 @@ export function rankProfiles(
   first: Profile = "fastest",
   bikesUnknown: Itinerary[] = [],
 ): Ranked {
-  found = uniqueOptions(found);
-  const usable = found.filter((it) => !cancelled(it));
+  // The server searched without the bike condition by what it found, short hops and all.
+  const unflagged = wantsBikesUnknown(found, least);
+  const everything = [...found, ...(least ?? [])];
+  found = withoutShortHops(uniqueOptions(found), arriveBy, everything);
+  least = least && withoutShortHops(least, arriveBy, everything);
+  bikesUnknown = withoutShortHops(bikesUnknown, arriveBy, [...everything, ...bikesUnknown]);
+  // A short hop left is only a profile when there is nothing else.
+  const hopsOnly = found.every((it) => cancelled(it) || isShortHop(it));
+  const eligible = (it: Itinerary) => !cancelled(it) && (hopsOnly || !isShortHop(it));
+  const hopsLast = (a: Itinerary, b: Itinerary) => Number(isShortHop(a)) - Number(isShortHop(b));
+  const usable = found.filter(eligible);
   const sooner = (a: Itinerary, b: Itinerary) => {
     const timing = laterSec(a, b, arriveBy) || a.durationSec - b.durationSec || a.transfers - b.transfers;
     // Exact ties must not depend on the order the searches returned their options.
@@ -115,12 +178,14 @@ export function rankProfiles(
   };
   const earliest = [...usable].sort(sooner)[0];
   if (!earliest) return { itineraries: found, profiled: 0 };
+  // A train arriving after the ride all the way never beats it, tie or not.
+  const ride = usable.filter((it) => !hasTransit(it)).sort(sooner)[0];
   const fastest = usable
-    .filter((it) => laterSec(it, earliest, arriveBy) <= FASTEST_TIE_SEC)
+    .filter((it) => laterSec(it, earliest, arriveBy) <= FASTEST_TIE_SEC && !(ride && laterSec(it, ride, arriveBy) > 0))
     .sort((a, b) => a.transfers - b.transfers || cyclingSec(a) - cyclingSec(b) || subway(a) - subway(b) || sooner(a, b))[0];
 
   // Least cycling looks at both calls; an option found by both counts once, as the main search's.
-  const pool = uniqueOptions([...found, ...(least ?? [])]).filter((it) => !cancelled(it));
+  const pool = uniqueOptions([...found, ...(least ?? [])]).filter(eligible);
   const within = (maxLater: number) => pool.filter((it) => laterSec(it, fastest, arriveBy) <= maxLater);
   const fewest = within(LEAST_LATER_SEC).sort((a, b) => cyclingSec(a) - cyclingSec(b) || sooner(a, b))[0];
   const most = within(MOST_LATER_SEC).sort((a, b) => cyclingSec(b) - cyclingSec(a) || sooner(a, b))[0];
@@ -145,14 +210,14 @@ export function rankProfiles(
   const top = profiled.map(([it, profiles]) => ({ ...it, profiles, ...(it === fastest ? {} : { vsFastest: vs(it) }) }));
   // The others stay as Transitous found them, but a long ride all the way only as Most cycling.
   // Behind a ride all the way, the trains that come closest to it, from both calls.
-  const alternatives = wantsBikesUnknown(found, least)
+  const alternatives = unflagged
     ? uniqueOptions(bikesUnknown).filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true }))
-    : pool;
+    : uniqueOptions([...found, ...(least ?? [])]).filter((it) => !cancelled(it));
   const others = hasTransit(fastest)
-    ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC))
+    ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC)).sort(hopsLast)
     : alternatives
         .filter((it) => !labels.has(it) && hasTransit(it) && laterSec(it, fastest, arriveBy) <= TRAINS_UNDER_BIKE_LATER_SEC)
-        .sort(sooner)
+        .sort((a, b) => hopsLast(a, b) || sooner(a, b))
         .slice(0, TRAINS_UNDER_BIKE);
   return { itineraries: [...top, ...others], profiled: top.length };
 }

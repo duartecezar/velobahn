@@ -9,10 +9,12 @@ import type { Itinerary, Leg } from "../lib/contract";
 import {
   cyclingSec,
   FIRST_PROFILE_KEY,
+  isShortHop,
   loadFirstProfile,
   profileLabel,
   rankProfiles,
   reorder,
+  rerouteOption,
   sameOption,
   storeFirstProfile,
   vsFastestText,
@@ -416,4 +418,92 @@ test("blocked access to localStorage keeps the default profile without throwing"
   assert.equal(loadFirstProfile(), "fastest");
   assert.doesNotThrow(() => storeFirstProfile("least"));
   assert.equal(loadFirstProfile({ getItem: () => "most" }), "most");
+});
+
+// ---- Short train hops (owner, 2026-11-28)
+
+/** An option whose train covers `km` and passes `passed` stops on the way (null: the feed doesn't say). */
+function hop(it: Itinerary, km: number | null, passed: number | null): Itinerary {
+  const stop = { name: "Stop", lat: 52.5, lon: 13 };
+  return {
+    ...it,
+    legs: it.legs.map((l) =>
+      l.mode === "TRANSIT"
+        ? { ...l, ...(km === null ? {} : { distanceM: km * 1000 }), ...(passed === null ? {} : { stops: Array(passed).fill(stop) }) }
+        : l,
+    ),
+  };
+}
+const endsAt = (it: Itinerary) => Math.round((Date.parse(it.endTime) - T0) / 60_000);
+
+test("a short hop is under 2 km of train, or 3 stops or fewer; what the feed doesn't say isn't short", () => {
+  assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 1.3, 5)), true);
+  assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 4, 2)), true);
+  assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), 5, 3)), false);
+  assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), 2, null)), false);
+  assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), null, null)), false);
+  assert.equal(isShortHop(option(0, 10, null)), false);
+});
+
+test("a new route 1.3 km from the end: the ride, not a push to S Schöneweide and two stops of tram 67", () => {
+  // As on 2026-11-28 at 16:19: push 1 min, tram 67 for 3 min (two stops, 1.1 km), ride 2 min.
+  const tram = hop(on(option(0, 1, "67", 3, 2), "TRAM"), 1.1, 1);
+  // Riding all the way arrives a minute later, or even at the same time.
+  assert.equal(rerouteOption([tram, option(0, 7, null)])?.legs.length, 1);
+  assert.equal(rerouteOption([tram, option(0, 6, null)])?.legs.length, 1);
+  // Even a real train ride: the ride when it arrives at most 2 min after it.
+  const s9 = hop(option(0, 5, "S9", 10, 5), 8, 5);
+  assert.equal(rerouteOption([s9, option(0, 22, null)])?.legs.length, 1);
+  assert.equal(rerouteOption([s9, option(0, 23, null)])?.legs[1].lineName, "S9");
+  // A short hop that saves more than 5 min stays, as the last choice of the trains.
+  const fastHop = hop(on(option(0, 1, "67", 3, 2), "TRAM"), 1.1, 1);
+  assert.equal(rerouteOption([fastHop, option(0, 14, null)])?.legs[1].lineName, "67");
+  assert.equal(rerouteOption([fastHop, s9, option(0, 30, null)])?.legs[1].lineName, "S9");
+  // Nothing usable: no new route.
+  assert.equal(rerouteOption([{ ...s9, legs: s9.legs.map((l) => ({ ...l, cancelled: true })) }]), null);
+});
+
+test("a train arriving after the ride all the way is never Fastest, even in the two-minute tie", () => {
+  // "12 stations" by S-Bahn arriving a minute after the ride: before, the tie went to less cycling.
+  const ride = option(0, 30, null);
+  const s5 = hop(option(0, 5, "S5", 22, 4), 14, 11);
+  const ranked = rankProfiles([s5, ride], null, false);
+  assert.equal(ranked.itineraries[0].legs.length, 1);
+  assert.deepEqual(ranked.itineraries[0].profiles, ["fastest", "most"]);
+  // It is still there, as Least cycling.
+  assert.equal(ranked.itineraries[1].legs[1].lineName, "S5");
+  assert.deepEqual(ranked.itineraries[1].profiles, ["least"]);
+  // Arriving earlier, it may win the tie as before.
+  const earlier = hop(option(0, 5, "S5", 20, 4), 14, 11);
+  assert.equal(rankProfiles([earlier, ride], null, false).itineraries[0].legs[1].lineName, "S5");
+});
+
+test("planner: a short hop goes when another option arrives within 5 min, else it comes last and is never a profile", () => {
+  const ride = option(0, 12, null);
+  const tram = hop(on(option(0, 2, "67", 4, 4), "TRAM"), 1.5, 2);
+  // The ride arrives 2 min after the hop: the hop is gone.
+  assert.deepEqual(
+    rankProfiles([tram, ride], null, false).itineraries.map((it) => it.legs.length),
+    [1],
+  );
+  // The ride 8 min later: the hop stays, though it arrives first, never a profile and last.
+  const slowRide = option(0, 18, null);
+  const s9 = hop(option(0, 4, "S9", 8, 4), 8, 5);
+  const ranked = rankProfiles([tram, s9, slowRide], null, false);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S9");
+  assert.equal(endsAt(ranked.itineraries.at(-1)!), 10);
+  assert.ok(ranked.itineraries.slice(0, ranked.profiled).every((it) => !isShortHop(it)));
+  assert.equal(ranked.itineraries.at(-1)!.legs[1].lineName, "67");
+  // Under a Fastest ride all the way, it comes after the other train options.
+  const s3 = hop(option(0, 4, "S3", 14, 2), 9, 6);
+  const s3later = hop(option(0, 4, "S3", 24, 2), 15, 9);
+  const underRide = rankProfiles([tram, s3, s3later, slowRide], null, false);
+  assert.equal(underRide.itineraries[0].legs.length, 1);
+  assert.deepEqual(
+    underRide.itineraries.slice(underRide.profiled).map((it) => endsAt(it)),
+    [30, 10],
+  );
+  // Only short hops found (no ride): one of them is Fastest all the same.
+  const only = rankProfiles([tram], null, false);
+  assert.deepEqual(only.itineraries[0].profiles, ["fastest"]);
 });
