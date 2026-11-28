@@ -11,14 +11,14 @@ import { lineKey } from "./train-status";
 const SAME_TRAIN_MS = 90_000;
 /** A train that left this long ago can't be taken any more. */
 const GONE_MS = 30_000;
-/** The rider moved off more than this from our train's departure: maybe another train. */
-export const BOARDED_OFF_MS = 2 * 60_000;
 /**
- * The movement is seen a little after the train leaves (it must get going first), so a
- * train matches when it left up to 90 s before it, or up to 30 s after.
+ * The movement is seen a little after the train leaves (it must get going first, and from the far
+ * end of a long platform only once it is past the station), so a train matches when it left up to
+ * 2 min before it, or up to 30 s after. About 30 s after is usual.
  */
-const LEFT_BEFORE_MS = 90_000;
+const LEFT_BEFORE_MS = 2 * 60_000;
 const LEFT_AFTER_MS = 30_000;
+const MOVED_LAG_MS = 30_000;
 
 const departs = (t: OtherTrain) => Date.parse(t.time);
 const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
@@ -57,15 +57,42 @@ export function nextTrain(leg: Leg, trains: OtherTrain[], fromMs: number, notOur
 }
 
 /**
- * The train the rider boarded, from when they started moving off the platform: if that is more
- * than 2 min from the planned train's departure and another train left just then, that one.
- * Otherwise null, and the plan stands.
+ * The train the rider boarded, from when they started moving off the platform: the train whose
+ * departure explains that moment best, ours included. Null when ours explains it at least as well,
+ * or no train left then: the plan stands. An S8 three minutes before our S9 is told apart.
  */
 export function boardedTrain(leg: Leg, trains: OtherTrain[], movedAtMs: number): OtherTrain | null {
-  if (Math.abs(movedAtMs - ourDepartureMs(leg, trains)) <= BOARDED_OFF_MS) return null;
-  const off = (t: OtherTrain) => movedAtMs - departs(t);
-  const matching = trains.filter((t) => !t.cancelled && !isOurTrain(leg, t) && off(t) <= LEFT_BEFORE_MS && off(t) >= -LEFT_AFTER_MS);
-  return matching.sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0] ?? null;
+  const off = (leftMs: number) => movedAtMs - leftMs;
+  const fits = (leftMs: number) => off(leftMs) <= LEFT_BEFORE_MS && off(leftMs) >= -LEFT_AFTER_MS;
+  const miss = (leftMs: number) => Math.abs(off(leftMs) - MOVED_LAG_MS);
+  const best = trains
+    .filter((t) => !t.cancelled && !isOurTrain(leg, t) && fits(departs(t)))
+    .sort((a, b) => miss(departs(a)) - miss(departs(b)))[0];
+  if (!best) return null;
+  const ours = ourDepartureMs(leg, trains);
+  return fits(ours) && miss(ours) <= miss(departs(best)) ? null : best;
+}
+
+/**
+ * On a train past its station while ours has not left yet: the rider took another train, even when
+ * the moment they moved off was never seen (no fix on the platform, a phone in a pocket). Of the
+ * trains already gone, the one whose timetable, at an even pace, puts it closest to where the rider
+ * is along the line. Null while ours may be the one, or no other train fits.
+ */
+export function earlierTrainBoarded(
+  leg: Leg,
+  trains: OtherTrain[],
+  nowMs: number,
+  on: { alongM: number; lengthM: number },
+): OtherTrain | null {
+  if (nowMs >= ourDepartureMs(leg, trains) - LEFT_AFTER_MS) return null;
+  const expectedM = (t: OtherTrain) => Math.min(1, (nowMs - departs(t)) / (arrives(t) - departs(t))) * on.lengthM;
+  const miss = (t: OtherTrain) => Math.abs(expectedM(t) - on.alongM);
+  return (
+    trains
+      .filter((t) => !t.cancelled && !isOurTrain(leg, t) && departs(t) <= nowMs && arrives(t) > nowMs)
+      .sort((a, b) => miss(a) - miss(b))[0] ?? null
+  );
 }
 
 const minutesText = (ms: number) => (ms <= 0 ? "now" : `in ${Math.max(1, Math.round(ms / 60_000))} min`);

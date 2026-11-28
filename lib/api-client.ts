@@ -167,9 +167,10 @@ const OTHER_TRAINS_WAIT_MS = 12_000;
 /**
  * Other trains from a train leg's boarding station to its get-off station, by the BVG (through
  * our server), for an opened leg. Never throws: a failure, a slow answer or the day's limit is
- * an empty list, and the leg shows no such section.
+ * an empty list, and the leg shows no such section. `fromNow`: the trip's question, from 5 min
+ * before now or the planned train, whichever is earlier: a train boarded before ours is in it.
  */
-export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
+export async function otherTrains(leg: Leg, fromNow = false): Promise<OtherTrain[]> {
   const product = bvgProduct(leg.transitMode);
   if (USE_MOCK || !product || !wantsOtherTrains(leg)) return [];
   const planned = Date.parse(leg.scheduledStartTime ?? leg.startTime);
@@ -178,7 +179,7 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
     fromName: leg.from.name,
     to: `${leg.to.lat},${leg.to.lon}`,
     toName: leg.to.name,
-    time: new Date(Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
+    time: new Date(fromNow ? Math.min(Date.now(), planned) - OTHER_TRAINS_FROM_MS : Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
     product,
   });
   try {
@@ -203,10 +204,7 @@ export async function otherTrains(leg: Leg): Promise<OtherTrain[]> {
   }
 }
 
-/**
- * `otherTrains`, asked once per leg in two minutes: an opened leg in the planner and the trip
- * near its station share the answer.
- */
+/** `otherTrains`, asked once per leg in two minutes, and again after an empty answer. */
 export const askOtherTrains = otherTrainsAsker(otherTrains);
 
 /** How long the app waits for a way round the cobblestones before showing the options without it. */

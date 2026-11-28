@@ -8,15 +8,18 @@ import {
   buildTrack,
   estimateArrival,
   locate,
-  MAX_REROUTES,
   mayReroute,
   nextCountdown,
+  offRouteAfter,
+  offRouteProgress,
   offRouteSince,
   offRouteText,
+  ON_ROUTE,
   remainingDistanceM,
   rerouteDue,
   tripMoment,
   type Gps,
+  type OffRoute,
   type Reroutes,
   type Track,
 } from "../lib/trip";
@@ -164,9 +167,9 @@ test("no new route from a train: poor fixes and train speed never count as off r
 
 test("a ride on the train with poor fixes at a stop asks for no new route", () => {
   const track = ride();
-  const r: Reroutes = { count: 0, lastAt: 0, inFlight: false };
+  const r: Reroutes = { lastAt: 0, inFlight: false, noneLeft: false };
   let legIndex = 1;
-  let since: number | null = null;
+  let off: OffRoute = ON_ROUTE;
   // Two minutes of fixes: moving along the line, then standing at a stop with the phone
   // placing the rider up to 1.5 km away (wifi and phone masts, not GPS).
   for (let s = 0; s <= 120; s += 5) {
@@ -176,9 +179,9 @@ test("a ride on the train with poor fixes at a stop asks for no new route", () =
     const fix = moving ? { accuracyM: 20, speedMps: 12 } : { accuracyM: 900 + s, speedMps: 0 };
     const p = locate(track, position, legIndex, fix.speedMps, fix.accuracyM);
     legIndex = p.legIndex;
-    since = offRouteSince(since, track, p, now, fix);
+    off = offRouteAfter(off, track, p, now, fix);
     assert.equal(legIndex, 1, `still on the train after ${s} s`);
-    assert.equal(rerouteDue(since, r, now), false, `no new route after ${s} s`);
+    assert.equal(rerouteDue(off, r, now), false, `no new route after ${s} s`);
   }
 });
 
@@ -249,38 +252,83 @@ test("past the planned arrival with no fresh fix, a late train is still being ri
 test("off the route in a station, with poor fixes: a new route all the same when it is off by more than the error", () => {
   const track = ride();
   const far = locate(track, at(13.005, 0.0033), 0); // about 370 m off
-  // 80 m out, 370 m off: off for sure.
+  // 80 m out, 370 m off: off for sure, and by more than 150 m beyond the error, so after 5 s.
   assert.equal(offRouteSince(null, track, far, T0, { accuracyM: 80 }), T0);
-  const since = offRouteSince(T0, track, far, T0 + 20_000, { accuracyM: 80 });
-  assert.equal(rerouteDue(since, { count: 0, lastAt: 0, inFlight: false }, T0 + 20_000), true);
+  const off = offRouteAfter(offRouteAfter(ON_ROUTE, track, far, T0, { accuracyM: 80 }), track, far, T0 + 5000, { accuracyM: 80 });
+  assert.deepEqual(off, { since: T0, farSince: T0 });
+  assert.equal(rerouteDue(off, { lastAt: 0, inFlight: false, noneLeft: false }, T0 + 5000), true);
   // 100 m off with a 300 m error says nothing.
   const near = locate(track, at(13.005, 0.0009), 0);
   assert.equal(offRouteSince(null, track, near, T0, { accuracyM: 300 }), null);
 });
 
-test("off the route with the new routes used up: the note says so", () => {
-  assert.equal(offRouteText(360, { count: 2 }), "You are 360 m off the route");
-  assert.equal(offRouteText(360, { count: MAX_REROUTES }), "You are 360 m off the route. No new routes left on this trip (5 used)");
+test("off the route: the banner says a new route is coming, or why none comes", () => {
+  const ok = { noneLeft: false };
+  assert.equal(offRouteText(ok), "Finding a new route…");
+  assert.equal(offRouteText(ok, true), "Couldn't find a new route");
+  // Our server's daily routes are used up (owner, 2026-11-28: no limit per trip any more).
+  assert.equal(offRouteText({ noneLeft: true }), "No new routes available today");
 });
 
-test("a new route only after 20 s off the route", () => {
-  const fresh: Reroutes = { count: 0, lastAt: 0, inFlight: false };
-  assert.equal(rerouteDue(T0, fresh, T0 + 19_999), false);
-  assert.equal(rerouteDue(T0, fresh, T0 + 20_000), true);
-  assert.equal(rerouteDue(null, fresh, T0 + 60_000), false);
+const RIDING: Reroutes = { lastAt: 0, inFlight: false, noneLeft: false };
+const offFor = (since: number | null, farSince: number | null = null): OffRoute => ({ since, farSince });
+
+test("a new route after 15 s more than 60 m off the route", () => {
+  assert.equal(rerouteDue(offFor(T0), RIDING, T0 + 14_999), false);
+  assert.equal(rerouteDue(offFor(T0), RIDING, T0 + 15_000), true);
+  assert.equal(rerouteDue(ON_ROUTE, RIDING, T0 + 60_000), false);
 });
 
-test("at most one new route a minute, five a trip, and never two at once", () => {
-  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 59_999), false);
-  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 60_000), true);
-  assert.equal(mayReroute({ count: MAX_REROUTES, lastAt: 0, inFlight: false }, T0), false);
-  assert.equal(mayReroute({ count: 0, lastAt: 0, inFlight: true }, T0), false);
+test("a clear wrong turn: more than 150 m off for 5 s is enough", () => {
+  const track = ride();
+  const wrongTurn = locate(track, at(13.005, 0.0018), 0); // about 200 m off
+  const slightly = locate(track, at(13.005, 0.0009), 0); // about 100 m off
+  let off = offRouteAfter(ON_ROUTE, track, wrongTurn, T0, { accuracyM: 10, speedMps: 5 });
+  off = offRouteAfter(off, track, wrongTurn, T0 + 5000, { accuracyM: 10, speedMps: 5 });
+  assert.deepEqual(off, { since: T0, farSince: T0 });
+  assert.equal(rerouteDue(off, RIDING, T0 + 4999), false);
+  assert.equal(rerouteDue(off, RIDING, T0 + 5000), true);
+  // Back to 100 m off: only the 60 m rule, so 15 s from the start.
+  off = offRouteAfter(off, track, slightly, T0 + 6000, { accuracyM: 10, speedMps: 5 });
+  assert.deepEqual(off, { since: T0, farSince: null });
+  assert.equal(rerouteDue(off, RIDING, T0 + 14_000), false);
+  assert.equal(rerouteDue(off, RIDING, T0 + 15_000), true);
+  // An imprecise fix counts only beyond its error: 200 m off with 80 m of error is 120 m, not far.
+  assert.deepEqual(offRouteAfter(ON_ROUTE, track, wrongTurn, T0, { accuracyM: 80 }), { since: T0, farSince: null });
 });
 
-test("tapping New route skips the minute's wait but not the limit of five", () => {
-  assert.equal(mayReroute({ count: 1, lastAt: T0, inFlight: false }, T0 + 5000, true), true);
-  assert.equal(mayReroute({ count: MAX_REROUTES, lastAt: 0, inFlight: false }, T0, true), false);
-  assert.equal(mayReroute({ count: 1, lastAt: 0, inFlight: true }, T0, true), false);
+test("one new route every 30 s at most, as many as the day's limit allows, never two at once", () => {
+  assert.equal(mayReroute({ ...RIDING, lastAt: T0 }, T0 + 29_999), false);
+  assert.equal(mayReroute({ ...RIDING, lastAt: T0 }, T0 + 30_000), true);
+  // No limit per trip: the twentieth is as allowed as the first.
+  assert.equal(mayReroute({ ...RIDING, lastAt: T0 + 20 * 30_000 }, T0 + 21 * 30_000), true);
+  assert.equal(mayReroute({ ...RIDING, noneLeft: true }, T0), false);
+  assert.equal(mayReroute({ ...RIDING, inFlight: true }, T0), false);
+  assert.equal(rerouteDue(offFor(T0, T0), { ...RIDING, noneLeft: true }, T0 + 60_000), false);
+});
+
+test("tapping New route skips the 30 s wait but not the day's limit", () => {
+  assert.equal(mayReroute({ ...RIDING, lastAt: T0 }, T0 + 5000, true), true);
+  assert.equal(mayReroute({ ...RIDING, noneLeft: true }, T0, true), false);
+  assert.equal(mayReroute({ ...RIDING, inFlight: true }, T0, true), false);
+});
+
+test("far off the route near its end: no fake arrival, what is left goes straight to the end", () => {
+  // The last bike leg ends at 13.06. The rider is 13.055 and 400 m north: projecting snaps to the end.
+  const track = ride();
+  const position = at(13.059, 0.0036);
+  const p = locate(track, position, 2, 4, 10);
+  assert.equal(p.legIndex, 2);
+  assert.ok(p.offRouteM > 350);
+  const shown = offRouteProgress(track, p, position);
+  assert.equal(shown.nextStep, undefined);
+  assert.ok(Math.abs(shown.remainingLegM - distanceM(position, at(13.06))) < 1);
+  assert.ok(remainingDistanceM(track, shown) > 350);
+  // Minutes from that straight line at the leg's pace, not "Under a minute".
+  const countdown = nextCountdown(track, shown, T0 + 25 * MIN, FRESH);
+  assert.equal(countdown.kind, "to-destination");
+  assert.ok(countdown.minutes >= 1);
+  assert.ok(estimateArrival(track, shown, T0 + 25 * MIN).atMs > T0 + 25 * MIN + 60_000);
 });
 
 // ---- Arrival estimate
