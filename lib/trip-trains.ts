@@ -1,10 +1,11 @@
 // Trip mode with any train that goes straight to the same get-off station (lib/other-trains.ts):
 // another train leaving earlier while the rider waits, the train actually boarded, one to take
 // when the planned train is cancelled or missed, and the next one when it never came. The list
-// comes from one BVG call per train, near its station; this file is the part without network.
+// comes from bounded BVG calls near each station; this file is the part without network.
 
 import type { Leg, OtherTrain } from "./contract";
 import { formatClock } from "./format";
+import { compareOtherTrains, otherTrainKey } from "./other-trains";
 import { lineKey } from "./train-status";
 
 /** Our planned departure and the BVG's must be this close to be the same train (as in train-status.ts). */
@@ -25,8 +26,6 @@ const fitsMoveOff = (leftMs: number, movedAtMs: number) =>
 
 const departs = (t: OtherTrain) => Date.parse(t.time);
 const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
-/** The first to arrive, then the first to leave. */
-const byArrival = (a: OtherTrain, b: OtherTrain) => arrives(a) - arrives(b) || departs(a) - departs(b);
 
 /** Whether this train of the list is the planned one: same line, same planned minute. */
 export function isOurTrain(leg: Leg, train: OtherTrain): boolean {
@@ -48,7 +47,7 @@ const takeable = (t: OtherTrain, fromMs: number) => !t.cancelled && departs(t) >
 /** Waiting for the planned train: another one leaving before it, the first to arrive. */
 export function earlierTrain(leg: Leg, trains: OtherTrain[], nowMs: number): OtherTrain | null {
   const ours = ourDepartureMs(leg, trains);
-  return trains.filter((t) => !isOurTrain(leg, t) && takeable(t, nowMs) && departs(t) < ours).sort(byArrival)[0] ?? null;
+  return trains.filter((t) => !isOurTrain(leg, t) && takeable(t, nowMs) && departs(t) < ours).sort(compareOtherTrains)[0] ?? null;
 }
 
 /**
@@ -56,7 +55,7 @@ export function earlierTrain(leg: Leg, trains: OtherTrain[], nowMs: number): Oth
  * one counts too (a late train still on its way), unless `notOurs` (cancelled, or missed).
  */
 export function nextTrain(leg: Leg, trains: OtherTrain[], fromMs: number, notOurs = false): OtherTrain | null {
-  return trains.filter((t) => takeable(t, fromMs) && !(notOurs && isOurTrain(leg, t))).sort(byArrival)[0] ?? null;
+  return trains.filter((t) => takeable(t, fromMs) && !(notOurs && isOurTrain(leg, t))).sort(compareOtherTrains)[0] ?? null;
 }
 
 /** A train boarded instead of ours is chosen from where the rider is only when ours is this late, or more, to get there. */
@@ -114,9 +113,8 @@ export function trainsAskDue(asked: TrainsAsked | undefined, toCome: number | nu
 
 /** The list after asking again: the new answer for the trains it has, the old one for those gone from it (one may be boarded). */
 export function mergeTrains(known: OtherTrain[], fresh: OtherTrain[]): OtherTrain[] {
-  const key = (t: OtherTrain) => `${lineKey(t.line)}@${Date.parse(t.scheduledTime)}`;
-  const fresher = new Set(fresh.map(key));
-  return [...known.filter((t) => !fresher.has(key(t))), ...fresh].sort(byArrival);
+  const fresher = new Set(fresh.map(otherTrainKey));
+  return [...known.filter((t) => !fresher.has(otherTrainKey(t))), ...fresh].sort(compareOtherTrains);
 }
 
 /**

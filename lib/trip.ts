@@ -2,7 +2,6 @@
 // Everything here runs on the device; positions are never sent anywhere.
 
 import type { Itinerary, Leg, Step } from "./contract";
-import { formatDistance } from "./format";
 import { cumulativeDistances, distanceM, nearestIndex, projectOnLine, type LonLat } from "./geo";
 
 /** Within this distance of the current leg we don't look at other legs (avoids jumping to a train line next to the bike path). */

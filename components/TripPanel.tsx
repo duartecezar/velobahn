@@ -235,7 +235,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // What the BVG said about each train asked about near its station, for its platform.
   const [checks, setChecks] = useState<ReadonlyMap<string, TrainCheck>>(new Map());
   // The trains that go straight to each train leg's get-off station (lib/trip-trains.ts), from
-  // one BVG call per train on this trip: near its station, or once it was missed.
+  // bounded BVG calls per train on this trip: near its station, or once it was missed.
   const [trainsTo, setTrainsTo] = useState<ReadonlyMap<string, OtherTrain[]>>(new Map());
   const trainsAskedRef = useRef(new Map<string, TrainsAsked>());
   // When the rider moved off each train's platform, to tell which train they boarded.

@@ -52,6 +52,15 @@ export interface BvgJourney {
   }[];
 }
 
+/** One departure, shared by the parsed list and later trip refreshes. */
+export const otherTrainKey = (t: OtherTrain) => `${lineKey(t.line)}@${Date.parse(t.scheduledTime)}`;
+
+/** The first to arrive, then the first to leave; an unknown arrival comes last. */
+export function compareOtherTrains(a: OtherTrain, b: OtherTrain): number {
+  const arrival = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
+  return arrival(a) - arrival(b) || Date.parse(a.time) - Date.parse(b.time);
+}
+
 /**
  * The BVG's journeys as trains: one train each, the whole way with no change and no walk, of an
  * S-Bahn, U-Bahn or regional line, our own line included (trip mode takes any of them). Sorted
@@ -81,11 +90,10 @@ export function otherTrainsOf(journeys: BvgJourney[]): OtherTrain[] {
       ...(platform?.was ? { scheduledTrack: platform.was } : {}),
       cancelled,
     };
-    trains.set(`${lineKey(line)}@${Date.parse(plannedDeparture)}`, train);
+    trains.set(otherTrainKey(train), train);
   }
   // A cancelled train arrives nowhere: after the others.
-  const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
-  return [...trains.values()].sort((a, b) => arrives(a) - arrives(b) || Date.parse(a.time) - Date.parse(b.time));
+  return [...trains.values()].sort(compareOtherTrains);
 }
 
 /**
