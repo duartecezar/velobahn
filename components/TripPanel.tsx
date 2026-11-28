@@ -14,6 +14,7 @@ import { rerouteOption } from "@/lib/profiles";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
   cancelledText,
+  cancelledWarning,
   earlierTrain,
   isOurTrain,
   mergeTrains,
@@ -613,7 +614,12 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     if (boarded) setBoardedOn((map) => (map.has(boarded.key) ? map : new Map(map).set(boarded.key, boarded.train)));
   }, [boarded?.key, boarded?.train]);
   const afterMissed = missedNow ? nextTrain(missedNow, trainsFor(missedNow), arrival?.missedReachMs ?? now, true) : null;
-  const insteadOfCancelled = trainCancelled && cancelledTrain ? nextTrain(cancelledTrain, trainsFor(cancelledTrain), now, true) : null;
+  // Once the rider has left on a train, any train, the warning has done its job: that train's banner instead.
+  const cancelledKey = cancelledTrain ? trainKey(cancelledTrain) : "";
+  const warnCancelled =
+    trainCancelled &&
+    cancelledWarning(true, movedAt.get(cancelledKey), boardedOn.get(cancelledKey) ?? (boarded?.key === cancelledKey ? boarded.train : null));
+  const insteadOfCancelled = warnCancelled && cancelledTrain ? nextTrain(cancelledTrain, trainsFor(cancelledTrain), now, true) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - now) / 60_000));
   const kmLeft = (shown ? remainingDistanceM(track, shown) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
@@ -621,8 +627,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
 
   return (
     <>
-      <section className={`trip-banner moment-${trainCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
-        {trainCancelled && cancelledTrain && (
+      <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
+        {warnCancelled && cancelledTrain && (
           <p className="trip-cancelled" role="alert">
             {insteadOfCancelled
               ? cancelledText(cancelledTrain, insteadOfCancelled)
@@ -688,7 +694,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           </div>
         </div>
         <div className="trip-actions">
-          {(offRoute || missed || trainCancelled) && canReroute && (
+          {(offRoute || missed || warnCancelled) && canReroute && (
             <button
               type="button"
               className="pill"

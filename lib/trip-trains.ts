@@ -183,6 +183,15 @@ export function trainTaken(
   return on ? otherTrainBoarded(leg, trains, nowMs, on) : null;
 }
 
+/**
+ * Whether the red warning about our cancelled train, with New route, still shows: only until the
+ * rider leaves on a train, any train, by the boarding detection (moved off the platform, or found
+ * on one). From then on the banner is that train's (owner, 2026-11-28).
+ */
+export function cancelledWarning(cancelled: boolean, movedAtMs: number | undefined, boarded: OtherTrain | null | undefined): boolean {
+  return cancelled && movedAtMs === undefined && !boarded;
+}
+
 const minutesText = (ms: number) => (ms <= 0 ? "now" : `in ${Math.max(1, Math.round(ms / 60_000))} min`);
 
 /** Under the waiting banner: "or S5 in 2 min · Pl. 3 · arr. 10:07". */

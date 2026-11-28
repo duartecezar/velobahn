@@ -9,7 +9,7 @@ import type { Itinerary, Leg } from "../lib/contract";
 import { cumulativeDistances, type LonLat } from "../lib/geo";
 import { otherTrainsOf, type BvgJourney } from "../lib/other-trains";
 import { buildTrack, estimateArrival, locate, movedOffOnTrain, tripMoment, type Progress } from "../lib/trip";
-import { boardedTrain, otherTrainBoarded, isOurTrain } from "../lib/trip-trains";
+import { boardedTrain, cancelledWarning, otherTrainBoarded, isOurTrain, trainTaken } from "../lib/trip-trains";
 
 const recorded = JSON.parse(readFileSync(new URL("./data/journeys-baumschulenweg-adlershof.json", import.meta.url), "utf8")) as {
   journeys: BvgJourney[];
@@ -150,4 +150,33 @@ test("no fix on the platform at all: on the line at 09:59, before the S9 has lef
   assert.equal(boarded?.line, "S8");
   // Once the S9 has left, where the rider is says nothing for sure: the trip keeps what it knew.
   assert.equal(otherTrainBoarded(s9, trains, clock("10:02:00"), { alongM: last.alongM, lengthM, stationM: 400 }), null);
+});
+
+test("the S9 cancelled and the S85 boarded instead: no red warning and no New route on board", () => {
+  // As the BVG lists a cancelled train: no arrival.
+  const withCancelled = trains.map((t) => (isOurTrain(s9, t) ? { ...t, cancelled: true, arrival: undefined } : t));
+  const s85 = withCancelled.find((t) => t.line === "S85")!;
+  assert.equal(s85.time, "2026-12-04T10:08:00+01:00");
+  // On the platform, 200 m along, until the S85 leaves at 10:08; then 15 m/s along the line.
+  let before: Progress | null = locate(track, onLine(200), 0, 0, 10);
+  let legIndex = before.legIndex;
+  let movedAt: number | undefined;
+  for (let ms = clock("10:07:00"); ms <= clock("10:09:00"); ms += 5000) {
+    const t = (ms - clock("10:08:00")) / 1000;
+    const speed = t <= 0 ? 0 : 15;
+    const p = locate(track, onLine(t <= 0 ? 200 : 200 + 15 * t), legIndex, speed, 10);
+    legIndex = p.legIndex;
+    // Still on the platform: the warning stands, with the train to take instead.
+    if (movedAt === undefined) assert.equal(cancelledWarning(true, undefined, null), true);
+    if (movedAt === undefined && movedOffOnTrain(track, before, p, speed)) movedAt = ms;
+    before = p;
+  }
+  assert.ok(movedAt !== undefined);
+  const boarded = trainTaken(s9, withCancelled, movedAt, clock("10:09:00"), null);
+  assert.equal(boarded?.line, "S85");
+  // Left on a train: the warning, and its New route, are gone; the banner is the S85's.
+  assert.equal(cancelledWarning(true, movedAt, boarded), false);
+  // Found on a train by position only, the same.
+  assert.equal(cancelledWarning(true, undefined, boarded), false);
+  assert.equal(cancelledWarning(false, undefined, null), false);
 });
