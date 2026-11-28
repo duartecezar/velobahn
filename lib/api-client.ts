@@ -167,10 +167,10 @@ const OTHER_TRAINS_WAIT_MS = 12_000;
 /**
  * Other trains from a train leg's boarding station to its get-off station, by the BVG (through
  * our server), for an opened leg. Never throws: a failure, a slow answer or the day's limit is
- * an empty list, and the leg shows no such section. `fromNow`: the trip's question, from 5 min
- * before now or the planned train, whichever is earlier: a train boarded before ours is in it.
+ * an empty list, and the leg shows no such section. `fromMs`: the trip's question, from its own
+ * time (lib/other-trains.ts, OTHER_TRAINS_FROM_MS).
  */
-export async function otherTrains(leg: Leg, fromNow = false): Promise<OtherTrain[]> {
+export async function otherTrains(leg: Leg, fromMs?: number): Promise<OtherTrain[]> {
   const product = bvgProduct(leg.transitMode);
   if (USE_MOCK || !product || !wantsOtherTrains(leg)) return [];
   const planned = Date.parse(leg.scheduledStartTime ?? leg.startTime);
@@ -179,7 +179,7 @@ export async function otherTrains(leg: Leg, fromNow = false): Promise<OtherTrain
     fromName: leg.from.name,
     to: `${leg.to.lat},${leg.to.lon}`,
     toName: leg.to.name,
-    time: new Date(fromNow ? Math.min(Date.now(), planned) - OTHER_TRAINS_FROM_MS : Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
+    time: new Date(fromMs ?? Math.max(Date.now(), planned - OTHER_TRAINS_FROM_MS)).toISOString(),
     product,
   });
   try {

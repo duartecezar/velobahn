@@ -8,7 +8,7 @@ import type { LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours } from "@/lib/station-detour";
-import { wantsOtherTrains } from "@/lib/other-trains";
+import { OTHER_TRAINS_FROM_MS, wantsOtherTrains } from "@/lib/other-trains";
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
@@ -16,11 +16,17 @@ import {
   boardedTrain,
   cancelledText,
   earlierTrain,
-  earlierTrainBoarded,
   isOurTrain,
+  mergeTrains,
   missedText,
   nextTrain,
   orTrainText,
+  otherTrainBoarded,
+  ourTrainGone,
+  rolledOnTrain,
+  trainsAskDue,
+  trainsToCome,
+  type TrainsAsked,
 } from "@/lib/trip-trains";
 import {
   atDestination,
@@ -68,9 +74,8 @@ const DETOUR_NOTE_MS = 20_000;
 /** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
 const FRESH_FIX_MS = 30_000;
 const FRESH_FIX_M = 150;
-/** The trains to a get-off station: asked again after an empty answer, this long apart, this many times in all. */
-const TRAINS_RETRY_MS = 30_000;
-const TRAINS_TRIES = 3;
+/** A reroute's search gives up after this: one stuck on a poor connection would block every later one. */
+const REROUTE_WAIT_MS = 40_000;
 
 interface Props {
   itinerary: Itinerary;
@@ -233,7 +238,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // The trains that go straight to each train leg's get-off station (lib/trip-trains.ts), from
   // one BVG call per train on this trip: near its station, or once it was missed.
   const [trainsTo, setTrainsTo] = useState<ReadonlyMap<string, OtherTrain[]>>(new Map());
-  const trainsAskedRef = useRef(new Map<string, { tries: number; atMs: number; answered: boolean }>());
+  const trainsAskedRef = useRef(new Map<string, TrainsAsked>());
   // When the rider moved off each train's platform, to tell which train they boarded.
   const [movedAt, setMovedAt] = useState<ReadonlyMap<string, number>>(new Map());
   // Another train than planned, once known to be the one boarded: kept, so it doesn't flip back.
@@ -262,21 +267,25 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   }, [track]);
 
   /**
-   * The trains to a train leg's get-off station, from now: asked once per train on this trip, and
-   * again (30 s apart, three times at most) while the BVG answers nothing.
+   * The trains to a train leg's get-off station: asked once per train on this trip, again after an
+   * empty answer, and while the rider lets trains go and fewer than 2 are left to come
+   * (lib/trip-trains.ts, trainsAskDue). The first list starts 5 min before now or the planned
+   * train, whichever is earlier; a later one 5 min before now. Each answer is added to the list.
    */
-  function askTrainsTo(train: Leg) {
+  function askTrainsTo(train: Leg, waiting = false) {
     const key = trainKey(train);
+    if (!wantsOtherTrains(train)) return;
+    const known = trainsTo.get(key);
+    // A list in hand is only refreshed for a rider still waiting at the station.
+    if (known && !waiting) return;
+    const nowMs = Date.now();
+    if (!trainsAskDue(trainsAskedRef.current.get(key), known ? trainsToCome(known, nowMs) : null, nowMs)) return;
     const asked = trainsAskedRef.current.get(key);
-    if (!wantsOtherTrains(train) || asked?.answered || (asked && (asked.tries >= TRAINS_TRIES || Date.now() - asked.atMs < TRAINS_RETRY_MS))) {
-      return;
-    }
-    const attempt = { tries: (asked?.tries ?? 0) + 1, atMs: Date.now(), answered: false };
-    trainsAskedRef.current.set(key, attempt);
-    void askOtherTrains(train, true).then((trains) => {
+    trainsAskedRef.current.set(key, { asks: (asked?.asks ?? 0) + 1, lastMs: nowMs });
+    const fromMs = (known ? nowMs : Math.min(nowMs, Date.parse(train.startTime))) - OTHER_TRAINS_FROM_MS;
+    void askOtherTrains(train, fromMs).then((trains) => {
       if (endedRef.current || trains.length === 0) return;
-      attempt.answered = true;
-      setTrainsTo((map) => new Map(map).set(key, trains));
+      setTrainsTo((map) => new Map(map).set(key, mergeTrains(map.get(key) ?? [], trains)));
     });
   }
 
@@ -332,7 +341,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       const { destination: to } = latest.current;
       // A ride without trains stays without them: "Bike only" doesn't turn into a train ride.
       const bikeOnly = !latest.current.itinerary.legs.some((l) => l.mode === "TRANSIT");
-      const res = await plan({ from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon }, ...(bikeOnly ? { bikeOnly } : {}) });
+      const res = await plan(
+        { from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon }, ...(bikeOnly ? { bikeOnly } : {}) },
+        AbortSignal.timeout(REROUTE_WAIT_MS),
+      );
       // Riding there when that is about as fast; never a short train hop another option comes close to.
       const next = rerouteOption(res.itineraries);
       if (!next) throw new Error("no route");
@@ -499,10 +511,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     const trains = trainsFor(train);
     const oursCancelled =
       (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) || trains.some((t) => t.cancelled && isOurTrain(train, t));
-    // Still on the platform a minute after the planned time, or the train is cancelled: the next
-    // train to the same get-off station, which may be ours, late.
-    const overdue = now >= moment.startMs + MISSED_AFTER_MS;
-    const next = overdue || oursCancelled ? nextTrain(train, trains, now, oursCancelled) : null;
+    // Ours cancelled: the first to arrive at the same get-off station, as the red banner says. Ours
+    // gone without the rider: the next to leave for it, then the next, until they leave on one.
+    const gone = oursCancelled || ourTrainGone(train, trains, now);
+    const next = oursCancelled ? nextTrain(train, trains, now, true) : rolledOnTrain(train, trains, now);
     if (next && !isOurTrain(train, next)) {
       const leavesMs = Date.parse(next.time);
       const minutes = Math.ceil((leavesMs - now) / 60_000);
@@ -515,8 +527,10 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       pulse = minutes <= 1;
       if (next.arrival) trainEndMs = Date.parse(next.arrival);
     } else {
-      // Ours, late by the BVG: its live time.
-      const startMs = next ? Date.parse(next.time) : moment.startMs;
+      // Ours, late by the BVG: its live time and arrival.
+      const ours = trains.find((t) => isOurTrain(train, t));
+      const startMs = ours && !gone ? Date.parse(ours.time) : moment.startMs;
+      if (ours?.arrival && !gone) trainEndMs = Date.parse(ours.arrival);
       const minutes = Math.ceil((startMs - now) / 60_000);
       icon = <LineBadge line={train} />;
       big = minutes > 1 ? `Train in ${minutes} min` : now < startMs ? "Train arriving" : "Train due now";
@@ -524,7 +538,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       if (now >= moment.startMs) small = `Planned ${formatClock(train.startTime)} · ${small}`;
       platform = platformFor(train);
       pulse = minutes <= 1;
-      const earlier = overdue ? null : earlierTrain(train, trains, now);
+      const earlier = gone ? null : earlierTrain(train, trains, now);
       if (earlier) orTrain = orTrainText(earlier, now);
     }
   } else if (moment.kind === "on-train") {
@@ -540,12 +554,12 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       fix!.accuracyM <= PRECISE_FIX_M &&
       progress.alongM > STATION_LENGTH_M &&
       (gps.speedMps ?? 0) > ON_TRAIN_MPS
-        ? { alongM: progress.alongM, lengthM: track.legs[progress.legIndex].lengthM }
+        ? { alongM: progress.alongM, lengthM: track.legs[progress.legIndex].lengthM, stationM: STATION_LENGTH_M }
         : null;
     const other =
       boardedOn.get(key) ??
       (moved === undefined ? null : boardedTrain(train, trains, moved)) ??
-      (onLine ? earlierTrainBoarded(train, trains, now, onLine) : null);
+      (onLine ? otherTrainBoarded(train, trains, now, onLine) : null);
     if (other) boarded = { key, train: other };
     icon = other ? badgeOf(other) : <LineBadge line={train} />;
     if (other?.arrival) trainEndMs = Date.parse(other.arrival);
@@ -581,11 +595,13 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // Missed a train on the way to its station: which trains go there instead.
   const missedNow = arrival?.missed && now > Date.parse(arrival.missed.startTime) + MISSED_AFTER_MS ? arrival.missed : null;
   // Waiting for a train, on it, or having missed it: the trains to its get-off station, asked
-  // again while the BVG has answered nothing (askTrainsTo spaces the tries).
+  // again while the BVG has answered nothing, or while waiting with few left (askTrainsTo spaces the asks).
   const trainsWanted = moment.kind === "waiting" || moment.kind === "on-train" ? moment.leg : missedNow;
   useEffect(() => {
-    if (trainsWanted) askTrainsTo(trainsWanted);
+    if (trainsWanted) askTrainsTo(trainsWanted, moment.kind === "waiting");
   }, [trainsWanted, now]);
+  // At the station the next train is the one to take: no "You missed", no New route.
+  const missed = moment.kind === "waiting" ? undefined : arrival?.missed;
   useEffect(() => {
     if (boarded) setBoardedOn((map) => (map.has(boarded.key) ? map : new Map(map).set(boarded.key, boarded.train)));
   }, [boarded?.key, boarded?.train]);
@@ -631,15 +647,15 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
         {reroute.kind === "found" && <p className="trip-note">New route</p>}
         {reroute.kind === "failed" && !offRoute && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
-        {arrival?.missed && reroute.kind === "idle" && (
+        {missed && reroute.kind === "idle" && (
           <p className="trip-note warn">
             {/* Once it has left by the timetable, say so, with the next train to the same station when the BVG knows one. */}
             {missedNow && afterMissed ? (
               missedText(missedNow, afterMissed)
             ) : (
               <>
-                {missedNow ? "You missed" : "You may miss"} the {arrival.missed.lineName ?? "train"} at{" "}
-                {formatClock(arrival.missed.startTime)}
+                {missedNow ? "You missed" : "You may miss"} the {missed.lineName ?? "train"} at{" "}
+                {formatClock(missed.startTime)}
               </>
             )}
           </p>
@@ -665,7 +681,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           </div>
         </div>
         <div className="trip-actions">
-          {(offRoute || arrival?.missed || trainCancelled) && canReroute && (
+          {(offRoute || missed || trainCancelled) && canReroute && (
             <button
               type="button"
               className="pill"

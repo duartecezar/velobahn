@@ -1,0 +1,106 @@
+{
+  "journeys": [
+    {
+      "legs": [
+        {
+          "direction": "S Erkner Bhf",
+          "departure": "2026-12-04T16:10:00+01:00",
+          "plannedDeparture": "2026-12-04T16:10:00+01:00",
+          "arrival": "2026-12-04T16:21:00+01:00",
+          "plannedArrival": "2026-12-04T16:21:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S3",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Ahrensfelde Bhf (Berlin)",
+          "departure": "2026-12-04T16:13:00+01:00",
+          "plannedDeparture": "2026-12-04T16:13:00+01:00",
+          "arrival": "2026-12-04T16:23:00+01:00",
+          "plannedArrival": "2026-12-04T16:23:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S7",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Hoppegarten",
+          "departure": "2026-12-04T16:15:00+01:00",
+          "plannedDeparture": "2026-12-04T16:15:00+01:00",
+          "arrival": "2026-12-04T16:26:00+01:00",
+          "plannedArrival": "2026-12-04T16:26:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S5",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Erkner Bhf",
+          "departure": "2026-12-04T16:18:00+01:00",
+          "plannedDeparture": "2026-12-04T16:18:00+01:00",
+          "arrival": "2026-12-04T16:31:00+01:00",
+          "plannedArrival": "2026-12-04T16:31:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S3",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Ahrensfelde Bhf (Berlin)",
+          "departure": "2026-12-04T16:23:00+01:00",
+          "plannedDeparture": "2026-12-04T16:23:00+01:00",
+          "arrival": "2026-12-04T16:33:00+01:00",
+          "plannedArrival": "2026-12-04T16:33:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S7",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Strausberg Nord",
+          "departure": "2026-12-04T16:25:00+01:00",
+          "plannedDeparture": "2026-12-04T16:25:00+01:00",
+          "arrival": "2026-12-04T16:36:00+01:00",
+          "plannedArrival": "2026-12-04T16:36:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S5",
+            "product": "suburban"
+          }
+        }
+      ]
+    }
+  ]
+}

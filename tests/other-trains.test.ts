@@ -152,28 +152,28 @@ test("the cache: one call per leg in two minutes, and an empty list when the cal
 
 test("the cache keeps no empty answer, and keeps the trip's question apart", async () => {
   let asked = 0;
-  const fromNow: boolean[] = [];
+  const from: (number | undefined)[] = [];
   let answer: OtherTrain[] = [];
   const ask = otherTrainsAsker(
-    async (_leg, now) => {
+    async (_leg, fromMs) => {
       asked++;
-      fromNow.push(now);
+      from.push(fromMs);
       return answer;
     },
     () => 0,
   );
   const s7 = leg("SUBURBAN");
   // The BVG answered nothing (slow, or down): the next call asks again, and is kept once it answers.
-  assert.deepEqual(await ask(s7, true), []);
+  assert.deepEqual(await ask(s7, 1000), []);
   await Promise.resolve();
   answer = otherTrainsOf(recorded.journeys);
-  assert.equal((await ask(s7, true)).length, answer.length);
-  await ask(s7, true);
+  assert.equal((await ask(s7, 1000)).length, answer.length);
+  await ask(s7, 1000);
   assert.equal(asked, 2);
   // The planner's question for the same leg is another one.
   await ask(s7);
   assert.equal(asked, 3);
-  assert.deepEqual(fromNow, [true, true, false]);
+  assert.deepEqual(from, [1000, 1000, undefined]);
 });
 
 test("through our server: the leg's stations, and nothing on any trouble", async (t) => {
@@ -191,11 +191,10 @@ test("through our server: the leg's stations, and nothing on any trouble", async
   assert.equal(params.get("toName"), "S+U Alexanderplatz");
   // Five minutes before the planned train, as for the "Next" list.
   assert.equal(Date.parse(params.get("time")!), Date.parse(s7.startTime) - 5 * 60_000);
-  // During a trip, from 5 min before now when that is earlier: an earlier train is in the list.
-  const before = Date.now();
-  await otherTrains(s7, true);
-  const tripTime = Date.parse(new URL(urls[1], "http://localhost").searchParams.get("time")!);
-  assert.ok(tripTime >= before - 5 * 60_000 && tripTime <= Date.now() - 5 * 60_000);
+  // During a trip, from the trip's own time (5 min before now, say): an earlier train is in the list.
+  const fromMs = Date.now() - 5 * 60_000;
+  await otherTrains(s7, fromMs);
+  assert.equal(Date.parse(new URL(urls[1], "http://localhost").searchParams.get("time")!), fromMs);
   urls.pop();
   // A tram is never asked about.
   assert.deepEqual(await otherTrains(leg("TRAM")), []);
