@@ -278,7 +278,8 @@ function legAtTime(track: Track, nowMs: number): number {
   return i === -1 ? track.legs.length - 1 : i;
 }
 
-export function tripMoment(track: Track, progress: Progress | null, nowMs: number, gps: Gps): Moment {
+/** `trainEndMs` is the known arrival of the train actually boarded, including in a tunnel. */
+export function tripMoment(track: Track, progress: Progress | null, nowMs: number, gps: Gps, trainEndMs?: number): Moment {
   const byTime = legAtTime(track, nowMs);
   // Progress only moves forward, so without a fresh fix the timetable can move it on, never back.
   // Nor off a train: inside one the fix is often poor, and a late train is still being ridden
@@ -300,16 +301,15 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   }
 
   const startMs = Date.parse(leg.startTime);
-  const endMs = Date.parse(leg.endTime);
+  const endMs = trainEndMs ?? Date.parse(leg.endTime);
   // A late train: standing at the boarding station, the rider is still waiting for it. On the
   // platform itself, still waiting however late: only moving off puts the rider on a train.
   const standing = along !== null && along.alongM <= STATION_LENGTH_M && (gps.speedMps ?? 0) < STANDING_MPS;
   const onPlatform = along !== null && along.alongM <= AT_STOP_M && (gps.speedMps ?? 0) < ON_TRAIN_MPS;
-  if (
-    along
-      ? onPlatform || standing || (along.alongM <= STATION_LENGTH_M && nowMs < startMs && (gps.speedMps ?? 0) <= ON_TRAIN_MPS)
-      : nowMs < startMs
-  ) {
+  const waiting = along
+    ? onPlatform || standing || (along.alongM <= STATION_LENGTH_M && nowMs < startMs && (gps.speedMps ?? 0) <= ON_TRAIN_MPS)
+    : nowMs < startMs;
+  if (trainEndMs === undefined && waiting) {
     return { kind: "waiting", leg, startMs };
   }
 
@@ -318,17 +318,21 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   const stopMs = (i: number) => Date.parse(stops[i].departure ?? stops[i].arrival ?? "");
   const passed = along
     ? current.stopAlongM.filter((m) => m < along.alongM - PAST_STOP_M).length
-    : stops.filter((_, i) => stopMs(i) <= nowMs).length;
-  const arrivalMs = trainArrivalMs(track, index, progress, nowMs, gps);
+    : trainEndMs === undefined
+      ? stops.filter((_, i) => stopMs(i) <= nowMs).length
+      : 0;
+  // Another train's intermediate stop times are unknown; only position can count its stops.
+  const stopsKnown = stops.length > 0 && (along !== null || trainEndMs === undefined);
+  const arrivalMs = trainEndMs ?? trainArrivalMs(track, index, progress, nowMs, gps);
   const remainingM = along ? current.lengthM - along.alongM : null;
-  const lastStopLeft = stops.length > 0 && passed >= stops.length;
+  const lastStopLeft = stopsKnown && passed >= stops.length;
   if (nowMs >= arrivalMs - GET_OFF_BEFORE_MS || lastStopLeft || (remainingM !== null && remainingM <= GET_OFF_WITHIN_M)) {
     return { kind: "get-off", leg, here: nowMs >= endMs || (remainingM !== null && remainingM <= STATION_LENGTH_M / 2) };
   }
   return {
     kind: "on-train",
     leg,
-    stopsLeft: stops.length > 0 ? stops.length - passed + 1 : null,
+    stopsLeft: stopsKnown ? stops.length - passed + 1 : null,
     minutes: Math.max(1, Math.ceil((arrivalMs - nowMs) / 60_000)),
     arrivalMs,
   };

@@ -108,6 +108,31 @@ test("an earlier S9 boarded: its line and arrival, the stops and minutes still f
   assert.equal(boardedTrain(s42, trains, min(3)), null);
 });
 
+test("a later boarded train keeps its arrival and get-off warning when GPS goes stale", () => {
+  const p = locate(track, onLine(0.4), ti, 14, 10);
+  const endMs = Date.parse(s9late.arrival!);
+  const now = min(13); // The planned train has arrived, but the boarded one has eight minutes left.
+  const moment = tripMoment(track, p, now, { fresh: false }, endMs);
+  assert.equal(moment.kind, "on-train");
+  assert.equal(moment.kind === "on-train" && moment.minutes, 8);
+  assert.equal(moment.kind === "on-train" && moment.stopsLeft, null);
+  const warning = tripMoment(track, p, min(20), { fresh: false }, endMs);
+  assert.equal(warning.kind, "get-off");
+  assert.equal(warning.kind === "get-off" && warning.here, false);
+  const here = tripMoment(track, p, min(21), { fresh: false }, endMs);
+  assert.equal(here.kind === "get-off" && here.here, true);
+  assert.equal(estimateArrival(track, p, min(20), { fresh: false }, endMs).atMs, min(31));
+});
+
+test("an earlier boarded train keeps its timetable before the planned departure and near arrival", () => {
+  const endMs = Date.parse(s9early.arrival!);
+  const platform = locate(track, onLine(0.01), ti, 14, 10);
+  assert.equal(tripMoment(track, platform, min(-3.5), { fresh: false }, endMs).kind, "on-train");
+  const p = locate(track, onLine(0.4), ti, 14, 10);
+  assert.equal(tripMoment(track, p, min(6), { fresh: false }, endMs).kind, "get-off");
+  assert.equal(estimateArrival(track, p, min(6), { fresh: false }, endMs).atMs, min(17));
+});
+
 test("the S42 cancelled with an S9 to the same station: take the S9, else as before", () => {
   const cancelled = [s9early, { ...ours, cancelled: true }, s9late];
   const instead = nextTrain(s42, cancelled, min(-2), true);

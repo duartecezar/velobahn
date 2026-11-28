@@ -484,7 +484,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // where the route goes on, never from the nearest point of the route (often its very end).
   const offRoute = progress != null && leg.mode !== "TRANSIT" && surelyOffM(progress.offRouteM, fix?.accuracyM) > OFF_ROUTE_M;
   const shown = offRoute && measured ? offRouteProgress(track, progress, measured.position) : progress;
-  const moment: Moment = tripMoment(track, shown, now, gps);
+  let moment: Moment = tripMoment(track, shown, now, gps);
   const r = reroutesRef.current;
 
   // Banner: Apple/Google style, in a colour of its own for each moment of the trip, so
@@ -506,6 +506,35 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   const trainsFor = (train: Leg) => trainsTo.get(trainKey(train)) ?? [];
   const badgeOf = (t: OtherTrain) => <LineBadge line={{ lineName: t.line, transitMode: t.mode }} />;
+  // Resolve boarding before choosing a banner, including when the original timetable already
+  // says to get off. Keep its arrival through that warning and through gaps in GPS.
+  const train = leg.mode === "TRANSIT" ? leg : moment.kind === "on-train" || moment.kind === "get-off" ? moment.leg : null;
+  if (train && (moment.kind !== "waiting" || movedAt.has(trainKey(train)) || boardedOn.has(trainKey(train)))) {
+    const key = trainKey(train);
+    const trains = trainsFor(train);
+    const moved = movedAt.get(key);
+    // Past the station at train speed, with a precise fix: on a train for sure, not a jump of the GPS on the platform.
+    const onLine =
+      progress &&
+      itinerary.legs[progress.legIndex] === train &&
+      gps.fresh &&
+      fix!.accuracyM <= PRECISE_FIX_M &&
+      progress.alongM > STATION_LENGTH_M &&
+      (gps.speedMps ?? 0) > ON_TRAIN_MPS
+        ? { alongM: progress.alongM, lengthM: track.legs[progress.legIndex].lengthM, stationM: STATION_LENGTH_M }
+        : null;
+    const other =
+      boardedOn.get(key) ??
+      (moved === undefined ? null : boardedTrain(train, trains, moved)) ??
+      (onLine ? otherTrainBoarded(train, trains, now, onLine) : null);
+    if (other) {
+      boarded = { key, train: other };
+      if (other.arrival) {
+        trainEndMs = Date.parse(other.arrival);
+        moment = tripMoment(track, shown, now, gps, trainEndMs);
+      }
+    }
+  }
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
     const trains = trainsFor(train);
@@ -543,26 +572,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     }
   } else if (moment.kind === "on-train") {
     const { leg: train, stopsLeft, minutes } = moment;
-    const key = trainKey(train);
-    const trains = trainsFor(train);
-    const moved = movedAt.get(key);
-    // Past the station at train speed, with a precise fix: on a train for sure, not a jump of the GPS on the platform.
-    const onLine =
-      progress &&
-      itinerary.legs[progress.legIndex] === train &&
-      gps.fresh &&
-      fix!.accuracyM <= PRECISE_FIX_M &&
-      progress.alongM > STATION_LENGTH_M &&
-      (gps.speedMps ?? 0) > ON_TRAIN_MPS
-        ? { alongM: progress.alongM, lengthM: track.legs[progress.legIndex].lengthM, stationM: STATION_LENGTH_M }
-        : null;
-    const other =
-      boardedOn.get(key) ??
-      (moved === undefined ? null : boardedTrain(train, trains, moved)) ??
-      (onLine ? otherTrainBoarded(train, trains, now, onLine) : null);
-    if (other) boarded = { key, train: other };
+    const other = boarded?.train;
     icon = other ? badgeOf(other) : <LineBadge line={train} />;
-    if (other?.arrival) trainEndMs = Date.parse(other.arrival);
     big = `Get off at ${train.to.name}`;
     small =
       stopsLeft === null
