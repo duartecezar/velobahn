@@ -137,6 +137,13 @@ test("waiting at the far end of the platform does not expire with the timetable"
   }
 });
 
+test("an earlier train moving through the station is already boarded", () => {
+  for (const fraction of [0.01, 0.04]) {
+    const p = locate(track, onLine(fraction), ti, 14, 10);
+    assert.equal(tripMoment(track, p, min(-3.5), fresh(14)).kind, "on-train");
+  }
+});
+
 test("missed on the way to the station: the next train to the same station from when the rider gets there", () => {
   const p = locate(track, at(13.01), ti - 1, 5, 10);
   assert.equal(p.legIndex, ti - 1);

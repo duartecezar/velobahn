@@ -307,7 +307,7 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   const onPlatform = along !== null && along.alongM <= AT_STOP_M && (gps.speedMps ?? 0) < ON_TRAIN_MPS;
   if (
     along
-      ? onPlatform || standing || (along.alongM <= STATION_LENGTH_M && nowMs < startMs)
+      ? onPlatform || standing || (along.alongM <= STATION_LENGTH_M && nowMs < startMs && (gps.speedMps ?? 0) <= ON_TRAIN_MPS)
       : nowMs < startMs
   ) {
     return { kind: "waiting", leg, startMs };
