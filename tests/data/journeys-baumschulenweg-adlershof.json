@@ -1,0 +1,106 @@
+{
+  "journeys": [
+    {
+      "legs": [
+        {
+          "direction": "S Grünau (Berlin)",
+          "departure": "2026-12-04T09:51:00+01:00",
+          "plannedDeparture": "2026-12-04T09:51:00+01:00",
+          "arrival": "2026-12-04T09:58:00+01:00",
+          "plannedArrival": "2026-12-04T09:58:00+01:00",
+          "departurePlatform": "5",
+          "plannedDeparturePlatform": "5",
+          "line": {
+            "name": "S46",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Grünau (Berlin)",
+          "departure": "2026-12-04T09:58:00+01:00",
+          "plannedDeparture": "2026-12-04T09:58:00+01:00",
+          "arrival": "2026-12-04T10:06:00+01:00",
+          "plannedArrival": "2026-12-04T10:06:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S8",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "Flughafen BER",
+          "departure": "2026-12-04T10:01:00+01:00",
+          "plannedDeparture": "2026-12-04T10:01:00+01:00",
+          "arrival": "2026-12-04T10:08:00+01:00",
+          "plannedArrival": "2026-12-04T10:08:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S9",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Königs Wusterhausen Bhf",
+          "departure": "2026-12-04T10:06:00+01:00",
+          "plannedDeparture": "2026-12-04T10:06:00+01:00",
+          "arrival": "2026-12-04T10:13:00+01:00",
+          "plannedArrival": "2026-12-04T10:13:00+01:00",
+          "departurePlatform": "5",
+          "plannedDeparturePlatform": "5",
+          "line": {
+            "name": "S46",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "Flughafen BER",
+          "departure": "2026-12-04T10:08:00+01:00",
+          "plannedDeparture": "2026-12-04T10:08:00+01:00",
+          "arrival": "2026-12-04T10:16:00+01:00",
+          "plannedArrival": "2026-12-04T10:16:00+01:00",
+          "departurePlatform": "3",
+          "plannedDeparturePlatform": "3",
+          "line": {
+            "name": "S85",
+            "product": "suburban"
+          }
+        }
+      ]
+    },
+    {
+      "legs": [
+        {
+          "direction": "S Grünau (Berlin)",
+          "departure": "2026-12-04T10:11:00+01:00",
+          "plannedDeparture": "2026-12-04T10:11:00+01:00",
+          "arrival": "2026-12-04T10:18:00+01:00",
+          "plannedArrival": "2026-12-04T10:18:00+01:00",
+          "departurePlatform": "5",
+          "plannedDeparturePlatform": "5",
+          "line": {
+            "name": "S46",
+            "product": "suburban"
+          }
+        }
+      ]
+    }
+  ]
+}

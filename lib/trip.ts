@@ -29,7 +29,7 @@ export const AT_STOP_M = 150;
  * Inside a train the phone can put the rider a kilometre away for a moment,
  * and progress never comes back once it has moved on.
  */
-const PRECISE_FIX_M = 50;
+export const PRECISE_FIX_M = 50;
 /** Closer than this to the route, the position is drawn on the route line instead of where GPS puts it. */
 export const SNAP_M = 25;
 /** On a train, closer than this to the line, the position is drawn on the line: GPS is poor inside a moving train. */
@@ -208,18 +208,18 @@ export function waitingForTrain(leg: Leg, progress: Progress, nowMs: number): bo
 
 /**
  * Whether this fix is the rider moving off on a train: on a train leg, past the platform and
- * not walking, or at train speed, after a fix that had them on its platform or at the end of the bike leg to it.
- * Its time tells which train they boarded (lib/trip-trains.ts).
+ * not walking, or at train speed, after a fix that had them in its station or at the end of the bike leg to it.
+ * From further along a long platform than its stop, only past the station. Its time tells which
+ * train they boarded (lib/trip-trains.ts).
  */
 export function movedOffOnTrain(track: Track, before: Progress | null, now: Progress, speedMps?: number | null): boolean {
   if (!before || track.legs[now.legIndex].leg.mode !== "TRANSIT") return false;
-  const wasThere =
-    before.legIndex === now.legIndex
-      ? before.alongM <= AT_STOP_M
-      : before.legIndex === now.legIndex - 1 && before.remainingLegM < STATION_LENGTH_M;
+  const sameLeg = before.legIndex === now.legIndex;
+  const wasThere = sameLeg ? before.alongM <= STATION_LENGTH_M : before.legIndex === now.legIndex - 1 && before.remainingLegM < STATION_LENGTH_M;
+  const pastM = sameLeg && before.alongM > AT_STOP_M ? STATION_LENGTH_M : AT_STOP_M;
   // Walking along a long platform is not moving off.
   const moving = speedMps == null || speedMps > STANDING_MPS;
-  return wasThere && ((now.alongM > AT_STOP_M && moving) || (speedMps ?? 0) > ON_TRAIN_MPS);
+  return wasThere && ((now.alongM > pastM && moving) || (speedMps ?? 0) > ON_TRAIN_MPS);
 }
 
 /**
@@ -369,22 +369,29 @@ export function nextCountdown(track: Track, progress: Progress, nowMs: number, g
   return { kind: "to-destination", minutes: minutes(t - nowMs) };
 }
 
-/** Off route for this long before a new route is fetched. */
-const REROUTE_AFTER_MS = 20_000;
-/** At most one new route per minute and five per trip: each one is a Transitous /plan call. */
-const REROUTE_GAP_MS = 60_000;
-export const MAX_REROUTES = 5;
+/** Off the route by more than 60 m for this long, or by more than 150 m for 5 s (a clear wrong turn), before a new route is fetched. */
+const REROUTE_AFTER_MS = 15_000;
+export const FAR_OFF_ROUTE_M = 150;
+const FAR_REROUTE_AFTER_MS = 5_000;
+/** At most one new route every 30 s: each one is a Transitous /plan call, within the plan's daily limit. */
+const REROUTE_GAP_MS = 30_000;
 
 export interface Reroutes {
-  count: number;
   /** When the last one was fetched, in ms since the epoch. */
   lastAt: number;
   inFlight: boolean;
+  /** Our server's daily limit of routes is used up: no new route until tomorrow. */
+  noneLeft: boolean;
+}
+
+/** How far off the route a fix surely is: an imprecise one only by what lies beyond its error. */
+export function surelyOffM(offRouteM: number, accuracyM?: number | null): number {
+  return accuracyM != null && accuracyM > PRECISE_FIX_M ? offRouteM - accuracyM : offRouteM;
 }
 
 /**
- * Since when the rider has been off the route, after one more fix. Only bike and push
- * legs count: a train has no route to leave, and at train speed the rider is on one
+ * Since when the rider has been off the route by more than `beyondM`, after one more fix. Only bike
+ * and push legs count: a train has no route to leave, and at train speed the rider is on one
  * even if the bike leg before it never ended. An imprecise fix counts only when it is off
  * by more than its error (in a station, say, where fixes are poor); otherwise it changes nothing.
  */
@@ -394,28 +401,69 @@ export function offRouteSince(
   progress: Progress,
   nowMs: number,
   fix: { accuracyM?: number | null; speedMps?: number | null } = {},
+  beyondM = OFF_ROUTE_M,
 ): number | null {
   if (track.legs[progress.legIndex].leg.mode === "TRANSIT" || (fix.speedMps ?? 0) > ON_TRAIN_MPS) return null;
-  if (fix.accuracyM != null && fix.accuracyM > PRECISE_FIX_M) {
-    return progress.offRouteM - fix.accuracyM > OFF_ROUTE_M ? (since ?? nowMs) : since;
-  }
-  return progress.offRouteM > OFF_ROUTE_M ? (since ?? nowMs) : null;
+  const off = surelyOffM(progress.offRouteM, fix.accuracyM) > beyondM;
+  if (off) return since ?? nowMs;
+  return fix.accuracyM != null && fix.accuracyM > PRECISE_FIX_M ? since : null;
 }
 
-/** Whether a new route may be fetched now. A tap on New route skips the one-a-minute wait, never the limit of five. */
+/** Since when the rider has been off the route by more than 60 m, and by more than 150 m. */
+export interface OffRoute {
+  since: number | null;
+  farSince: number | null;
+}
+
+export const ON_ROUTE: OffRoute = { since: null, farSince: null };
+
+/** Both off-route times after one more fix. */
+export function offRouteAfter(
+  off: OffRoute,
+  track: Track,
+  progress: Progress,
+  nowMs: number,
+  fix: { accuracyM?: number | null; speedMps?: number | null } = {},
+): OffRoute {
+  return {
+    since: offRouteSince(off.since, track, progress, nowMs, fix),
+    farSince: offRouteSince(off.farSince, track, progress, nowMs, fix, FAR_OFF_ROUTE_M),
+  };
+}
+
+/** Whether a new route may be fetched now. A tap on New route skips the 30 s wait, never the day's limit. */
 export function mayReroute(r: Reroutes, nowMs: number, asked = false): boolean {
-  return !r.inFlight && r.count < MAX_REROUTES && (asked || nowMs - r.lastAt >= REROUTE_GAP_MS);
+  return !r.inFlight && !r.noneLeft && (asked || nowMs - r.lastAt >= REROUTE_GAP_MS);
 }
 
-/** The note under the banner off the route; once the new routes are used up, it says so instead of nothing happening. */
-export function offRouteText(offRouteM: number, r: Pick<Reroutes, "count">): string {
-  const off = `You are ${formatDistance(offRouteM)} off the route`;
-  return r.count < MAX_REROUTES ? off : `${off}. No new routes left on this trip (${MAX_REROUTES} used)`;
+/** The small line of the banner off the route: a new route on its way, or why none comes. */
+export function offRouteText(r: Pick<Reroutes, "noneLeft">, failed = false): string {
+  if (r.noneLeft) return "No new routes available today";
+  return failed ? "Couldn't find a new route" : "Finding a new route…";
 }
 
 /** Off the route long enough, and allowed: fetch a new route from here. */
-export function rerouteDue(since: number | null, r: Reroutes, nowMs: number): boolean {
-  return since !== null && nowMs - since >= REROUTE_AFTER_MS && mayReroute(r, nowMs);
+export function rerouteDue(off: OffRoute, r: Reroutes, nowMs: number): boolean {
+  const long = off.since !== null && nowMs - off.since >= REROUTE_AFTER_MS;
+  const far = off.farSince !== null && nowMs - off.farSince >= FAR_REROUTE_AFTER_MS;
+  return (long || far) && mayReroute(r, nowMs);
+}
+
+/**
+ * The rider off the route on a bike or push leg: where the route goes on is the end of this leg,
+ * so what is left of it is the straight line from here to there, at the leg's pace, and no
+ * manoeuvre. Projecting onto the route would snap to its nearest point, often its very end
+ * ("0 m · Arrive at …" while far from it).
+ */
+export function offRouteProgress(track: Track, progress: Progress, position: LonLat): Progress {
+  const end = track.legs[progress.legIndex].leg.geometry.at(-1);
+  return {
+    legIndex: progress.legIndex,
+    alongM: progress.alongM,
+    remainingLegM: end ? distanceM(position, end) : progress.remainingLegM,
+    offRouteM: progress.offRouteM,
+    point: progress.point,
+  };
 }
 
 export interface Arrival {
