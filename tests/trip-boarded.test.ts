@@ -9,7 +9,7 @@ import type { Itinerary, Leg } from "../lib/contract";
 import { cumulativeDistances, type LonLat } from "../lib/geo";
 import { otherTrainsOf, type BvgJourney } from "../lib/other-trains";
 import { buildTrack, estimateArrival, locate, movedOffOnTrain, tripMoment, type Progress } from "../lib/trip";
-import { boardedTrain, earlierTrainBoarded, isOurTrain } from "../lib/trip-trains";
+import { boardedTrain, otherTrainBoarded, isOurTrain } from "../lib/trip-trains";
 
 const recorded = JSON.parse(readFileSync(new URL("./data/journeys-baumschulenweg-adlershof.json", import.meta.url), "utf8")) as {
   journeys: BvgJourney[];
@@ -146,8 +146,8 @@ test("no fix on the platform at all: on the line at 09:59, before the S9 has lef
   const { movedAt, last } = ride("09:56:00", "09:59:30", "09:59:30");
   assert.equal(movedAt, undefined);
   assert.equal(last.legIndex, 1);
-  const boarded = earlierTrainBoarded(s9, trains, clock("09:59:30"), { alongM: last.alongM, lengthM });
+  const boarded = otherTrainBoarded(s9, trains, clock("09:59:30"), { alongM: last.alongM, lengthM, stationM: 400 });
   assert.equal(boarded?.line, "S8");
   // Once the S9 has left, where the rider is says nothing for sure: the trip keeps what it knew.
-  assert.equal(earlierTrainBoarded(s9, trains, clock("10:02:00"), { alongM: last.alongM, lengthM }), null);
+  assert.equal(otherTrainBoarded(s9, trains, clock("10:02:00"), { alongM: last.alongM, lengthM, stationM: 400 }), null);
 });

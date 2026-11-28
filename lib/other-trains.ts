@@ -14,8 +14,9 @@ export const OTHER_TRAINS_SHOWN = 4;
 export const OTHER_TRAINS_TTL_MS = 2 * 60_000;
 /**
  * Look a little before the planned train too, as the "Next" list does: the rider may be early.
- * During a trip, 5 min before now when that is earlier: an S8 leaving 6 min before our S9, boarded
- * by a rider already at the station, is in the list.
+ * During a trip, 5 min before now or the planned train, whichever is earlier: an S8 leaving 6 min
+ * before our S9, boarded by a rider already at the station, is in the list. Asked again while the
+ * rider lets trains go, 5 min before now.
  */
 export const OTHER_TRAINS_FROM_MS = 5 * 60_000;
 /** The BVG's products asked for: S-Bahn, U-Bahn and regional trains, never trams, buses or ICEs. */
@@ -100,16 +101,16 @@ export function otherTrainsShown(trains: OtherTrain[], nowMs: number, ownLine?: 
 /**
  * Asks `ask` about a leg once per two minutes: a second call for the same leg, while the
  * first is still on its way or after it answered, gets the same answer. An empty answer (the BVG
- * failed or was slow) isn't kept, so the next call asks again. `fromNow` is the trip's question,
- * kept apart: from now, not from 5 min before the planned train. Never rejects.
+ * failed or was slow) isn't kept, so the next call asks again. `fromMs` is the trip's question,
+ * from its own time, kept apart from the planner's. Never rejects.
  */
-export function otherTrainsAsker(ask: (leg: Leg, fromNow: boolean) => Promise<OtherTrain[]>, now: () => number = Date.now) {
+export function otherTrainsAsker(ask: (leg: Leg, fromMs?: number) => Promise<OtherTrain[]>, now: () => number = Date.now) {
   const answers = new Map<string, { atMs: number; answer: Promise<OtherTrain[]> }>();
-  return (leg: Leg, fromNow = false): Promise<OtherTrain[]> => {
-    const key = `${otherTrainsKey(leg)}${fromNow ? "~now" : ""}`;
+  return (leg: Leg, fromMs?: number): Promise<OtherTrain[]> => {
+    const key = `${otherTrainsKey(leg)}${fromMs === undefined ? "" : "~trip"}`;
     const known = answers.get(key);
     if (known && now() - known.atMs < OTHER_TRAINS_TTL_MS) return known.answer;
-    const answer = ask(leg, fromNow).catch((): OtherTrain[] => []);
+    const answer = ask(leg, fromMs).catch((): OtherTrain[] => []);
     const entry = { atMs: now(), answer };
     answers.set(key, entry);
     void answer.then((trains) => {

@@ -56,6 +56,66 @@ export function nextTrain(leg: Leg, trains: OtherTrain[], fromMs: number, notOur
   return trains.filter((t) => takeable(t, fromMs) && !(notOurs && isOurTrain(leg, t))).sort(byArrival)[0] ?? null;
 }
 
+/** A train boarded instead of ours is chosen from where the rider is only when ours is this late, or more, to get there. */
+const ARRIVED_MS = 60_000;
+/** Fewer future trains than this in the list, while waiting: ask the BVG again. */
+export const TRAINS_RUNNING_SHORT = 2;
+/** Asking again: 30 s after an empty answer for the first three asks, else every 2 min; six asks in all per train. */
+const ASK_AGAIN_EMPTY_MS = 30_000;
+const ASK_AGAIN_MS = 2 * 60_000;
+const EMPTY_ASKS = 3;
+const MAX_ASKS = 6;
+
+/** Whether ours has gone without the rider: left by the BVG's live time, cancelled, or a minute past the timetable when the BVG doesn't list it. */
+export function ourTrainGone(leg: Leg, trains: OtherTrain[], nowMs: number): boolean {
+  const ours = trains.find((t) => isOurTrain(leg, t));
+  if (ours) return ours.cancelled || departs(ours) < nowMs - GONE_MS;
+  return nowMs >= Date.parse(leg.startTime) + 60_000;
+}
+
+/**
+ * Standing at the station after ours has gone: the next train to leave for the same get-off station,
+ * then the next, as each one goes without the rider (owner, 2026-11-28). Null while ours is still to
+ * come, or with no other train known.
+ */
+export function rolledOnTrain(leg: Leg, trains: OtherTrain[], nowMs: number): OtherTrain | null {
+  if (!ourTrainGone(leg, trains, nowMs)) return null;
+  return (
+    trains.filter((t) => takeable(t, nowMs) && !isOurTrain(leg, t)).sort((a, b) => departs(a) - departs(b) || arrives(a) - arrives(b))[0] ??
+    null
+  );
+}
+
+/** Trains in the list still to leave at `nowMs`. */
+export function trainsToCome(trains: OtherTrain[], nowMs: number): number {
+  return trains.filter((t) => takeable(t, nowMs)).length;
+}
+
+/** How often the BVG was asked for one train's list on this trip, and when last. */
+export interface TrainsAsked {
+  asks: number;
+  lastMs: number;
+}
+
+/**
+ * Whether to ask the BVG (again) for the trains to a get-off station: the first time; after an empty
+ * answer, 30 s later for the first three asks, then every 2 min; and while waiting with fewer than 2
+ * trains to come, every 2 min. Six asks at most per train, each one journey search of the "others" quota.
+ */
+export function trainsAskDue(asked: TrainsAsked | undefined, toCome: number | null, nowMs: number): boolean {
+  if (!asked) return true;
+  if (asked.asks >= MAX_ASKS) return false;
+  if (toCome === null) return nowMs - asked.lastMs >= (asked.asks < EMPTY_ASKS ? ASK_AGAIN_EMPTY_MS : ASK_AGAIN_MS);
+  return toCome < TRAINS_RUNNING_SHORT && nowMs - asked.lastMs >= ASK_AGAIN_MS;
+}
+
+/** The list after asking again: the new answer for the trains it has, the old one for those gone from it (one may be boarded). */
+export function mergeTrains(known: OtherTrain[], fresh: OtherTrain[]): OtherTrain[] {
+  const key = (t: OtherTrain) => `${lineKey(t.line)}@${Date.parse(t.scheduledTime)}`;
+  const fresher = new Set(fresh.map(key));
+  return [...known.filter((t) => !fresher.has(key(t))), ...fresh].sort(byArrival);
+}
+
 /**
  * The train the rider boarded, from when they started moving off the platform: the train whose
  * departure explains that moment best, ours included. Null when ours explains it at least as well,
@@ -74,18 +134,23 @@ export function boardedTrain(leg: Leg, trains: OtherTrain[], movedAtMs: number):
 }
 
 /**
- * On a train past its station while ours has not left yet: the rider took another train, even when
- * the moment they moved off was never seen (no fix on the platform, a phone in a pocket). Of the
- * trains already gone, the one whose timetable, at an even pace, puts it closest to where the rider
- * is along the line. Null while ours may be the one, or no other train fits.
+ * On a train past its station when ours can't be the one: it hasn't left yet, or it should already
+ * be at the get-off station while the rider is still well before it (a later train, after letting
+ * some go). The rider took another train, even when the moment they moved off was never seen (no fix
+ * on the platform, a phone in a pocket). Of the trains gone and not yet arrived, the one whose
+ * timetable, at an even pace, puts it closest to where the rider is along the line.
  */
-export function earlierTrainBoarded(
+export function otherTrainBoarded(
   leg: Leg,
   trains: OtherTrain[],
   nowMs: number,
-  on: { alongM: number; lengthM: number },
+  on: { alongM: number; lengthM: number; stationM: number },
 ): OtherTrain | null {
-  if (nowMs >= ourDepartureMs(leg, trains) - LEFT_AFTER_MS) return null;
+  const ours = trains.find((t) => isOurTrain(leg, t));
+  const ourArrivalMs = ours?.arrival ? Date.parse(ours.arrival) : Date.parse(leg.endTime);
+  const notLeft = nowMs < ourDepartureMs(leg, trains) - LEFT_AFTER_MS;
+  const alreadyThere = nowMs > ourArrivalMs + ARRIVED_MS && on.alongM < on.lengthM - on.stationM;
+  if (!notLeft && !alreadyThere) return null;
   const expectedM = (t: OtherTrain) => Math.min(1, (nowMs - departs(t)) / (arrives(t) - departs(t))) * on.lengthM;
   const miss = (t: OtherTrain) => Math.abs(expectedM(t) - on.alongM);
   return (

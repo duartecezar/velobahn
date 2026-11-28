@@ -295,8 +295,10 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
     const next = track.legs[index + 1]?.leg;
     if (next?.mode !== "TRANSIT") return { kind: "riding" };
     const startMs = Date.parse(next.startTime);
-    const atStation = along ? along.remainingLegM < BOARDING_M : nowMs >= Date.parse(leg.endTime);
-    return atStation && nowMs < startMs ? { kind: "waiting", leg: next, startMs } : { kind: "riding" };
+    // At the station by a fresh fix, waiting however late: the next train to the same station is
+    // the one to take (lib/trip-trains.ts, rolledOnTrain). Without one, the timetable decides.
+    if (along) return along.remainingLegM < BOARDING_M ? { kind: "waiting", leg: next, startMs } : { kind: "riding" };
+    return nowMs >= Date.parse(leg.endTime) && nowMs < startMs ? { kind: "waiting", leg: next, startMs } : { kind: "riding" };
   }
 
   const startMs = Date.parse(leg.startTime);
@@ -481,7 +483,8 @@ export interface Arrival {
  * When the rider will arrive, from where they are now. Bike and push legs use
  * the planned pace for the distance left. The train being ridden goes by where it
  * is on the line when the fix is fresh; later trains keep their timetable (live
- * delays would cost a Transitous call). Runs on the device only.
+ * delays would cost a Transitous call). `trainEndMs`: another train than planned,
+ * boarded, or waited for at the end of the bike leg to it, arrives then. Runs on the device only.
  */
 export function estimateArrival(track: Track, progress: Progress, nowMs: number, gps: Gps = NO_FIX, trainEndMs?: number): Arrival {
   const legs = track.legs;
@@ -495,8 +498,13 @@ export function estimateArrival(track: Track, progress: Progress, nowMs: number,
   }
   let missed: Leg | undefined;
   let missedReachMs: number | undefined;
+  // Waiting at the end of the bike leg for another train than planned: its arrival instead.
+  let instead = current.leg.mode === "TRANSIT" ? undefined : trainEndMs;
   for (const { leg } of legs.slice(progress.legIndex + 1)) {
-    if (leg.mode === "TRANSIT") {
+    if (leg.mode === "TRANSIT" && instead !== undefined) {
+      t = Math.max(t, instead);
+      instead = undefined;
+    } else if (leg.mode === "TRANSIT") {
       const start = Date.parse(leg.startTime);
       const end = Date.parse(leg.endTime);
       if (t > start + MISSED_AFTER_MS) {
