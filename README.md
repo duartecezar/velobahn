@@ -37,6 +37,7 @@ v0.3.12 (2026-11-23): code cleanup: shared request handling, daily counters and 
 v0.3.13 (2026-11-28): trip mode spots an earlier train boarded, finds a new route sooner and as often as needed, says how far off the route you are instead of a false arrival, and rides instead of a pointless short train hop.
 v0.3.14 (2026-11-28): the weather chip shows what it feels like, with its emoji centred, and the next hours show it for each hour; a rain emoji always has its chance under it.
 v0.3.15 (2026-11-28): waiting at the station, trip mode moves on to the next train to the same stop each time one leaves without you, and follows the one you take.
+v0.3.16 (2026-11-28): review fixes for long platform waits, early boarding, cancelled-train matching, stable train detection, the boarded train’s get-off warning and arrival, and short-hop replacements found by Least cycling.
 
 ## Running locally
 
