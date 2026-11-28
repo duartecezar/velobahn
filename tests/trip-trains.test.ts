@@ -7,7 +7,7 @@ import type { Itinerary, Leg, OtherTrain } from "../lib/contract";
 import { formatClock } from "../lib/format";
 import type { LonLat } from "../lib/geo";
 import { buildTrack, estimateArrival, locate, movedOffOnTrain, nextCountdown, tripMoment } from "../lib/trip";
-import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText } from "../lib/trip-trains";
+import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText, otherTrainBoarded, trainTaken } from "../lib/trip-trains";
 
 // Going east along one line of latitude, about 68 m per 0.001° of longitude: 10 min by bike to
 // the station, the S42 at minute 12 for 6 km with two stops, then 10 min by bike.
@@ -108,6 +108,31 @@ test("an earlier S9 boarded: its line and arrival, the stops and minutes still f
   assert.equal(boardedTrain(s42, trains, min(3)), null);
 });
 
+test("a later boarded train keeps its arrival and get-off warning when GPS goes stale", () => {
+  const p = locate(track, onLine(0.4), ti, 14, 10);
+  const endMs = Date.parse(s9late.arrival!);
+  const now = min(13); // The planned train has arrived, but the boarded one has eight minutes left.
+  const moment = tripMoment(track, p, now, { fresh: false }, endMs);
+  assert.equal(moment.kind, "on-train");
+  assert.equal(moment.kind === "on-train" && moment.minutes, 8);
+  assert.equal(moment.kind === "on-train" && moment.stopsLeft, null);
+  const warning = tripMoment(track, p, min(20), { fresh: false }, endMs);
+  assert.equal(warning.kind, "get-off");
+  assert.equal(warning.kind === "get-off" && warning.here, false);
+  const here = tripMoment(track, p, min(21), { fresh: false }, endMs);
+  assert.equal(here.kind === "get-off" && here.here, true);
+  assert.equal(estimateArrival(track, p, min(20), { fresh: false }, endMs).atMs, min(31));
+});
+
+test("an earlier boarded train keeps its timetable before the planned departure and near arrival", () => {
+  const endMs = Date.parse(s9early.arrival!);
+  const platform = locate(track, onLine(0.01), ti, 14, 10);
+  assert.equal(tripMoment(track, platform, min(-3.5), { fresh: false }, endMs).kind, "on-train");
+  const p = locate(track, onLine(0.4), ti, 14, 10);
+  assert.equal(tripMoment(track, p, min(6), { fresh: false }, endMs).kind, "get-off");
+  assert.equal(estimateArrival(track, p, min(6), { fresh: false }, endMs).atMs, min(17));
+});
+
 test("the S42 cancelled with an S9 to the same station: take the S9, else as before", () => {
   const cancelled = [s9early, { ...ours, cancelled: true }, s9late];
   const instead = nextTrain(s42, cancelled, min(-2), true);
@@ -115,6 +140,30 @@ test("the S42 cancelled with an S9 to the same station: take the S9, else as bef
   assert.equal(cancelledText(s42, instead!), `Your S42 is cancelled · take the S9 at ${formatClock(rel(10))}, Pl. 3`);
   assert.equal(nextTrain(s42, [{ ...ours, cancelled: true }], min(-2), true), null);
   assert.equal(nextTrain(s42, [], min(-2), true), null);
+});
+
+test("a cancelled planned train cannot win boarding detection", () => {
+  const replacement = train("S9", 0, 12);
+  const cancelled = [{ ...ours, cancelled: true }, replacement];
+  assert.equal(boardedTrain(s42, cancelled, min(0.5)), replacement);
+  assert.equal(
+    otherTrainBoarded(s42, cancelled, min(2), { alongM: 1000, lengthM: 6000, stationM: 400 }),
+    replacement,
+  );
+});
+
+test("the position fallback cannot replace a planned train whose boarding was observed", () => {
+  const on = { alongM: 2000, lengthM: 6000, stationM: 400 };
+  const now = min(14);
+  // With no observation on the platform, this position suggests the later S9.
+  assert.equal(trainTaken(s42, trains, undefined, now, on), s9late);
+  // An observation that fits no departure still leaves room for the position fallback.
+  assert.equal(trainTaken(s42, trains, min(-20), now, on), s9late);
+  // But moving off half a minute after our S42 left identified it; it is simply delayed.
+  assert.equal(trainTaken(s42, trains, min(0.5), now, on), null);
+  // A known alternative stays selected through missing fixes and refreshed lists too.
+  assert.equal(trainTaken(s42, [], undefined, now, null, s9early), s9early);
+  assert.equal(trainTaken(s42, trains, min(0.5), now, on, s9early), s9early);
 });
 
 test("standing on the platform 20 minutes after the planned time: still waiting, for the next train", () => {
@@ -127,6 +176,21 @@ test("standing on the platform 20 minutes after the planned time: still waiting,
   const later = [...trains, train("S42", 22, 34), train("S41", 21, 40)];
   assert.equal(nextTrain(s42, later, min(20))?.line, "S42");
   assert.equal(nextTrain(s42, later, min(20))?.time, rel(22));
+});
+
+test("waiting at the far end of the platform does not expire with the timetable", () => {
+  const p = locate(track, onLine(0.04), ti, 0, 10);
+  assert.ok(p.alongM > 150 && p.alongM < 400);
+  for (const minutes of [14, 15, 20, 40]) {
+    assert.equal(tripMoment(track, p, min(minutes), fresh(0)).kind, "waiting");
+  }
+});
+
+test("an earlier train moving through the station is already boarded", () => {
+  for (const fraction of [0.01, 0.04]) {
+    const p = locate(track, onLine(fraction), ti, 14, 10);
+    assert.equal(tripMoment(track, p, min(-3.5), fresh(14)).kind, "on-train");
+  }
 });
 
 test("missed on the way to the station: the next train to the same station from when the rider gets there", () => {

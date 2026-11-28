@@ -436,6 +436,20 @@ function hop(it: Itinerary, km: number | null, passed: number | null): Itinerary
 }
 const endsAt = (it: Itinerary) => Math.round((Date.parse(it.endTime) - T0) / 60_000);
 
+test("short-hop filtering keeps the usable replacement from the Least cycling search", () => {
+  const short = hop(option(0, 2, "S1", 4, 4), 1.5, 2);
+  for (const arriveBy of [false, true]) {
+    for (const delay of [3, 8]) {
+      const replacement = hop(option(arriveBy ? -delay : delay, 2, "S2", 6, 2), 5, 4);
+      const ranked = rankProfiles([short], [replacement], arriveBy);
+      assert.ok(ranked.profiled > 0);
+      assert.equal(ranked.itineraries[0].legs[1].lineName, "S2");
+      assert.ok(ranked.itineraries.slice(0, ranked.profiled).every((it) => !isShortHop(it)));
+      assert.equal(ranked.itineraries.some(isShortHop), delay > 5);
+    }
+  }
+});
+
 test("a short hop is under 2 km of train, or 3 stops or fewer; what the feed doesn't say isn't short", () => {
   assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 1.3, 5)), true);
   assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 4, 2)), true);
