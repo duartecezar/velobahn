@@ -35,6 +35,7 @@ v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and o
 v0.3.11 (2026-11-23): History exports a CSV of a period's trips, all or work trips only, made on the phone; each trip can be marked as a work trip.
 v0.3.12 (2026-11-23): code cleanup: shared request handling, daily counters and sheets; fixes for cancelled requests, malformed list links and blocked preference storage, with stored data and service limits unchanged.
 v0.3.13 (2026-11-28): trip mode spots an earlier train boarded, finds a new route sooner and as often as needed, says how far off the route you are instead of a false arrival, and rides instead of a pointless short train hop.
+v0.3.14 (2026-11-28): the weather chip shows what it feels like, with its emoji centred, and the next hours show it for each hour; a rain emoji always has its chance under it.
 
 ## Running locally
 
