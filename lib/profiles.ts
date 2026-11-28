@@ -164,11 +164,14 @@ export function rankProfiles(
   found = withoutShortHops(uniqueOptions(found), arriveBy, everything);
   least = least && withoutShortHops(least, arriveBy, everything);
   bikesUnknown = withoutShortHops(bikesUnknown, arriveBy, [...everything, ...bikesUnknown]);
+  const available = uniqueOptions([...found, ...(least ?? [])]);
   // A short hop left is only a profile when there is nothing else.
-  const hopsOnly = found.every((it) => cancelled(it) || isShortHop(it));
+  const hopsOnly = available.every((it) => cancelled(it) || isShortHop(it));
   const eligible = (it: Itinerary) => !cancelled(it) && (hopsOnly || !isShortHop(it));
   const hopsLast = (a: Itinerary, b: Itinerary) => Number(isShortHop(a)) - Number(isShortHop(b));
-  const usable = found.filter(eligible);
+  // Filtering may remove the main search's only option in favour of one from Least cycling.
+  const main = found.filter(eligible);
+  const usable = main.length > 0 ? main : available.filter(eligible);
   const sooner = (a: Itinerary, b: Itinerary) => {
     const timing = laterSec(a, b, arriveBy) || a.durationSec - b.durationSec || a.transfers - b.transfers;
     // Exact ties must not depend on the order the searches returned their options.
@@ -185,7 +188,7 @@ export function rankProfiles(
     .sort((a, b) => a.transfers - b.transfers || cyclingSec(a) - cyclingSec(b) || subway(a) - subway(b) || sooner(a, b))[0];
 
   // Least cycling looks at both calls; an option found by both counts once, as the main search's.
-  const pool = uniqueOptions([...found, ...(least ?? [])]).filter(eligible);
+  const pool = available.filter(eligible);
   const within = (maxLater: number) => pool.filter((it) => laterSec(it, fastest, arriveBy) <= maxLater);
   const fewest = within(LEAST_LATER_SEC).sort((a, b) => cyclingSec(a) - cyclingSec(b) || sooner(a, b))[0];
   const most = within(MOST_LATER_SEC).sort((a, b) => cyclingSec(b) - cyclingSec(a) || sooner(a, b))[0];
@@ -212,7 +215,7 @@ export function rankProfiles(
   // Behind a ride all the way, the trains that come closest to it, from both calls.
   const alternatives = unflagged
     ? uniqueOptions(bikesUnknown).filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true }))
-    : uniqueOptions([...found, ...(least ?? [])]).filter((it) => !cancelled(it));
+    : available.filter((it) => !cancelled(it));
   const others = hasTransit(fastest)
     ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC)).sort(hopsLast)
     : alternatives
