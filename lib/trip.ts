@@ -46,8 +46,6 @@ const GET_OFF_BEFORE_MS = 90_000;
 const GET_OFF_WITHIN_M = 800;
 /** Past a stop by this much counts as having left it. */
 const PAST_STOP_M = 50;
-/** Within this, a train that hasn't come yet is still awaited rather than missed. */
-const LATE_TRAIN_MS = 15 * 60_000;
 /** Slower than this, the rider is standing, not on a moving train. */
 const STANDING_MPS = 2;
 /** A minute of slack before a train counts as missed: trains in Berlin rarely leave early, and the rider can run. */
@@ -309,7 +307,7 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   const onPlatform = along !== null && along.alongM <= AT_STOP_M && (gps.speedMps ?? 0) < ON_TRAIN_MPS;
   if (
     along
-      ? onPlatform || (along.alongM <= STATION_LENGTH_M && (nowMs < startMs || (standing && nowMs < startMs + LATE_TRAIN_MS)))
+      ? onPlatform || standing || (along.alongM <= STATION_LENGTH_M && nowMs < startMs)
       : nowMs < startMs
   ) {
     return { kind: "waiting", leg, startMs };

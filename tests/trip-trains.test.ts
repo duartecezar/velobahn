@@ -129,6 +129,14 @@ test("standing on the platform 20 minutes after the planned time: still waiting,
   assert.equal(nextTrain(s42, later, min(20))?.time, rel(22));
 });
 
+test("waiting at the far end of the platform does not expire with the timetable", () => {
+  const p = locate(track, onLine(0.04), ti, 0, 10);
+  assert.ok(p.alongM > 150 && p.alongM < 400);
+  for (const minutes of [14, 15, 20, 40]) {
+    assert.equal(tripMoment(track, p, min(minutes), fresh(0)).kind, "waiting");
+  }
+});
+
 test("missed on the way to the station: the next train to the same station from when the rider gets there", () => {
   const p = locate(track, at(13.01), ti - 1, 5, 10);
   assert.equal(p.legIndex, ti - 1);
