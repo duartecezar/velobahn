@@ -5,6 +5,8 @@ import { toDepartures } from "../lib/departures";
 import {
   apiWeatherUrl,
   chanceText,
+  degrees,
+  feelsText,
   forecastColumns,
   getWeather,
   openMeteoUrl,
@@ -12,6 +14,7 @@ import {
   roundCoord,
   weatherIcon,
   WEATHER_TTL_MS,
+  wetCode,
   type Weather,
   type WeatherStore,
 } from "../lib/weather";
@@ -195,7 +198,9 @@ test("weather: the recorded answer, read: now, 13 hours from the current one, an
   assert.equal(w.chance, 40);
   assert.equal(w.kind, "rain");
   assert.equal(w.hours.length, 13);
-  assert.deepEqual(w.hours[0], { time: "2026-11-23T13:00:00.000Z", temperatureC: 3.6, code: 2, isDay: true, chance: 15 });
+  // Recorded before "feels like" was asked for: none, and none shown.
+  assert.equal(w.feelsC, null);
+  assert.deepEqual(w.hours[0], { time: "2026-11-23T13:00:00.000Z", temperatureC: 3.6, feelsC: null, code: 2, isDay: true, chance: 15 });
   assert.equal(w.hours[3].isDay, false);
   // Today's sunset at 15:03 UTC; tomorrow's sunrise is after the last hour.
   assert.deepEqual(w.sun, [{ time: "2026-11-23T15:03:00.000Z", kind: "sunset" }]);
@@ -213,6 +218,7 @@ test("weather: the sheet's strip, Now first, the sunset right after its hour, ch
     label: "Now",
     icon: weatherIcon(3, true),
     temperatureC: 3.5,
+    feelsC: null,
     chance: null,
   });
   assert.equal(next.kind === "hour" && next.chance, 40);
@@ -225,8 +231,9 @@ test("weather: the sheet's strip, Now first, the sunset right after its hour, ch
     icon: { emoji: "🌇", label: "Sunset" },
     text: "Sunset",
   });
-  // 19% stays out, 20% shows.
-  const withChances: Weather = { ...w, hours: w.hours.map((h, i) => ({ ...h, chance: i === 1 ? 19 : i === 2 ? 20 : 0 })) };
+  // Under a cloud, 19% stays out and 20% shows.
+  const cloudy = w.hours.map((h) => ({ ...h, code: 3 }));
+  const withChances: Weather = { ...w, hours: cloudy.map((h, i) => ({ ...h, chance: i === 1 ? 19 : i === 2 ? 20 : 0 })) };
   const [, h1, h2] = forecastColumns(withChances, at("2026-11-23T13:45:00Z"));
   assert.equal(h1.kind === "hour" && h1.chance, null);
   assert.equal(h2.kind === "hour" && h2.chance, 20);
@@ -248,8 +255,8 @@ test("weather: a sunset already gone is left out; a sunrise in the window goes a
 
 test("weather: Open-Meteo is asked for the sheet's fields in the same one call", () => {
   const url = new URL(openMeteoUrl(52.52, 13.41));
-  assert.equal(url.searchParams.get("current"), "temperature_2m,weather_code,is_day");
-  assert.equal(url.searchParams.get("hourly"), "temperature_2m,weather_code,is_day,precipitation_probability,snowfall");
+  assert.equal(url.searchParams.get("current"), "temperature_2m,apparent_temperature,weather_code,is_day");
+  assert.equal(url.searchParams.get("hourly"), "temperature_2m,apparent_temperature,weather_code,is_day,precipitation_probability,snowfall");
   assert.equal(url.searchParams.get("daily"), "sunrise,sunset");
   assert.equal(url.searchParams.get("forecast_hours"), "13");
 });
@@ -317,4 +324,45 @@ test("weather: sun events at the first and last hour stay in order and the end b
   const index = gap.findIndex((c) => c.kind === "sun");
   assert.equal(gap[index - 1].label, "15");
   assert.equal(gap[index + 1].label, "17");
+});
+
+// ---- Feels like, and the chance under a rain emoji (owner, 2026-11-28)
+
+const feelsRecorded = JSON.parse(readFileSync(new URL("./data/open-meteo-berlin-mitte-feels.json", import.meta.url), "utf8"));
+
+test("weather: feels like, now and hour by hour, from the same one call (a real answer, 2026-11-28)", () => {
+  const w = parseWeather(feelsRecorded)!;
+  assert.equal(w.temperatureC, 0.2);
+  assert.equal(w.feelsC, -3.9);
+  assert.equal(feelsText(w.feelsC), "Feels -4°");
+  assert.equal(w.hours[1].feelsC, -3.7);
+  const [now, next] = forecastColumns(w, at("2026-11-28T00:30:00Z"));
+  assert.equal(now.kind === "hour" && now.feelsC, -3.9);
+  assert.equal(next.kind === "hour" && next.feelsC, -3.7);
+  // Missing, it says nothing; whole degrees never read "-0°".
+  assert.equal(feelsText(null), null);
+  assert.equal(feelsText(undefined), null);
+  assert.equal(degrees(-0.4), "0°");
+  assert.equal(degrees(2.5), "3°");
+});
+
+test("weather: a rain emoji always has its chance under it, even below 20% (the recorded 2026-11-23 answer)", () => {
+  // Showers (80) and rain (61) at 8 to 18%: the code and the chance come from different models.
+  const w = parseWeather(recorded)!;
+  const columns = forecastColumns(w, at("2026-11-23T13:45:00Z")).filter((c) => c.kind === "hour");
+  const wet = columns.filter((c) => c.kind === "hour" && c.icon?.label === "Rain");
+  assert.ok(wet.length >= 5);
+  assert.deepEqual(
+    wet.map((c) => c.kind === "hour" && c.chance),
+    [8, 13, 13, 13, 18],
+  );
+  assert.equal(wetCode(61), true);
+  assert.equal(wetCode(73), true);
+  assert.equal(wetCode(95), true);
+  assert.equal(wetCode(3), false);
+  assert.equal(wetCode(45), false);
+  // 0% under a rain code shows nothing; the chip's line keeps its 20% rule.
+  const dry: Weather = { ...w, hours: w.hours.map((h) => ({ ...h, chance: 0 })) };
+  assert.ok(forecastColumns(dry, at("2026-11-23T13:45:00Z")).every((c) => c.kind !== "hour" || c.chance === null));
+  assert.equal(chanceText({ chance: 18, kind: "rain" }), null);
 });

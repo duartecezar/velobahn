@@ -18,6 +18,8 @@ export interface HourForecast {
   /** The start of the hour, ISO 8601 in UTC. */
   time: string;
   temperatureC: number;
+  /** "Feels like": Open-Meteo's apparent temperature, with wind and humidity; null when missing. */
+  feelsC: number | null;
   /** WMO weather code, as Open-Meteo gives it; null when missing. */
   code: number | null;
   isDay: boolean;
@@ -27,6 +29,8 @@ export interface HourForecast {
 
 export interface Weather {
   temperatureC: number;
+  /** "Feels like" now; null when missing. */
+  feelsC: number | null;
   /** The highest chance of precipitation in the next hours, 0–100. */
   chance: number;
   /** Snow only when snow is forecast in the next hours; otherwise rain. */
@@ -56,8 +60,8 @@ interface Entry {
   weather: Weather;
 }
 
-// v2: answers kept before the sheet have no hours.
-const keyOf = (lat: number, lon: number) => `bike.weather.v2:${roundCoord(lat).toFixed(2)},${roundCoord(lon).toFixed(2)}`;
+// v3: answers kept before "feels like" don't have it.
+const keyOf = (lat: number, lon: number) => `bike.weather.v3:${roundCoord(lat).toFixed(2)},${roundCoord(lon).toFixed(2)}`;
 
 export function cachedWeather(store: WeatherStore, lat: number, lon: number, nowMs: number): Weather | null {
   try {
@@ -78,8 +82,8 @@ export function openMeteoUrl(lat: number, lon: number): string {
   const params = new URLSearchParams({
     latitude: roundCoord(lat).toFixed(2),
     longitude: roundCoord(lon).toFixed(2),
-    current: "temperature_2m,weather_code,is_day",
-    hourly: "temperature_2m,weather_code,is_day,precipitation_probability,snowfall",
+    current: "temperature_2m,apparent_temperature,weather_code,is_day",
+    hourly: "temperature_2m,apparent_temperature,weather_code,is_day,precipitation_probability,snowfall",
     daily: "sunrise,sunset",
     forecast_hours: String(SHEET_HOURS),
     // Today and tomorrow: a sunrise early tomorrow can fall within the 13 hours.
@@ -99,7 +103,7 @@ const utcIso = (v: unknown): string | null => {
 /** The parts of an Open-Meteo answer the chip and the sheet show, or null if the temperature isn't there. */
 export function parseWeather(raw: unknown): Weather | null {
   const data = raw as {
-    current?: { time?: unknown; temperature_2m?: unknown; weather_code?: unknown; is_day?: unknown };
+    current?: { time?: unknown; temperature_2m?: unknown; apparent_temperature?: unknown; weather_code?: unknown; is_day?: unknown };
     hourly?: Record<string, unknown>;
     daily?: { sunrise?: unknown; sunset?: unknown };
   };
@@ -121,7 +125,14 @@ export function parseWeather(raw: unknown): Weather | null {
     if (!time || temperatureC === null || Date.parse(time) < fromHour || Date.parse(time) >= fromHour + SHEET_HOURS * HOUR_MS) return [];
     const code = number(list(hourly.weather_code)[i]);
     return [
-      { time, temperatureC, code, isDay: list(hourly.is_day)[i] !== 0, chance: probability(list(hourly.precipitation_probability)[i]) },
+      {
+        time,
+        temperatureC,
+        feelsC: number(list(hourly.apparent_temperature)[i]),
+        code,
+        isDay: list(hourly.is_day)[i] !== 0,
+        chance: probability(list(hourly.precipitation_probability)[i]),
+      },
     ];
   });
   // The chip's chance and kind, over the first hours as before.
@@ -144,6 +155,7 @@ export function parseWeather(raw: unknown): Weather | null {
     .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
   return {
     temperatureC: temperature,
+    feelsC: number(data.current?.apparent_temperature),
     chance: chances.length > 0 ? Math.max(...chances) : 0,
     kind: snow ? "snow" : "rain",
     code: number(data.current?.weather_code),
@@ -173,25 +185,45 @@ export function weatherIcon(code: number | null, isDay: boolean): WeatherIcon | 
   return null;
 }
 
+/** Rain, snow or a thunderstorm by the weather code: an emoji that always comes with its chance. */
+export function wetCode(code: number | null): boolean {
+  return code !== null && ((code >= 51 && code <= 67) || (code >= 71 && code <= 86) || (code >= 95 && code <= 99));
+}
+
 /** One column of the sheet's strip: an hour, or a sunrise or sunset between two hours (as Apple's Weather shows them). */
 export type ForecastColumn =
-  | { kind: "hour"; key: string; label: string; icon: WeatherIcon | null; temperatureC: number; chance: number | null }
+  | {
+      kind: "hour";
+      key: string;
+      label: string;
+      icon: WeatherIcon | null;
+      temperatureC: number;
+      feelsC: number | null;
+      chance: number | null;
+    }
   | { kind: "sun"; key: string; label: string; icon: WeatherIcon; text: "Sunrise" | "Sunset" };
 
-/** The sheet's strip from `nowMs`: "Now" first, then each hour, with a chance only from 20%, and the sun's times between them. */
+/**
+ * The sheet's strip from `nowMs`: "Now" first, then each hour, and the sun's times between them.
+ * An hour's chance shows from 20%, and under a rain, snow or thunder emoji whatever it is (above 0):
+ * the weather code and the chance come from different models, and a rain emoji with nothing under
+ * it says nothing (owner, 2026-11-28).
+ */
 export function forecastColumns(weather: Weather, nowMs: number): ForecastColumn[] {
   const endMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS + SHEET_HOURS * HOUR_MS;
   const hours = (weather.hours ?? []).filter((h) => Date.parse(h.time) + HOUR_MS > nowMs && Date.parse(h.time) < endMs);
   if (hours.length === 0) return [];
   const columns: ForecastColumn[] = hours.map((h) => {
     const now = Date.parse(h.time) <= nowMs;
+    const code = now ? weather.code : h.code;
     return {
       kind: "hour",
       key: h.time,
       label: now ? "Now" : clock(h.time, false),
-      icon: weatherIcon(now ? weather.code : h.code, now ? weather.isDay : h.isDay),
+      icon: weatherIcon(code, now ? weather.isDay : h.isDay),
       temperatureC: now ? weather.temperatureC : h.temperatureC,
-      chance: h.chance >= SHOW_CHANCE_FROM ? h.chance : null,
+      feelsC: (now ? weather.feelsC : h.feelsC) ?? null,
+      chance: h.chance >= SHOW_CHANCE_FROM || (wetCode(code) && h.chance > 0) ? h.chance : null,
     };
   });
   const until = Math.min(endMs, Math.max(...hours.map((h) => Date.parse(h.time))) + HOUR_MS);
@@ -215,7 +247,17 @@ export function forecastColumns(weather: Weather, nowMs: number): ForecastColumn
 const clock = (iso: string, minutes = true) =>
   new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", ...(minutes ? { minute: "2-digit" } : {}) });
 
-/** The chip's second line, "40% rain" or "40% snow", or null when the chance is too small to mention. */
+/** "Feels -1°", or null when Open-Meteo didn't say. */
+export function feelsText(feelsC: number | null | undefined): string | null {
+  return feelsC == null ? null : `Feels ${degrees(feelsC)}`;
+}
+
+/** Whole degrees, never "-0°". */
+export function degrees(c: number): string {
+  return `${Math.round(c) || 0}°`;
+}
+
+/** The chip's chance line, "40% rain" or "40% snow", or null when the chance is too small to mention. */
 export function chanceText(weather: Pick<Weather, "chance" | "kind">): string | null {
   return weather.chance >= SHOW_CHANCE_FROM ? `${weather.chance}% ${weather.kind}` : null;
 }

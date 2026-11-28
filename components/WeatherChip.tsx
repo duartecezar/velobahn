@@ -5,6 +5,8 @@ import type { LonLat } from "@/lib/geo";
 import {
   cachedWeather,
   chanceText,
+  degrees,
+  feelsText,
   forecastColumns,
   getWeather,
   roundCoord,
@@ -43,8 +45,8 @@ const store: WeatherStore = {
 };
 
 /**
- * The phone's emoji for the weather now, the temperature, and a real chance of rain or snow in
- * the next hours, in a corner of the map. Hidden when unknown. In the planner a tap opens the
+ * The phone's emoji for the weather now, the temperature, what it feels like, and a real chance
+ * of rain or snow in the next hours, in a corner of the map. Hidden when unknown. In the planner a tap opens the
  * next hours; during a trip it stays a plain chip, out of the way.
  */
 export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) {
@@ -89,21 +91,30 @@ export function WeatherChip({ at, trip }: { at: LonLat | null; trip: boolean }) 
   useEffect(() => setOpen(false), [trip, square]);
 
   if (!weather || !at) return null;
-  const temperature = Math.round(weather.temperatureC);
+  const temperature = degrees(weather.temperatureC);
+  const feels = feelsText(weather.feelsC);
   const chance = chanceText(weather);
   const icon = weatherIcon(weather.code, weather.isDay);
-  const label = `Weather: ${icon ? `${icon.label}, ` : ""}${temperature} degrees${chance ? `, ${weather.chance}% chance of ${weather.kind} in the next hours` : ""}`;
+  const label = [
+    `Weather: ${icon ? `${icon.label}, ` : ""}${temperature.replace("°", " degrees")}`,
+    feels && `feels like ${degrees(weather.feelsC!).replace("°", " degrees")}`,
+    chance && `${weather.chance}% chance of ${weather.kind} in the next hours`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const face = (
     <>
-      <b>
+      {/* The emoji and the temperature centred on one line, whatever the emoji font's own height. */}
+      <b className="weather-now">
         {icon && (
           <span className="weather-emoji" aria-hidden="true">
-            {icon.emoji}{" "}
+            {icon.emoji}
           </span>
         )}
-        {temperature}°
+        <span>{temperature}</span>
       </b>
-      {chance && <span>{chance}</span>}
+      {feels && <span className="weather-feels">{feels}</span>}
+      {chance && <span className="weather-chance">{chance}</span>}
     </>
   );
   if (trip) {
@@ -175,9 +186,12 @@ function WeatherSheet({ columns, onClose }: { columns: ForecastColumn[]; onClose
             <span className="weather-hour-emoji" role="img" aria-label={c.icon?.label ?? "Unknown"}>
               {c.icon?.emoji ?? "·"}
             </span>
-            {/* Always there, empty below 20%, so the temperatures stay in one line. */}
+            {/* Always there, empty when not shown, so the temperatures stay in one line. */}
             <span className="weather-hour-chance">{c.kind === "hour" && c.chance !== null ? `${c.chance}%` : ""}</span>
-            <span className="weather-hour-value">{c.kind === "hour" ? `${Math.round(c.temperatureC)}°` : c.text}</span>
+            <span className="weather-hour-value">{c.kind === "hour" ? degrees(c.temperatureC) : c.text}</span>
+            <span className="weather-hour-feels" aria-label={c.kind === "hour" && c.feelsC !== null ? `feels like ${degrees(c.feelsC)}` : undefined}>
+              {c.kind === "hour" && c.feelsC !== null ? `feels ${degrees(c.feelsC)}` : ""}
+            </span>
           </li>
         ))}
       </ol>
