@@ -20,6 +20,9 @@ const LEFT_BEFORE_MS = 2 * 60_000;
 const LEFT_AFTER_MS = 30_000;
 const MOVED_LAG_MS = 30_000;
 
+const fitsMoveOff = (leftMs: number, movedAtMs: number) =>
+  movedAtMs - leftMs <= LEFT_BEFORE_MS && movedAtMs - leftMs >= -LEFT_AFTER_MS;
+
 const departs = (t: OtherTrain) => Date.parse(t.time);
 const arrives = (t: OtherTrain) => (t.arrival ? Date.parse(t.arrival) : Infinity);
 /** The first to arrive, then the first to leave. */
@@ -123,7 +126,7 @@ export function mergeTrains(known: OtherTrain[], fresh: OtherTrain[]): OtherTrai
  */
 export function boardedTrain(leg: Leg, trains: OtherTrain[], movedAtMs: number): OtherTrain | null {
   const off = (leftMs: number) => movedAtMs - leftMs;
-  const fits = (leftMs: number) => off(leftMs) <= LEFT_BEFORE_MS && off(leftMs) >= -LEFT_AFTER_MS;
+  const fits = (leftMs: number) => fitsMoveOff(leftMs, movedAtMs);
   const miss = (leftMs: number) => Math.abs(off(leftMs) - MOVED_LAG_MS);
   const best = trains
     .filter((t) => !t.cancelled && !isOurTrain(leg, t) && fits(departs(t)))
@@ -159,6 +162,27 @@ export function otherTrainBoarded(
       .filter((t) => !t.cancelled && !isOurTrain(leg, t) && departs(t) <= nowMs && arrives(t) > nowMs)
       .sort((a, b) => miss(a) - miss(b))[0] ?? null
   );
+}
+
+/** Keep a known train; a position estimate cannot override a matching move-off observation. */
+export function trainTaken(
+  leg: Leg,
+  trains: OtherTrain[],
+  movedAtMs: number | undefined,
+  nowMs: number,
+  on: { alongM: number; lengthM: number; stationM: number } | null,
+  known?: OtherTrain,
+): OtherTrain | null {
+  if (known) return known;
+  // Null here can mean that the planned train won. Its later delay cannot put the rider on
+  // another train just because the original timetable says it should have arrived already.
+  if (movedAtMs !== undefined) {
+    const other = boardedTrain(leg, trains, movedAtMs);
+    if (other) return other;
+    const ours = trains.find((t) => isOurTrain(leg, t));
+    if (!leg.cancelled && !ours?.cancelled && fitsMoveOff(ourDepartureMs(leg, trains), movedAtMs)) return null;
+  }
+  return on ? otherTrainBoarded(leg, trains, nowMs, on) : null;
 }
 
 const minutesText = (ms: number) => (ms <= 0 ? "now" : `in ${Math.max(1, Math.round(ms / 60_000))} min`);

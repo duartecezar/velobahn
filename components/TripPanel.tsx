@@ -13,7 +13,6 @@ import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
-  boardedTrain,
   cancelledText,
   earlierTrain,
   isOurTrain,
@@ -21,11 +20,11 @@ import {
   missedText,
   nextTrain,
   orTrainText,
-  otherTrainBoarded,
   ourTrainGone,
   rolledOnTrain,
   trainsAskDue,
   trainsToCome,
+  trainTaken,
   type TrainsAsked,
 } from "@/lib/trip-trains";
 import {
@@ -523,10 +522,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       (gps.speedMps ?? 0) > ON_TRAIN_MPS
         ? { alongM: progress.alongM, lengthM: track.legs[progress.legIndex].lengthM, stationM: STATION_LENGTH_M }
         : null;
-    const other =
-      boardedOn.get(key) ??
-      (moved === undefined ? null : boardedTrain(train, trains, moved)) ??
-      (onLine ? otherTrainBoarded(train, trains, now, onLine) : null);
+    const other = trainTaken(train, trains, moved, now, onLine, boardedOn.get(key));
     if (other) {
       boarded = { key, train: other };
       if (other.arrival) {

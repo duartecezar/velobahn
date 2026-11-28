@@ -7,7 +7,7 @@ import type { Itinerary, Leg, OtherTrain } from "../lib/contract";
 import { formatClock } from "../lib/format";
 import type { LonLat } from "../lib/geo";
 import { buildTrack, estimateArrival, locate, movedOffOnTrain, nextCountdown, tripMoment } from "../lib/trip";
-import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText, otherTrainBoarded } from "../lib/trip-trains";
+import { boardedTrain, cancelledText, earlierTrain, missedText, nextTrain, orTrainText, otherTrainBoarded, trainTaken } from "../lib/trip-trains";
 
 // Going east along one line of latitude, about 68 m per 0.001° of longitude: 10 min by bike to
 // the station, the S42 at minute 12 for 6 km with two stops, then 10 min by bike.
@@ -150,6 +150,20 @@ test("a cancelled planned train cannot win boarding detection", () => {
     otherTrainBoarded(s42, cancelled, min(2), { alongM: 1000, lengthM: 6000, stationM: 400 }),
     replacement,
   );
+});
+
+test("the position fallback cannot replace a planned train whose boarding was observed", () => {
+  const on = { alongM: 2000, lengthM: 6000, stationM: 400 };
+  const now = min(14);
+  // With no observation on the platform, this position suggests the later S9.
+  assert.equal(trainTaken(s42, trains, undefined, now, on), s9late);
+  // An observation that fits no departure still leaves room for the position fallback.
+  assert.equal(trainTaken(s42, trains, min(-20), now, on), s9late);
+  // But moving off half a minute after our S42 left identified it; it is simply delayed.
+  assert.equal(trainTaken(s42, trains, min(0.5), now, on), null);
+  // A known alternative stays selected through missing fixes and refreshed lists too.
+  assert.equal(trainTaken(s42, [], undefined, now, null, s9early), s9early);
+  assert.equal(trainTaken(s42, trains, min(0.5), now, on, s9early), s9early);
 });
 
 test("standing on the platform 20 minutes after the planned time: still waiting, for the next train", () => {
