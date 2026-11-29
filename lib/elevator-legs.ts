@@ -8,7 +8,7 @@
 
 import type { BikeRoute, Itinerary, Leg, Step } from "./contract";
 import { CYCLING_MPS } from "./fewer-cobbles";
-import { cumulativeDistances, distanceM, lineUpTo, nearestIndex, projectOnLine, type LonLat } from "./geo";
+import { cumulativeDistances, distanceM, lineUpTo, projectOnLine, type LonLat } from "./geo";
 
 /** An elevator this close to the leg's line is reached along it: no new route. */
 export const NEAR_LINE_M = 25;
@@ -59,7 +59,7 @@ function join(...parts: LonLat[][]): LonLat[] {
 function measured(line: LonLat[], steps: Step[]): Step[] {
   const along = cumulativeDistances(line);
   const total = along.at(-1) ?? 0;
-  const where = steps.map((s) => along[nearestIndex(line, s.at)] ?? 0);
+  const where = steps.map((s) => projectOnLine(line, along, s.at).alongM);
   return steps.map((s, i) => ({ ...s, distanceM: Math.round(Math.max(0, (where[i + 1] ?? total) - where[i])) }));
 }
 
@@ -84,7 +84,7 @@ export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, rout
     ? join(lineUpTo(old, work.cutM), piece, [elevator], platform)
     : join(platform, [elevator], piece, lineFrom(old, work.cutM));
 
-  const stepAt = (s: Step) => oldAlong[nearestIndex(old, s.at)] ?? 0;
+  const stepAt = (s: Step) => projectOnLine(old, oldAlong, s.at).alongM;
   const own = (leg.steps ?? []).filter((s) => s.direction !== "DEPART" && (ends ? stepAt(s) < work.cutM : stepAt(s) > work.cutM));
   const routed = (route?.steps ?? []).filter((s) => s.direction !== "DEPART");
   const lift: Step = { direction: "ELEVATOR", streetName: leg.elevator.street ?? "", distanceM: 0, at: elevator };
