@@ -17,7 +17,8 @@ import {
   type Progress,
   type Track,
 } from "./trip";
-import { nextTrain, ourTrainGone } from "./trip-trains";
+import type { TrainType } from "./settings";
+import { nextTrain, offeredTrains, ourTrainGone } from "./trip-trains";
 
 /** Standing within this of one spot for STOPPED_MS, on a bike leg, looks like a break. */
 export const STOPPED_M = 40;
@@ -152,8 +153,8 @@ export function trainAhead(track: Track, progress: Progress): Leg | null {
  * other train to the same get-off station leaves once the rider gets there (`reachMs`). With one, the
  * banner rolls on to it as when letting trains go (lib/trip-trains.ts, rolledOnTrain).
  */
-export function rerouteOnResume(train: Leg | null, trains: OtherTrain[], reachMs: number, nowMs: number): boolean {
-  return train !== null && ourTrainGone(train, trains, nowMs) && !nextTrain(train, trains, Math.max(nowMs, reachMs), true);
+export function rerouteOnResume(train: Leg | null, trains: OtherTrain[], reachMs: number, nowMs: number, avoid: readonly TrainType[] = []): boolean {
+  return train !== null && ourTrainGone(train, trains, nowMs) && !nextTrain(train, offeredTrains(train, trains, avoid), Math.max(nowMs, reachMs), true);
 }
 
 /** "Paused", then "Paused · 12 min". */

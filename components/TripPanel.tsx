@@ -458,7 +458,7 @@ export function TripPanel({
     const reachMs = arrival.missed === train ? (arrival.missedReachMs ?? nowMs) : nowMs;
     const decide = (trains: OtherTrain[]) => {
       if (endedRef.current || pausedRef.current || trackRef.current !== current) return;
-      if (rerouteOnResume(train, trains, reachMs, Date.now())) void findNewRouteRef.current(true);
+      if (rerouteOnResume(train, trains, reachMs, Date.now(), avoid)) void findNewRouteRef.current(true);
     };
     if (!wantsOtherTrains(train)) return decide(known);
     const asked = trainsAskedRef.current.get(key);
