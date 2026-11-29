@@ -5,6 +5,7 @@
 
 import type { ImportedList } from "./google-list";
 import type { Profile, VsFastest } from "./profiles";
+import type { TrainType } from "./settings";
 
 export interface LatLon {
   lat: number;
@@ -71,6 +72,10 @@ export interface PlanRequest {
   bikeOnly?: boolean;
   /** If true, also the Least cycling search (a second call to Transitous; lib/profiles.ts). Not with bikeOnly. */
   profiles?: boolean;
+  /** The rider's average speed, 8–25 km/h (lib/settings.ts). Omitted means 13.3. */
+  speedKmh?: number;
+  /** Train types to leave out; never all of them. */
+  avoid?: TrainType[];
 }
 
 /** How the rider moves on a leg. WALK means pushing the bike (transfers). */
@@ -298,6 +303,8 @@ export function planQuery(req: PlanRequest): string {
   if (req.arriveBy) params.set("arriveBy", "true");
   if (req.bikeOnly) params.set("bikeOnly", "true");
   if (req.profiles) params.set("profiles", "true");
+  if (req.speedKmh !== undefined) params.set("speed", String(req.speedKmh));
+  if (req.avoid?.length) params.set("avoid", [...req.avoid].sort().join(","));
   return params.toString();
 }
 

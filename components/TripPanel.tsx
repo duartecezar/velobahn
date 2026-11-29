@@ -26,6 +26,7 @@ import {
 } from "@/lib/trip-pause";
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
+import { loadSettings } from "@/lib/settings";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
   cancelledText,
@@ -35,6 +36,7 @@ import {
   mergeTrains,
   missedText,
   nextTrain,
+  offeredTrains,
   orTrainText,
   ourTrainGone,
   rolledOnTrain,
@@ -289,6 +291,8 @@ export function TripPanel({
   // Another train than planned, once known to be the one boarded: kept, so it doesn't flip back.
   const [boardedOn, setBoardedOn] = useState<ReadonlyMap<string, OtherTrain>>(new Map());
   const progressRef = useRef<Progress | null>(null);
+  // The train types the rider leaves out, as when the trip began.
+  const [avoid] = useState(() => loadSettings().avoid);
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
@@ -385,10 +389,18 @@ export function TripPanel({
     setReroute({ kind: "searching" });
     try {
       const { destination: to } = latest.current;
+      const settings = loadSettings();
       // A ride without trains stays without them: "Bike only" doesn't turn into a train ride.
       const bikeOnly = !latest.current.itinerary.legs.some((l) => l.mode === "TRANSIT");
       const res = await plan(
-        { from: { lat: from[1], lon: from[0] }, to: { lat: to.lat, lon: to.lon }, ...(bikeOnly ? { bikeOnly } : {}) },
+        {
+          from: { lat: from[1], lon: from[0] },
+          to: { lat: to.lat, lon: to.lon },
+          ...(bikeOnly ? { bikeOnly } : {}),
+          // As the search was: the rider's speed and train types (lib/settings.ts).
+          speedKmh: settings.speedKmh,
+          ...(!bikeOnly && settings.avoid.length > 0 ? { avoid: settings.avoid } : {}),
+        },
         AbortSignal.timeout(REROUTE_WAIT_MS),
       );
       // Riding there when that is about as fast; never a short train hop another option comes close to.
@@ -621,6 +633,9 @@ export function TripPanel({
   const platformFor = (train: Leg) => boardingPlatform(train, checks.get(trainKey(train)));
   const towards = (l: Leg) => (l.headsign ? `towards ${l.headsign}` : "");
   const trainsFor = (train: Leg) => trainsTo.get(trainKey(train)) ?? [];
+  // The trains offered instead (earlier, next, after a cancelled or missed one): never a type the
+  // rider leaves out (lib/settings.ts). Boarding detection still knows them all: one may be taken anyway.
+  const offeredFor = (train: Leg) => offeredTrains(train, trainsFor(train), avoid);
   const badgeOf = (t: OtherTrain) => <LineBadge line={{ lineName: t.line, transitMode: t.mode }} />;
   // Resolve boarding before choosing a banner, including when the original timetable already
   // says to get off. Keep its arrival through that warning and through gaps in GPS.
@@ -651,7 +666,7 @@ export function TripPanel({
   }
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
-    const trains = trainsFor(train);
+    const trains = offeredFor(train);
     const oursCancelled =
       (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) || trains.some((t) => t.cancelled && isOurTrain(train, t));
     // Ours cancelled: the first to arrive at the same get-off station, as the red banner says. Ours
@@ -738,13 +753,13 @@ export function TripPanel({
   useEffect(() => {
     if (boarded) setBoardedOn((map) => (map.has(boarded.key) ? map : new Map(map).set(boarded.key, boarded.train)));
   }, [boarded?.key, boarded?.train]);
-  const afterMissed = missedNow ? nextTrain(missedNow, trainsFor(missedNow), arrival?.missedReachMs ?? now, true) : null;
+  const afterMissed = missedNow ? nextTrain(missedNow, offeredFor(missedNow), arrival?.missedReachMs ?? now, true) : null;
   // Once the rider has left on a train, any train, the warning has done its job: that train's banner instead.
   const cancelledKey = cancelledTrain ? trainKey(cancelledTrain) : "";
   const warnCancelled =
     trainCancelled &&
     cancelledWarning(true, movedAt.get(cancelledKey), boardedOn.get(cancelledKey) ?? (boarded?.key === cancelledKey ? boarded.train : null));
-  const insteadOfCancelled = warnCancelled && cancelledTrain ? nextTrain(cancelledTrain, trainsFor(cancelledTrain), now, true) : null;
+  const insteadOfCancelled = warnCancelled && cancelledTrain ? nextTrain(cancelledTrain, offeredFor(cancelledTrain), now, true) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - tripNow) / 60_000));
   const kmLeft = (shown ? remainingDistanceM(track, shown) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
