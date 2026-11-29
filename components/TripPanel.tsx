@@ -272,6 +272,8 @@ export function TripPanel({
   // Leaving the route, arriving and standing still, from fix to fix; nothing while paused.
   const watchRef = useRef<Watch>(WATCH_START);
   const reroutesRef = useRef<Reroutes>({ lastAt: 0, inFlight: false, noneLeft: false });
+  const rerouteAbortRef = useRef<AbortController | null>(null);
+  const resumeEpochRef = useRef(0);
   const paused = clock.pausedAt !== undefined;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
@@ -386,7 +388,9 @@ export function TripPanel({
   async function findNewRoute(asked = false) {
     const r = reroutesRef.current;
     const from = positionRef.current;
-    if (!from || !mayReroute(r, Date.now(), asked)) return;
+    if (pausedRef.current || endedRef.current || !from || !mayReroute(r, Date.now(), asked)) return;
+    const controller = new AbortController();
+    rerouteAbortRef.current = controller;
     r.inFlight = true;
     r.lastAt = Date.now();
     setReroute({ kind: "searching" });
@@ -404,21 +408,23 @@ export function TripPanel({
           speedKmh: settings.speedKmh,
           ...(!bikeOnly && settings.avoid.length > 0 ? { avoid: settings.avoid } : {}),
         },
-        AbortSignal.timeout(REROUTE_WAIT_MS),
+        AbortSignal.any([controller.signal, AbortSignal.timeout(REROUTE_WAIT_MS)]),
       );
       // Riding there when that is about as fast; never a short train hop another option comes close to.
       const next = rerouteOption(res.itineraries);
       if (!next) throw new Error("no route");
       // The trip ended or was paused while searching: a late answer must not bring it back.
-      if (endedRef.current || pausedRef.current) return;
+      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return;
       latest.current.onReroute(next);
       setReroute({ kind: "found" });
     } catch (caught) {
+      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return;
       // The day's routes are used up on our server: no use asking again on this trip.
       if (caught instanceof ApiRequestError && caught.code === "rate_limited") r.noneLeft = true;
       setReroute({ kind: "failed" });
     } finally {
       r.inFlight = false;
+      if (rerouteAbortRef.current === controller) rerouteAbortRef.current = null;
     }
   }
   const findNewRouteRef = useRef(findNewRoute);
@@ -427,6 +433,11 @@ export function TripPanel({
   /** Pause: only the blue dot goes on, and the phone may sleep (Planner releases the screen). */
   function pause() {
     pausedRef.current = true;
+    resumeEpochRef.current++;
+    rerouteAbortRef.current?.abort();
+    rerouteAbortRef.current = null;
+    // An old request owns its old state, including its finally and cooldown.
+    reroutesRef.current = { lastAt: 0, inFlight: false, noneLeft: reroutesRef.current.noneLeft };
     watchRef.current = WATCH_START;
     setReroute({ kind: "idle" });
     onPause();
@@ -456,8 +467,9 @@ export function TripPanel({
     const fresh = fix !== null && nowMs - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M;
     const arrival = estimateArrival(current, p, nowMs, { fresh, speedMps: fix?.speedMps });
     const reachMs = arrival.missed === train ? (arrival.missedReachMs ?? nowMs) : nowMs;
+    const epoch = resumeEpochRef.current;
     const decide = (trains: OtherTrain[]) => {
-      if (endedRef.current || pausedRef.current || trackRef.current !== current) return;
+      if (endedRef.current || pausedRef.current || trackRef.current !== current || resumeEpochRef.current !== epoch) return;
       if (rerouteOnResume(train, trains, reachMs, Date.now(), avoid)) void findNewRouteRef.current(true);
     };
     if (!wantsOtherTrains(train)) return decide(known);
@@ -572,6 +584,8 @@ export function TripPanel({
     endedRef.current = false;
     return () => {
       endedRef.current = true;
+      resumeEpochRef.current++;
+      rerouteAbortRef.current?.abort();
     };
   }, []);
 
