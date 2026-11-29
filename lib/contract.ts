@@ -39,10 +39,21 @@ export interface Place extends LatLon {
   name: string;
   /** Extra context for the suggestion list, e.g. "10115 Berlin, Mitte". */
   detail?: string;
+  /** Its street address, "Invalidenstraße 1, 10115 Berlin", when it has a street (lib/address.ts). */
+  address?: string;
 }
 
 export interface GeocodeResponse {
   places: Place[];
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/reverse-geocode?at=<lat>,<lon>
+// ---------------------------------------------------------------------------
+
+/** The street address nearest a point, for the CSV export; null when none is known. */
+export interface ReverseGeocodeResponse {
+  address: string | null;
 }
 
 // ---------------------------------------------------------------------------

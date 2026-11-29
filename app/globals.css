@@ -2170,6 +2170,62 @@ footer {
   margin: 0;
 }
 
+/* The period's trips, each with its Work checkbox; a long month scrolls inside the panel. */
+.export-trips {
+  display: grid;
+  gap: 6px;
+}
+
+.export-trips-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.export-trips-head span {
+  flex: 1;
+}
+
+.export-trips ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 45vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.export-trips li + li {
+  border-top: 1px solid var(--border);
+}
+
+.export-trip {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.export-trip input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.export-trip-text {
+  display: grid;
+  min-width: 0;
+}
+
+.export-trip-text .history-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Work trip: a switch in the trip's detail. */
 .history-work {
   display: flex;

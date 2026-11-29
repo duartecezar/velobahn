@@ -1,6 +1,7 @@
-// The History as a CSV file, built on the phone (no server, no call): one row per trip and a
-// totals row, for claiming the bike as a work expense. Times and periods use Europe/Berlin,
-// independent of the phone.
+// The History as a CSV file, built on the phone: one row per trip and a totals row, for claiming
+// the bike as a work expense. From and To are street addresses, which the tax office can place;
+// the saved names ("Office → Home") go to Notes (lib/trip-addresses.ts finds the addresses).
+// Times and periods use Europe/Berlin, independent of the phone.
 
 import { movingMin, type TripRecord } from "./history";
 
@@ -26,6 +27,7 @@ export const CSV_COLUMNS = [
   "Duration (min)",
   "Lines",
   "Work trip",
+  "Notes",
 ] as const;
 
 const berlinClock = new Intl.DateTimeFormat("en-CA", {
@@ -94,16 +96,33 @@ export interface CsvFile {
   trips: number;
 }
 
-/** The CSV of the chosen trips, oldest first, with a totals row; null when there is none to export. */
-export function tripsCsv(records: TripRecord[], options: { period: ExportPeriod; workOnly: boolean; nowMs: number }): CsvFile | null {
-  const range = periodRange(options.period, options.nowMs);
-  const trips = records
+/** The trips started within the period, oldest first. */
+export function tripsInPeriod(records: TripRecord[], period: ExportPeriod, nowMs: number): TripRecord[] {
+  const range = periodRange(period, nowMs);
+  return records
     .filter((r) => {
       const ms = Date.parse(r.startedAt);
-      return (!range || (ms >= range.fromMs && ms < range.toMs)) && (!options.workOnly || r.work === true);
+      return !range || (ms >= range.fromMs && ms < range.toMs);
     })
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+}
+
+/** "Office → Home" when either end was called by a saved place's name; else nothing. */
+export function notesOf(trip: Pick<TripRecord, "from" | "to">, savedNames: ReadonlySet<string>): string {
+  return savedNames.has(trip.from) || savedNames.has(trip.to) ? `${trip.from} → ${trip.to}` : "";
+}
+
+/**
+ * The CSV of the chosen trips, oldest first, with a totals row; null when there is none to export.
+ * `savedNames`: the names of the saved places, for Notes.
+ */
+export function tripsCsv(
+  records: TripRecord[],
+  options: { period: ExportPeriod; workOnly: boolean; nowMs: number; savedNames?: ReadonlySet<string> },
+): CsvFile | null {
+  const trips = tripsInPeriod(records, options.period, options.nowMs).filter((r) => !options.workOnly || r.work === true);
   if (trips.length === 0) return null;
+  const savedNames = options.savedNames ?? new Set<string>();
 
   const total = { bike: 0, train: 0, all: 0, min: 0 };
   const rows = trips.map((trip) => {
@@ -117,17 +136,19 @@ export function tripsCsv(records: TripRecord[], options: { period: ExportPeriod;
       `${start.year}-${start.month}-${start.day}`,
       `${start.hour}:${start.minute}`,
       `${end.hour}:${end.minute}`,
-      trip.from,
-      trip.to,
+      // A trip without an address found keeps its name.
+      trip.fromAddress ?? trip.from,
+      trip.toAddress ?? trip.to,
       km(bike),
       km(train),
       km(all),
       String(min),
       trip.lines.join("; "),
       trip.work ? "yes" : "no",
+      notesOf(trip, savedNames),
     ];
   });
-  const totals = ["Total", "", "", "", "", km(total.bike), km(total.train), km(total.all), String(total.min), "", ""];
+  const totals = ["Total", "", "", "", "", km(total.bike), km(total.train), km(total.all), String(total.min), "", "", ""];
   const lines = [[...CSV_COLUMNS], ...rows, totals].map((row) => row.map((value, i) => csvField(value, i < 5 || i > 8)).join(","));
   const slug = periodSlug(options.period, options.nowMs);
   return {

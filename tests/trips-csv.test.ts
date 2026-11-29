@@ -34,9 +34,9 @@ test("csv: one row per trip, oldest first, with the columns asked for", () => {
   ];
   const csv = tripsCsv(records, { period: "this-month", workOnly: false, nowMs: NOW })!;
   const rows = rowsOf(csv.text);
-  assert.equal(rows[0], "Date,Start,End,From,To,Bike km,Train km,Total km,Duration (min),Lines,Work trip");
-  assert.equal(rows[1], "2026-11-03,08:05,08:29,Place A,Place B,3.2,0.0,3.2,24,,no");
-  assert.equal(rows[2], "2026-11-20,17:45,18:16,Place A,Place B,2.1,6.4,8.5,31,S7; U8,yes");
+  assert.equal(rows[0], "Date,Start,End,From,To,Bike km,Train km,Total km,Duration (min),Lines,Work trip,Notes");
+  assert.equal(rows[1], "2026-11-03,08:05,08:29,Place A,Place B,3.2,0.0,3.2,24,,no,");
+  assert.equal(rows[2], "2026-11-20,17:45,18:16,Place A,Place B,2.1,6.4,8.5,31,S7; U8,yes,");
   // The same tenths as History shows.
   assert.equal(formatKm(2050), "2.1 km");
   assert.equal(csv.trips, 2);
@@ -75,7 +75,7 @@ test("csv: a totals row that adds up what the rows show", () => {
   ];
   const rows = rowsOf(tripsCsv(records, { period: "this-month", workOnly: false, nowMs: NOW })!.text);
   // 1.0 + 1.0 + 1.0 on the bike (not 3.1 from 3147 m), 5.6 by train, 60 minutes.
-  assert.equal(rows.at(-1), "Total,,,,,3.0,5.6,8.6,60,,");
+  assert.equal(rows.at(-1), "Total,,,,,3.0,5.6,8.6,60,,,");
   assert.equal(rows.length, 1 + 3 + 1);
 });
 
@@ -111,7 +111,7 @@ test("csv: work trips only, marked in the trip's detail and kept with it", () =>
   const csv = tripsCsv(records, { period: "this-month", workOnly: true, nowMs: NOW })!;
   assert.equal(csv.trips, 1);
   assert.equal(csv.name, "work-trips-2026-11.csv");
-  assert.ok(rowsOf(csv.text)[1].endsWith(",yes"));
+  assert.ok(rowsOf(csv.text)[1].endsWith(",yes,"));
   // Unmarked again: no work flag left behind.
   assert.equal("work" in markWork(records, "b", false)[1], false);
 });

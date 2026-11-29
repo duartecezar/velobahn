@@ -65,6 +65,9 @@ export interface TripLog {
   pausedMs?: number;
   /** When the pause under way began; absent while the trip runs. */
   pausedAt?: number;
+  /** The street addresses of the start and destination, for the CSV export (lib/address.ts); absent until known. */
+  fromAddress?: string;
+  toAddress?: string;
 }
 
 export interface TripRecord {
@@ -88,6 +91,9 @@ export interface TripRecord {
   work?: true;
   /** Minutes the trip was paused, left out of its duration; absent means none. */
   pausedMin?: number;
+  /** Street addresses for the CSV export: found at Start, or at an export for older trips; absent until known. */
+  fromAddress?: string;
+  toAddress?: string;
 }
 
 export function startLog(from: string, to: string, nowMs: number): TripLog {
@@ -255,6 +261,8 @@ export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: str
     ...(savedMin !== undefined ? { savedMin } : {}),
     ...withTrack(finishTrack(log.track ?? [], log.lines)),
     ...(pausedMin > 0 ? { pausedMin } : {}),
+    ...(log.fromAddress ? { fromAddress: log.fromAddress } : {}),
+    ...(log.toAddress ? { toAddress: log.toAddress } : {}),
   };
 }
 
@@ -371,8 +379,12 @@ function parseRecord(v: unknown): TripRecord | null {
     ...withTrack(parseTrack(r.track)),
     ...(r.work === true ? { work: true as const } : {}),
     ...(num(r.pausedMin) && r.pausedMin! > 0 ? { pausedMin: r.pausedMin } : {}),
+    ...(isAddress(r.fromAddress) ? { fromAddress: r.fromAddress } : {}),
+    ...(isAddress(r.toAddress) ? { toAddress: r.toAddress } : {}),
   };
 }
+
+const isAddress = (a: unknown): a is string => typeof a === "string" && a.length > 0 && a.length <= 200;
 
 const isPoint = (p: unknown): p is LonLat =>
   Array.isArray(p) &&
@@ -415,10 +427,23 @@ export function parseHistory(v: unknown): TripRecord[] {
 
 /** The history with one trip marked as a work trip, or not. */
 export function markWork(records: TripRecord[], id: string, work: boolean): TripRecord[] {
+  return markWorkAll(records, new Set([id]), work);
+}
+
+/** The history with these trips marked as work trips, or not (Export CSV's list). */
+export function markWorkAll(records: TripRecord[], ids: ReadonlySet<string>, work: boolean): TripRecord[] {
   return records.map((r) => {
-    if (r.id !== id) return r;
+    if (!ids.has(r.id) || (r.work === true) === work) return r;
     const { work: _old, ...rest } = r;
     return work ? { ...rest, work: true } : rest;
+  });
+}
+
+/** The history with street addresses found for some trips, kept so they are looked up only once. */
+export function withAddresses(records: TripRecord[], found: ReadonlyMap<string, Pick<TripRecord, "fromAddress" | "toAddress">>): TripRecord[] {
+  return records.map((r) => {
+    const addresses = found.get(r.id);
+    return addresses ? { ...r, ...addresses } : r;
   });
 }
 
