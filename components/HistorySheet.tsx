@@ -10,6 +10,7 @@ import {
   loadHistory,
   markWork,
   monthStart,
+  movingMin,
   storeHistory,
   totalsSince,
   weekStart,
@@ -35,7 +36,6 @@ const longDay = (iso: string) =>
     month: "long",
     year: "numeric",
   });
-const tookMin = (trip: TripRecord) => (Date.parse(trip.endedAt) - Date.parse(trip.startedAt)) / 60_000;
 
 function TotalsCard({ title, totals }: { title: string; totals: Totals }) {
   return (
@@ -170,7 +170,7 @@ function TripDetail({
           <span className="muted">distance</span>
         </div>
         <div>
-          <b>{formatMinutes(tookMin(trip))}</b>
+          <b>{formatMinutes(movingMin(trip))}</b>
           <span className="muted">time</span>
         </div>
       </div>
@@ -290,7 +290,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
                             {trip.from} → {trip.to}
                           </span>
                           <span className="muted small">
-                            {formatKm(trip.bikeM + trip.transitM)} · {formatMinutes(tookMin(trip))}
+                            {formatKm(trip.bikeM + trip.transitM)} · {formatMinutes(movingMin(trip))}
                             {trip.lines.length > 0 && ` · ${trip.lines.join(", ")}`}
                           </span>
                         </span>

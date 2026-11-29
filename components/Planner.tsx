@@ -7,9 +7,22 @@ import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
+import type { TripClock } from "@/lib/trip-pause";
 import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
-import { addRecord, finishLog, loadHistory, logFix, startLog, storeHistory, type LogFix, type TripLog } from "@/lib/history";
+import {
+  addRecord,
+  finishLog,
+  loadHistory,
+  logFix,
+  pausedSoFar,
+  pauseLog,
+  resumeLog,
+  startLog,
+  storeHistory,
+  type LogFix,
+  type TripLog,
+} from "@/lib/history";
 import {
   allSaved,
   asPlace,
@@ -78,7 +91,7 @@ const RIDE_MODE_KEY = "bike-project:ride-mode";
 // a while (another app open on the train), and a web app on the home screen then starts
 // a new session, without the trip.
 const TRIP_KEY = "bike.trip";
-/** A saved trip this long after its planned arrival is over. */
+/** A saved trip this long after its planned arrival, its pauses left out, is over. */
 const TRIP_EXPIRES_MS = 3 * 3600_000;
 /** How long "You have arrived" stays on the map. */
 const ARRIVED_NOTE_MS = 5000;
@@ -94,7 +107,7 @@ interface SavedTrip {
   to: Place;
   /** The route being ridden; differs from the selected one after re-routing. */
   itinerary: Itinerary;
-  /** What the history will keep of this trip (lib/history.ts). */
+  /** What the history will keep of this trip (lib/history.ts), with its pauses: one under way survives a reload. */
   log?: TripLog;
 }
 
@@ -103,7 +116,8 @@ function loadTrip(): SavedTrip | null {
     const raw = localStorage.getItem(TRIP_KEY);
     if (!raw) return null;
     const trip = JSON.parse(raw) as SavedTrip;
-    if (Date.now() > Date.parse(trip.itinerary.endTime) + TRIP_EXPIRES_MS) {
+    const paused = trip.log ? pausedSoFar(trip.log, Date.now()) : 0;
+    if (Date.now() > Date.parse(trip.itinerary.endTime) + TRIP_EXPIRES_MS + paused) {
       localStorage.removeItem(TRIP_KEY);
       return null;
     }
@@ -143,6 +157,17 @@ function newLog(trip: Omit<SavedTrip, "log">, saved: SavedPlaces, nowMs: number)
   return startLog(endName(trip.from, saved, start, street), endName(trip.to, saved, end), nowMs);
 }
 
+/** The trip's clock for the trip screen: its start, the planned duration at Start, and its pauses. */
+function tripClock(trip: SavedTrip | null, log: TripLog | null): TripClock {
+  const planned = trip ? (trip.itineraries[trip.selected] ?? trip.itinerary) : null;
+  return {
+    startedAt: log?.startedAt ?? Date.now(),
+    plannedMs: (planned?.durationSec ?? 0) * 1000,
+    ...(log?.pausedMs ? { pausedMs: log.pausedMs } : {}),
+    ...(log?.pausedAt !== undefined ? { pausedAt: log.pausedAt } : {}),
+  };
+}
+
 export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
@@ -162,6 +187,8 @@ export function Planner() {
   const [openCard, setOpenCard] = useState<number | null>(null);
   const [center, setCenter] = useState<LatLon | undefined>(undefined);
   const [trip, setTrip] = useState(false);
+  // When the trip was paused (the log keeps it, under TRIP_KEY); null while it runs.
+  const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [following, setFollowing] = useState(true);
   const [gps, setGps] = useState<RiderFix | null>(null);
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
@@ -184,7 +211,7 @@ export function Planner() {
   const tripRef = useRef<SavedTrip | null>(null);
   const logRef = useRef<TripLog | null>(null);
   const logSavedAtRef = useRef(0);
-  const wake = useWakeLock(trip);
+  const wake = useWakeLock(trip, pausedAt !== null);
   // During a trip the trip's own position is drawn instead.
   const whereIAm = useWhereIAm(!trip);
 
@@ -255,6 +282,7 @@ export function Planner() {
     tripRef.current = saved;
     // A trip started before the history existed starts its log now.
     logRef.current = saved.log ?? newLog(saved, loadSavedPlaces(), Date.now());
+    setPausedAt(logRef.current.pausedAt ?? null);
     setFrom(saved.from);
     setTo(saved.to);
     setStatus({ kind: "done", itineraries: saved.itineraries, from: saved.from, to: saved.to });
@@ -445,6 +473,7 @@ export function Planner() {
     const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
     tripRef.current = started;
     logRef.current = newLog(started, saved, Date.now());
+    setPausedAt(null);
     const stored = saveTrip();
     if (stored && typedRef.current) {
       history.scrollRestoration = "manual";
@@ -467,7 +496,8 @@ export function Planner() {
   function recordFix(fix: LogFix) {
     const log = logRef.current;
     const itinerary = tripRef.current?.itinerary;
-    if (!log || !itinerary) return;
+    // Paused, the way moved isn't ridden (TripPanel sends no fixes then either).
+    if (!log || !itinerary || log.pausedAt !== undefined) return;
     const next = logFix(log, itinerary, fix);
     if (next === log) return;
     logRef.current = next;
@@ -512,6 +542,16 @@ export function Planner() {
       .catch(() => {});
   }, [trip]);
 
+  /** Pause, or Resume: written at once, so a reload or another app keeps it. */
+  function setPaused(paused: boolean) {
+    const log = logRef.current;
+    if (!log) return;
+    const now = Date.now();
+    logRef.current = paused ? pauseLog(log, now) : resumeLog(log, now);
+    saveTrip();
+    setPausedAt(logRef.current.pausedAt ?? null);
+  }
+
   /** The trip is over: by arriving, or by End. Worth keeping, it goes into the history. */
   function finishTrip(arrived: boolean) {
     const log = logRef.current;
@@ -520,6 +560,7 @@ export function Planner() {
     logRef.current = null;
     tripRef.current = null;
     storeTrip(null);
+    setPausedAt(null);
     setTrip(false);
     setTripItinerary(null);
     setGps(null);
@@ -760,6 +801,9 @@ export function Planner() {
             saveTrip();
           }}
           onFix={recordFix}
+          clock={tripClock(tripRef.current, logRef.current)}
+          onPause={() => setPaused(true)}
+          onResume={() => setPaused(false)}
           following={following}
           onRecenter={() => setFollowing(true)}
           wake={wake}

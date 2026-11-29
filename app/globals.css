@@ -1449,6 +1449,11 @@ footer {
   background: #c2410c;
 }
 
+/* Paused: gray, nothing to do but Resume or End. White text 7.6:1. */
+.trip-banner.moment-paused {
+  background: #4b5563;
+}
+
 /* A few slow pulses when the train arrives and when it is time to get off, then steady. */
 .trip-banner.pulse {
   animation: trip-pulse 1600ms ease-in-out 3;
@@ -1478,6 +1483,41 @@ footer {
 .trip-exit svg {
   width: 46px;
   height: 46px;
+}
+
+.trip-paused-icon {
+  justify-self: center;
+  display: grid;
+}
+
+.trip-paused-icon svg {
+  width: 40px;
+  height: 40px;
+}
+
+.trip-paused-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.trip-paused-actions button {
+  flex: 1;
+  border: none;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 16px;
+  padding: 11px 18px;
+  cursor: pointer;
+}
+
+.trip-paused-actions .resume {
+  background: #ffffff;
+  color: #111827;
+}
+
+.trip-paused-actions .exit {
+  background: #d93025;
+  color: #ffffff;
 }
 
 .trip-instruction {
@@ -1620,14 +1660,38 @@ footer {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   padding: 10px 14px 6px;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 4px 10px;
 }
 
+/* Pause, at the bottom left: round, so the bar keeps room for Recenter and End. */
+.trip-pause {
+  grid-column: 1;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.trip-pause svg {
+  width: 20px;
+  height: 20px;
+}
+
 .trip-stats {
+  grid-column: 2;
   display: flex;
   gap: 18px;
+}
+
+.trip-stats.paused b {
+  color: var(--muted);
 }
 
 .trip-stats div {
@@ -1652,6 +1716,7 @@ footer {
 }
 
 .trip-actions {
+  grid-column: 3;
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
@@ -1678,6 +1743,57 @@ footer {
   font-size: 14px;
   padding: 9px 12px;
   cursor: pointer;
+}
+
+/* "Taking a break?": above the bar, over the weather chip, until answered. */
+.trip-question {
+  position: absolute;
+  z-index: 6;
+  left: 10px;
+  right: 10px;
+  bottom: calc(26px + var(--trip-bar-h, 106px) + 10px + env(safe-area-inset-bottom));
+  max-width: 560px;
+  margin: 0 auto;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trip-question p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.trip-question b {
+  display: block;
+  font-size: 18px;
+}
+
+.trip-question-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.trip-question-actions .pill {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: 15px;
+  padding: 10px 8px;
+  cursor: pointer;
+}
+
+.trip-question-actions .pill.end {
+  color: var(--error);
 }
 
 .trip-credit {

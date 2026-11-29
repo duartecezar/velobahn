@@ -61,6 +61,10 @@ export interface TripLog {
   withoutBikeMin?: number | null;
   /** The way taken so far; absent in a trip started before traces were kept. */
   track?: LogPart[];
+  /** Milliseconds paused before the pause under way, if any; absent means none. */
+  pausedMs?: number;
+  /** When the pause under way began; absent while the trip runs. */
+  pausedAt?: number;
 }
 
 export interface TripRecord {
@@ -82,6 +86,8 @@ export interface TripRecord {
   track?: TrackPart[];
   /** Marked by the rider as a work trip, for the CSV export (lib/trips-csv.ts); absent otherwise. */
   work?: true;
+  /** Minutes the trip was paused, left out of its duration; absent means none. */
+  pausedMin?: number;
 }
 
 export function startLog(from: string, to: string, nowMs: number): TripLog {
@@ -90,6 +96,31 @@ export function startLog(from: string, to: string, nowMs: number): TripLog {
 
 function legLength(leg: Leg): number {
   return leg.distanceM ?? cumulativeDistances(leg.geometry).at(-1) ?? 0;
+}
+
+/** Time paused so far, the pause under way included. */
+export function pausedSoFar(log: Pick<TripLog, "pausedMs" | "pausedAt">, nowMs: number): number {
+  return (log.pausedMs ?? 0) + (log.pausedAt !== undefined ? Math.max(0, nowMs - log.pausedAt) : 0);
+}
+
+/** The trip paused: from now on nothing counts until it resumes. */
+export function pauseLog(log: TripLog, nowMs: number): TripLog {
+  return log.pausedAt !== undefined ? log : { ...log, pausedAt: nowMs, anchor: undefined };
+}
+
+/**
+ * The trip resumed: the pause is added up, and the way moved while paused never counts as
+ * riding (the next fix starts a new piece of the trace).
+ */
+export function resumeLog(log: TripLog, nowMs: number): TripLog {
+  if (log.pausedAt === undefined) return log;
+  const { pausedAt: _pausedAt, ...rest } = log;
+  return { ...rest, pausedMs: pausedSoFar(log, nowMs), anchor: undefined };
+}
+
+/** A finished trip's duration in minutes, without its pauses. */
+export function movingMin(trip: Pick<TripRecord, "startedAt" | "endedAt" | "pausedMin">): number {
+  return (Date.parse(trip.endedAt) - Date.parse(trip.startedAt)) / 60_000 - (trip.pausedMin ?? 0);
 }
 
 const lineKey = (leg: Leg) => `${leg.lineName ?? "Train"}@${leg.startTime}`;
@@ -205,7 +236,9 @@ function countFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
 export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: string): TripRecord | null {
   const transitM = log.lines.reduce((sum, l) => sum + l.m, 0);
   if (!arrived && log.bikeM < MIN_BIKE_M && transitM < MIN_TRANSIT_M) return null;
-  const tookMin = (nowMs - log.startedAt) / 60_000;
+  const paused = pausedSoFar(log, nowMs);
+  const pausedMin = Math.round(paused / 60_000);
+  const tookMin = (nowMs - log.startedAt - paused) / 60_000;
   // Only a whole trip compares with the same trip without a bike.
   const savedMin = arrived && typeof log.withoutBikeMin === "number" ? Math.round(log.withoutBikeMin - tookMin) : undefined;
   return {
@@ -221,6 +254,7 @@ export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: str
     lines: [...new Set(log.lines.filter((l) => l.m > 0).map((l) => l.line))],
     ...(savedMin !== undefined ? { savedMin } : {}),
     ...withTrack(finishTrack(log.track ?? [], log.lines)),
+    ...(pausedMin > 0 ? { pausedMin } : {}),
   };
 }
 
@@ -336,6 +370,7 @@ function parseRecord(v: unknown): TripRecord | null {
     ...(num(r.savedMin) ? { savedMin: r.savedMin } : {}),
     ...withTrack(parseTrack(r.track)),
     ...(r.work === true ? { work: true as const } : {}),
+    ...(num(r.pausedMin) && r.pausedMin! > 0 ? { pausedMin: r.pausedMin } : {}),
   };
 }
 
