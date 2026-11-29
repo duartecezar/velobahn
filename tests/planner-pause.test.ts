@@ -59,3 +59,44 @@ test("reloading a paused trip extends its expiry and defers the comparison until
   assert.equal(h.compares(), 1);
   assert.equal(JSON.parse(h.data.get("bike.trip")!).log.withoutBikeMin, 30);
 });
+
+test("Start cannot revive results cleared while the elevator route is pending", async (t) => {
+  let finish!: (route: Itinerary) => void;
+  const h = setup(t, false, {
+    "@/lib/elevator-legs": { elevatorLegs: () => [], viaElevators: () => new Promise<Itinerary>((resolve) => { finish = resolve; }) },
+  });
+  h.host.find("TripPanel").onEnd();
+  h.host.render({});
+  const started = h.host.find("ItineraryList").onStart();
+  await Promise.resolve();
+  h.host.render({});
+  h.host.button("Settings").onClick();
+  h.host.render({});
+  const sheet = h.host.find("SettingsSheet");
+  sheet.onChange({ ...sheet.settings, speedKmh: 20 });
+  h.host.render({});
+  finish(itinerary);
+  await started;
+  h.host.render({});
+  assert.equal(h.host.find("TripPanel"), undefined);
+  assert.equal(h.data.has("bike.trip"), false, "discarded routes must not be persisted as a new trip");
+});
+
+test("repeated Start taps share one start while its elevator route is pending", async (t) => {
+  let calls = 0;
+  let finish!: (route: Itinerary) => void;
+  const h = setup(t, false, {
+    "@/lib/elevator-legs": { elevatorLegs: () => [], viaElevators: () => { calls++; return new Promise<Itinerary>((resolve) => { finish = resolve; }); } },
+  });
+  h.host.find("TripPanel").onEnd();
+  h.host.render({});
+  const onStart = h.host.find("ItineraryList").onStart;
+  const first = onStart();
+  const second = onStart();
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  finish(itinerary);
+  await Promise.all([first, second]);
+  h.host.render({});
+  assert.ok(h.host.find("TripPanel"));
+});
