@@ -255,3 +255,47 @@ test("Resume reroutes when the only remaining train is a type left out", () => {
   assert.equal(rerouteOnResume(s42, [regional], min(25), min(20), ["regional"]), true);
   assert.equal(rerouteOnResume(s42, [regional, train("S9", 32, 44)], min(25), min(20), ["regional"]), false);
 });
+
+test("trains while paused never count, through a reload: only the metres ridden before Pause and after Resume", () => {
+  const legM = buildTrack(itinerary).legs[1].lengthM;
+  const reload = (log: TripLog) => JSON.parse(JSON.stringify(log)) as TripLog;
+  let log = startLog("Office", "Home", min(0));
+  log = logFix(log, itinerary, fix(13.0, min(0)));
+  log = logFix(log, itinerary, fix(13.03, min(10)));
+  // On the S42, 1000 m along; paused there, the train goes on; the page is loaded again.
+  log = logFix(log, itinerary, fix(13.045, min(13), 1, { alongM: 1000 }));
+  log = reload(pauseLog(log, min(13)));
+  log = reload(resumeLog(log, min(18)));
+  assert.equal(log.afterPause, true);
+  // The first fix after Resume, 4000 m along: 3000 m went by while paused.
+  log = reload(logFix(log, itinerary, fix(13.09, min(18), 1, { alongM: 4000 })));
+  assert.equal(log.afterPause, undefined);
+  assert.equal(Math.round(log.pausedTrainM?.[`S42@${s42.startTime}`] ?? 0), 3000);
+  log = logFix(log, itinerary, fix(13.1, min(20), 1, { alongM: 5000 }));
+  const record = finishLog(log, min(30), true, "a")!;
+  assert.ok(Math.abs(record.transitM - 2000) <= 1, `${record.transitM} m by train`);
+  assert.equal(record.transitMin, Math.round((12 * record.transitM) / legM));
+  assert.deepEqual(record.lines, ["S42"]);
+});
+
+test("a whole train taken while paused counts nothing; an imprecise first fix after Resume settles nothing", () => {
+  let log = startLog("Office", "Home", min(0));
+  log = logFix(log, itinerary, fix(13.0, min(0)));
+  log = logFix(log, itinerary, fix(13.02, min(7)));
+  log = resumeLog(pauseLog(log, min(7)), min(30));
+  // After the train, on the last bike leg: first an imprecise fix, then a good one.
+  log = logFix(log, itinerary, fix(13.125, min(30), 2, { accuracyM: 120 }));
+  log = logFix(log, itinerary, fix(13.126, min(30.2), 2));
+  assert.equal(log.afterPause, undefined);
+  log = logFix(log, itinerary, fix(13.13, min(31), 2));
+  const record = finishLog(log, min(32), true, "b")!;
+  assert.equal(record.transitM, 0);
+  assert.deepEqual(record.lines, []);
+  assert.ok(record.bikeM > 1300 && record.bikeM < 1700, `${record.bikeM} m by bike`);
+  // Never paused: as before.
+  let plain = startLog("Office", "Home", min(0));
+  plain = logFix(plain, itinerary, fix(13.03, min(10)));
+  plain = logFix(plain, itinerary, fix(13.09, min(20), 1, { alongM: 4000 }));
+  assert.equal("pausedTrainM" in plain, false);
+  assert.equal(Math.round(finishLog(plain, min(30), true, "c")!.transitM), 4000);
+});

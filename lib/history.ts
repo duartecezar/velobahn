@@ -65,6 +65,10 @@ export interface TripLog {
   pausedMs?: number;
   /** When the pause under way began; absent while the trip runs. */
   pausedAt?: number;
+  /** Resumed, and no fix has settled since: the next one tells how far trains went during the pause. */
+  afterPause?: true;
+  /** Metres of each train line (by RiddenLine.key) travelled while paused: never counted. */
+  pausedTrainM?: Record<string, number>;
   /** The street addresses of the start and destination, for the CSV export (lib/address.ts); absent until known. */
   fromAddress?: string;
   toAddress?: string;
@@ -116,12 +120,35 @@ export function pauseLog(log: TripLog, nowMs: number): TripLog {
 
 /**
  * The trip resumed: the pause is added up, and the way moved while paused never counts as
- * riding (the next fix starts a new piece of the trace).
+ * riding (the next fix starts a new piece of the trace), nor by train: the first fix after it
+ * marks what trains covered meanwhile (logFix, afterPause).
  */
 export function resumeLog(log: TripLog, nowMs: number): TripLog {
   if (log.pausedAt === undefined) return log;
   const { pausedAt: _pausedAt, ...rest } = log;
-  return { ...rest, pausedMs: pausedSoFar(log, nowMs), anchor: undefined };
+  return { ...rest, pausedMs: pausedSoFar(log, nowMs), anchor: undefined, afterPause: true };
+}
+
+/**
+ * After a pause, the train metres a fix adds over the last count before it were covered while
+ * paused: kept apart, never counted. Settled by the first fix on a train, or the first one that
+ * counts on a bike leg (an imprecise one there says nothing yet).
+ */
+function withoutPausedTrains(log: TripLog, next: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
+  const pausedTrainM = { ...log.pausedTrainM };
+  for (const line of next.lines) {
+    const before = log.lines.find((l) => l.key === line.key)?.m ?? 0;
+    if (line.m > before) pausedTrainM[line.key] = (pausedTrainM[line.key] ?? 0) + line.m - before;
+  }
+  const settled = itinerary.legs[fix.legIndex]?.mode === "TRANSIT" || next.anchor !== undefined;
+  const { afterPause: _afterPause, ...rest } = next;
+  return { ...(settled ? rest : next), ...(Object.keys(pausedTrainM).length > 0 ? { pausedTrainM } : {}) };
+}
+
+/** A train line's metres and minutes that count: those not travelled while paused. */
+function countedLine(line: RiddenLine, log: Pick<TripLog, "pausedTrainM">): { m: number; min: number } {
+  const m = Math.max(0, line.m - (log.pausedTrainM?.[line.key] ?? 0));
+  return { m, min: line.m > 0 ? Math.round((line.min * m) / line.m) : 0 };
 }
 
 /** A finished trip's duration in minutes, without its pauses. */
@@ -162,8 +189,9 @@ export interface LogFix {
  * too fast for a bike; at bike speed the rider rode instead, and it counts as riding.
  */
 export function logFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
-  const next = countFix(log, itinerary, fix);
-  if (next === log) return log;
+  const counted = countFix(log, itinerary, fix);
+  if (counted === log) return log;
+  const next = log.afterPause ? withoutPausedTrains(log, counted, itinerary, fix) : counted;
   // The trace follows what was counted: trains newly ridden along their line, then the fix if it counted as riding.
   let track = withTrains(log.track ?? [], itinerary, log.lines, next.lines);
   if (next.anchor && next.anchor !== log.anchor && next.anchor.at === fix.at) {
@@ -240,7 +268,9 @@ function countFix(log: TripLog, itinerary: Itinerary, fix: LogFix): TripLog {
  * without riding at least 300 m by bike or 1 km by train. An arrival always counts.
  */
 export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: string): TripRecord | null {
-  const transitM = log.lines.reduce((sum, l) => sum + l.m, 0);
+  // Trains travelled while paused don't count (the trace still shows the way taken).
+  const counted = log.lines.map((l) => ({ line: l.line, ...countedLine(l, log) }));
+  const transitM = counted.reduce((sum, l) => sum + l.m, 0);
   if (!arrived && log.bikeM < MIN_BIKE_M && transitM < MIN_TRANSIT_M) return null;
   const paused = pausedSoFar(log, nowMs);
   const pausedMin = Math.round(paused / 60_000);
@@ -256,8 +286,8 @@ export function finishLog(log: TripLog, nowMs: number, arrived: boolean, id: str
     arrived,
     bikeM: Math.round(log.bikeM),
     transitM,
-    transitMin: log.lines.reduce((sum, l) => sum + l.min, 0),
-    lines: [...new Set(log.lines.filter((l) => l.m > 0).map((l) => l.line))],
+    transitMin: counted.reduce((sum, l) => sum + l.min, 0),
+    lines: [...new Set(counted.filter((l) => l.m > 0).map((l) => l.line))],
     ...(savedMin !== undefined ? { savedMin } : {}),
     ...withTrack(finishTrack(log.track ?? [], log.lines)),
     ...(pausedMin > 0 ? { pausedMin } : {}),

@@ -16,7 +16,8 @@ import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 import { elevatorText } from "@/lib/elevator-legs";
 import { ticketNote, VBB_BIKE_TICKETS_URL } from "@/lib/bike-ticket";
-import type { BikeTicket } from "@/lib/settings";
+import { isAvoided, type BikeTicket, type TrainType } from "@/lib/settings";
+import { offeredTrains } from "@/lib/trip-trains";
 
 interface Props {
   itineraries: Itinerary[];
@@ -36,6 +37,8 @@ interface Props {
   onFocusLeg: (legIndex: number) => void;
   /** "My bike ticket" from Settings, for the route's ticket line (lib/bike-ticket.ts). */
   ticket: BikeTicket;
+  /** Train types the rider leaves out: never offered in a leg's lists. */
+  avoid: readonly TrainType[];
   /** Open Settings, to set the bike ticket. */
   onOpenSettings: () => void;
 }
@@ -160,20 +163,24 @@ function OtherTrainRow({ train }: { train: OtherTrain }) {
 /**
  * A train leg opened: the stops it passes up to the one to get off at, the next departures of
  * the same line from the same platform, other trains to the same station, and who runs it.
+ * Neither list offers a type of train the rider leaves out (Settings), as in trip mode.
  */
 function TrainDetails({
   leg,
   state,
   others,
   bikesUnknown,
+  avoid,
 }: {
   leg: Leg;
   state: DeparturesState | undefined;
   others: OtherTrain[] | undefined;
   /** From the search without the bike condition: the timetable doesn't say this train takes bikes. */
   bikesUnknown: boolean;
+  avoid: readonly TrainType[];
 }) {
-  const otherShown = otherTrainsShown(others ?? [], Date.now(), leg.lineName);
+  const otherShown = otherTrainsShown(offeredTrains(leg, others ?? [], avoid), Date.now(), leg.lineName);
+  const departures = state?.kind === "done" ? state.list.filter((d) => !isAvoided(avoid, d.mode)) : [];
   return (
     <div className="leg-details">
       {bikesUnknown && <p className="leg-note">Bikes may not be allowed: the timetable doesn&apos;t say this train takes them.</p>}
@@ -191,10 +198,10 @@ function TrainDetails({
       {!leg.from.stopId && <p className="muted small">No departure list for this stop.</p>}
       {state?.kind === "loading" && <p className="muted small">Loading…</p>}
       {state?.kind === "error" && <p className="muted small">Couldn&apos;t load the departures. Close and open this leg to try again.</p>}
-      {state?.kind === "done" && state.list.length === 0 && <p className="muted small">No other departures in the next hour.</p>}
-      {state?.kind === "done" && state.list.length > 0 && (
+      {state?.kind === "done" && departures.length === 0 && <p className="muted small">No other departures in the next hour.</p>}
+      {state?.kind === "done" && departures.length > 0 && (
         <ul className="departures">
-          {state.list.slice(0, DEPARTURES_SHOWN).map((d) => {
+          {departures.slice(0, DEPARTURES_SHOWN).map((d) => {
             const late = Math.round((Date.parse(d.time) - Date.parse(d.scheduledTime)) / 60_000);
             const yours = Math.abs(Date.parse(d.time) - Date.parse(leg.startTime)) < 60_000;
             const inMin = minutesFromNow(d.time);
@@ -378,7 +385,19 @@ function StartButton({
   );
 }
 
-export function ItineraryList({ itineraries, selected, open, onOpen, onStart, startCheck, onNewRoute, onFocusLeg, ticket, onOpenSettings }: Props) {
+export function ItineraryList({
+  itineraries,
+  selected,
+  open,
+  onOpen,
+  onStart,
+  startCheck,
+  onNewRoute,
+  onFocusLeg,
+  ticket,
+  avoid,
+  onOpenSettings,
+}: Props) {
   const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
   // Departures already fetched for a leg, so closing and opening it makes no new call.
   const [fetched, setFetched] = useState<ReadonlyMap<string, DeparturesState>>(new Map());
@@ -521,6 +540,7 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                         <TrainDetails
                           leg={leg}
                           bikesUnknown={it.bikesUnknown === true}
+                          avoid={avoid}
                           state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)}
                           others={others.get(otherTrainsKey(leg))}
                         />

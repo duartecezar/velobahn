@@ -805,6 +805,7 @@ export function Planner() {
                   onNewRoute={() => void search()}
                   onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
                   ticket={settings.ticket}
+                  avoid={settings.avoid}
                   onOpenSettings={() => setSettingsOpen(true)}
                 />
                 <p className="muted small">
