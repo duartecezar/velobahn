@@ -9,6 +9,21 @@ import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours } from "@/lib/station-detour";
 import { OTHER_TRAINS_FROM_MS, wantsOtherTrains } from "@/lib/other-trains";
+import {
+  breakQuestion,
+  KEEP_GOING_MS,
+  LONG_HIDDEN_MS,
+  mayBeOnBreak,
+  pausedText,
+  rerouteOnResume,
+  stoppedForMs,
+  trainAhead,
+  tripNowMs,
+  WATCH_START,
+  watchFix,
+  type TripClock,
+  type Watch,
+} from "@/lib/trip-pause";
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
@@ -30,7 +45,6 @@ import {
 } from "@/lib/trip-trains";
 import {
   atDestination,
-  atDestinationSince,
   buildTrack,
   estimateArrival,
   hasArrived,
@@ -39,7 +53,6 @@ import {
   MISSED_AFTER_MS,
   mayReroute,
   nextCountdown,
-  offRouteAfter,
   OFF_ROUTE_M,
   offRouteProgress,
   ON_TRAIN_MPS,
@@ -57,7 +70,6 @@ import {
   tripMoment,
   type Countdown,
   type Moment,
-  type OffRoute,
   type Progress,
   type Reroutes,
   type Track,
@@ -91,6 +103,10 @@ interface Props {
   /** The rider reached the destination. */
   onArrive: () => void;
   onEnd: () => void;
+  /** When the trip started, its planned duration and its pauses (lib/trip-pause.ts). */
+  clock: TripClock;
+  onPause: () => void;
+  onResume: () => void;
 }
 
 /** iPhones only give compass readings after asking, and only from a tap. */
@@ -143,6 +159,15 @@ const CLOCK_ICON = (
     <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 7v5l3 2" />
+    </g>
+  </svg>
+);
+
+const PAUSE_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="currentColor">
+      <rect x="6.5" y="5" width="3.8" height="14" rx="1.2" />
+      <rect x="13.7" y="5" width="3.8" height="14" rx="1.2" />
     </g>
   </svg>
 );
@@ -209,7 +234,21 @@ function CountdownLine({ countdown }: { countdown: Countdown }) {
   );
 }
 
-export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix, following, onRecenter, wake, onArrive, onEnd }: Props) {
+export function TripPanel({
+  itinerary,
+  destination,
+  onPosition,
+  onReroute,
+  onFix,
+  following,
+  onRecenter,
+  wake,
+  onArrive,
+  onEnd,
+  clock,
+  onPause,
+  onResume,
+}: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
   const [measured, setMeasured] = useState<{ track: Track; progress: Progress; position: LonLat } | null>(null);
@@ -225,9 +264,15 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const positionRef = useRef<LonLat | null>(null);
   const shownRef = useRef<LonLat | null>(null);
   const movingRef = useRef(false);
-  const offRouteRef = useRef<OffRoute>(ON_ROUTE);
+  // Leaving the route, arriving and standing still, from fix to fix; nothing while paused.
+  const watchRef = useRef<Watch>(WATCH_START);
   const reroutesRef = useRef<Reroutes>({ lastAt: 0, inFlight: false, noneLeft: false });
-  const atDestinationSinceRef = useRef<number | null>(null);
+  const paused = clock.pausedAt !== undefined;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  // "Taking a break?" stays away until then, after Keep going; and when the page last came back.
+  const [quietUntil, setQuietUntil] = useState(0);
+  const visibleSinceRef = useRef(0);
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
   // Trains already asked about at the BVG on this trip: once each, near their station.
@@ -254,7 +299,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   useEffect(() => {
     trackRef.current = track;
     legIndexRef.current = 0;
-    offRouteRef.current = ON_ROUTE;
+    watchRef.current = { ...watchRef.current, offRoute: ON_ROUTE };
     progressRef.current = null;
     // After re-routing, place the rider on the new route right away instead of waiting for the next fix.
     const position = positionRef.current;
@@ -293,6 +338,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // and which other trains go to the same get-off station. Silent unless it is cancelled; no new
   // route is fetched by itself.
   useEffect(() => {
+    if (paused) return;
     const due = trainCheckDue(track, progress, now, askedRef.current);
     if (!due) return;
     askedRef.current.add(trainKey(due));
@@ -302,7 +348,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       if (check.status === "cancelled") setCancelledTrain(due);
       if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
     });
-  }, [track, progress, now]);
+  }, [track, progress, now, paused]);
 
   const detours = useMemo(() => stationDetours(itinerary), [itinerary]);
   useEffect(() => {
@@ -324,7 +370,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     const id = setInterval(() => {
       const now = Date.now();
       setNow(now);
-      if (rerouteDue(offRouteRef.current, reroutesRef.current, now)) void findNewRouteRef.current();
+      if (!pausedRef.current && rerouteDue(watchRef.current.offRoute, reroutesRef.current, now)) void findNewRouteRef.current();
     }, 5_000);
     return () => clearInterval(id);
   }, []);
@@ -348,8 +394,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
       // Riding there when that is about as fast; never a short train hop another option comes close to.
       const next = rerouteOption(res.itineraries);
       if (!next) throw new Error("no route");
-      // The trip ended while searching: a late answer must not bring it back.
-      if (endedRef.current) return;
+      // The trip ended or was paused while searching: a late answer must not bring it back.
+      if (endedRef.current || pausedRef.current) return;
       latest.current.onReroute(next);
       setReroute({ kind: "found" });
     } catch (caught) {
@@ -363,6 +409,70 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   const findNewRouteRef = useRef(findNewRoute);
   findNewRouteRef.current = findNewRoute;
 
+  /** Pause: only the blue dot goes on, and the phone may sleep (Planner releases the screen). */
+  function pause() {
+    pausedRef.current = true;
+    watchRef.current = WATCH_START;
+    setReroute({ kind: "idle" });
+    onPause();
+  }
+
+  /**
+   * Resume: everything goes on from here. Leaving the route counts from now, by the usual rule; and
+   * when the train to take left during the pause, the BVG is asked once for the next one to the same
+   * station, with a new route only when there is none (lib/trip-pause.ts, rerouteOnResume).
+   */
+  function resume() {
+    pausedRef.current = false;
+    watchRef.current = WATCH_START;
+    const nowMs = Date.now();
+    // Not asked again right after choosing to go on, however long the trip has been.
+    setQuietUntil(nowMs + KEEP_GOING_MS);
+    setNow(nowMs);
+    onResume();
+    const p = progressRef.current;
+    const current = trackRef.current;
+    const train = p ? trainAhead(current, p) : null;
+    if (!p || !train) return;
+    const key = trainKey(train);
+    const known = trainsTo.get(key) ?? [];
+    if (!ourTrainGone(train, known, nowMs)) return;
+    const fix = lastFixRef.current;
+    const fresh = fix !== null && nowMs - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M;
+    const arrival = estimateArrival(current, p, nowMs, { fresh, speedMps: fix?.speedMps });
+    const reachMs = arrival.missed === train ? (arrival.missedReachMs ?? nowMs) : nowMs;
+    const decide = (trains: OtherTrain[]) => {
+      if (endedRef.current || pausedRef.current || trackRef.current !== current) return;
+      if (rerouteOnResume(train, trains, reachMs, Date.now())) void findNewRouteRef.current(true);
+    };
+    if (!wantsOtherTrains(train)) return decide(known);
+    const asked = trainsAskedRef.current.get(key);
+    trainsAskedRef.current.set(key, { asks: (asked?.asks ?? 0) + 1, lastMs: nowMs });
+    void askOtherTrains(train, nowMs - OTHER_TRAINS_FROM_MS).then((answer) => {
+      if (answer.length > 0 && !endedRef.current) setTrainsTo((map) => new Map(map).set(key, mergeTrains(map.get(key) ?? [], answer)));
+      decide(mergeTrains(known, answer));
+    });
+  }
+
+  // Back after a long time in the background (in a shop, the phone in a pocket): ask at once when a
+  // break looks likely, Keep going or not. Standing still counts again only from a fix after it.
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      const nowMs = Date.now();
+      if (document.visibilityState === "hidden") {
+        hiddenAt = nowMs;
+        return;
+      }
+      visibleSinceRef.current = nowMs;
+      if (hiddenAt !== null && nowMs - hiddenAt > LONG_HIDDEN_MS) setQuietUntil(0);
+      hiddenAt = null;
+      setNow(nowMs);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   useEffect(() => {
     if (!("geolocation" in navigator)) {
       setGpsError("This browser can't share your location.");
@@ -374,8 +484,9 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         const current = trackRef.current;
         const p = locate(current, raw, legIndexRef.current, pos.coords.speed, pos.coords.accuracy);
         legIndexRef.current = p.legIndex;
+        const isPaused = pausedRef.current;
         // Moving off the platform: the time tells which train the rider took.
-        if (movedOffOnTrain(current, progressRef.current, p, pos.coords.speed)) {
+        if (!isPaused && movedOffOnTrain(current, progressRef.current, p, pos.coords.speed)) {
           const key = trainKey(current.legs[p.legIndex].leg);
           const at = Date.now();
           setMovedAt((map) => (map.has(key) ? map : new Map(map).set(key, at)));
@@ -386,7 +497,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
         setMeasured({ track: current, progress: p, position: raw });
         setNow(Date.now());
         setGpsError(null);
-        latest.current.onFix?.({ at: raw, accuracyM: pos.coords.accuracy, ms: Date.now(), legIndex: p.legIndex, alongM: p.alongM });
+        // Paused, the way moved isn't ridden.
+        if (!isPaused) latest.current.onFix?.({ at: raw, accuracyM: pos.coords.accuracy, ms: Date.now(), legIndex: p.legIndex, alongM: p.alongM });
 
         const moving = (pos.coords.speed ?? 0) >= COURSE_MIN_MPS;
         movingRef.current = moving;
@@ -400,14 +512,18 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
 
         const { lat, lon } = latest.current.destination;
         const there = atDestination(current, p, [lon, lat], raw, pos.coords.accuracy, pos.coords.speed);
-        atDestinationSinceRef.current = atDestinationSince(atDestinationSinceRef.current, there, Date.now());
-
         // Off the route on a bike or push leg for a while, or far off for a moment: fetch a new route from here.
-        offRouteRef.current = offRouteAfter(offRouteRef.current, current, p, Date.now(), {
+        watchRef.current = watchFix(watchRef.current, {
+          paused: isPaused,
+          track: current,
+          progress: p,
+          at: raw,
           accuracyM: pos.coords.accuracy,
           speedMps: pos.coords.speed,
+          there,
+          nowMs: Date.now(),
         });
-        if (rerouteDue(offRouteRef.current, reroutesRef.current, Date.now())) void findNewRouteRef.current();
+        if (!isPaused && rerouteDue(watchRef.current.offRoute, reroutesRef.current, Date.now())) void findNewRouteRef.current();
       },
       (err) => {
         setGpsError(
@@ -447,7 +563,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // Checked by the clock too: a phone lying still may stop sending positions.
   useEffect(() => {
     const id = setInterval(() => {
-      if (hasArrived(atDestinationSinceRef.current, Date.now())) latest.current.onArrive();
+      if (!pausedRef.current && hasArrived(watchRef.current.atDestinationSince, Date.now())) latest.current.onArrive();
     }, 1000);
     return () => clearInterval(id);
   }, []);
@@ -509,7 +625,8 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
   // Resolve boarding before choosing a banner, including when the original timetable already
   // says to get off. Keep its arrival through that warning and through gaps in GPS.
   const train = leg.mode === "TRANSIT" ? leg : moment.kind === "on-train" || moment.kind === "get-off" ? moment.leg : null;
-  if (train && (moment.kind !== "waiting" || movedAt.has(trainKey(train)) || boardedOn.has(trainKey(train)))) {
+  // Paused, no boarding is looked for.
+  if (!paused && train && (moment.kind !== "waiting" || movedAt.has(trainKey(train)) || boardedOn.has(trainKey(train)))) {
     const key = trainKey(train);
     const trains = trainsFor(train);
     const moved = movedAt.get(key);
@@ -599,15 +716,17 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     }
   }
 
-  const arrival = shown ? estimateArrival(track, shown, now, gps, trainEndMs) : null;
+  // Paused, the estimate stays as it was when the pause began.
+  const tripNow = tripNowMs(clock, now);
+  const arrival = shown ? estimateArrival(track, shown, tripNow, gps, trainEndMs) : null;
   // Missed a train on the way to its station: which trains go there instead.
   const missedNow = arrival?.missed && now > Date.parse(arrival.missed.startTime) + MISSED_AFTER_MS ? arrival.missed : null;
   // Waiting for a train, on it, or having missed it: the trains to its get-off station, asked
   // again while the BVG has answered nothing, or while waiting with few left (askTrainsTo spaces the asks).
   const trainsWanted = moment.kind === "waiting" || moment.kind === "on-train" ? moment.leg : missedNow;
   useEffect(() => {
-    if (trainsWanted) askTrainsTo(trainsWanted, moment.kind === "waiting");
-  }, [trainsWanted, now]);
+    if (trainsWanted && !paused) askTrainsTo(trainsWanted, moment.kind === "waiting");
+  }, [trainsWanted, now, paused]);
   // At the station the next train is the one to take: no "You missed", no New route.
   const missed = moment.kind === "waiting" ? undefined : arrival?.missed;
   useEffect(() => {
@@ -621,71 +740,124 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
     cancelledWarning(true, movedAt.get(cancelledKey), boardedOn.get(cancelledKey) ?? (boarded?.key === cancelledKey ? boarded.train : null));
   const insteadOfCancelled = warnCancelled && cancelledTrain ? nextTrain(cancelledTrain, trainsFor(cancelledTrain), now, true) : null;
   const arriveAt = arrival ? new Date(arrival.atMs).toISOString() : itinerary.endTime;
-  const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - now) / 60_000));
+  const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - tripNow) / 60_000));
   const kmLeft = (shown ? remainingDistanceM(track, shown) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
   const canReroute = reroute.kind !== "searching" && !r.noneLeft;
+  const breakReason = breakQuestion({
+    clock,
+    nowMs: now,
+    stoppedMs: stoppedForMs(watchRef.current.stopped, now, visibleSinceRef.current),
+    onBikeLeg: moment.kind === "riding" && mayBeOnBreak(track, progress),
+    quietUntilMs: quietUntil,
+  });
 
   return (
     <>
-      <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
-        {warnCancelled && cancelledTrain && (
-          <p className="trip-cancelled" role="alert">
-            {insteadOfCancelled
-              ? cancelledText(cancelledTrain, insteadOfCancelled)
-              : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
-          </p>
-        )}
-        <div className="trip-instruction">
-          {typeof icon === "string" ? (
-            <span className="trip-arrow" aria-hidden="true">
-              {icon}
-            </span>
-          ) : (
-            icon
-          )}
-          <div>
-            <div className="trip-big">{big}</div>
-            {small && <div className="trip-small">{small}</div>}
-            {platform && (
-              <div className="trip-platform">
-                <PlatformBadge platform={platform} />
-              </div>
-            )}
-            {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
+      {paused ? (
+        <section className="trip-banner moment-paused" aria-live="polite">
+          <div className="trip-instruction">
+            <span className="trip-paused-icon">{PAUSE_ICON}</span>
+            <div>
+              <div className="trip-big">{pausedText(clock.pausedAt!, now)}</div>
+              <div className="trip-small">Time, distance and route checks wait until you resume</div>
+            </div>
           </div>
-        </div>
-        {shown && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, shown, now, gps)} />}
-        {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
-        {/* Off the route, the banner itself says what is happening. */}
-        {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
-        {reroute.kind === "found" && <p className="trip-note">New route</p>}
-        {reroute.kind === "failed" && !offRoute && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
-        {missed && reroute.kind === "idle" && (
-          <p className="trip-note warn">
-            {/* Once it has left by the timetable, say so, with the next train to the same station when the BVG knows one. */}
-            {missedNow && afterMissed ? (
-              missedText(missedNow, afterMissed)
+          <div className="trip-paused-actions">
+            <button type="button" className="resume" onClick={resume}>
+              Resume
+            </button>
+            <button type="button" className="exit" onClick={onEnd}>
+              End
+            </button>
+          </div>
+          {gpsError && <p className="trip-note warn">{gpsError}</p>}
+        </section>
+      ) : (
+        <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
+          {warnCancelled && cancelledTrain && (
+            <p className="trip-cancelled" role="alert">
+              {insteadOfCancelled
+                ? cancelledText(cancelledTrain, insteadOfCancelled)
+                : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
+            </p>
+          )}
+          <div className="trip-instruction">
+            {typeof icon === "string" ? (
+              <span className="trip-arrow" aria-hidden="true">
+                {icon}
+              </span>
             ) : (
-              <>
-                {missedNow ? "You missed" : "You may miss"} the {missed.lineName ?? "train"} at{" "}
-                {formatClock(missed.startTime)}
-              </>
+              icon
             )}
+            <div>
+              <div className="trip-big">{big}</div>
+              {small && <div className="trip-small">{small}</div>}
+              {platform && (
+                <div className="trip-platform">
+                  <PlatformBadge platform={platform} />
+                </div>
+              )}
+              {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
+            </div>
+          </div>
+          {shown && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, shown, now, gps)} />}
+          {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
+          {/* Off the route, the banner itself says what is happening. */}
+          {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
+          {reroute.kind === "found" && <p className="trip-note">New route</p>}
+          {reroute.kind === "failed" && !offRoute && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
+          {missed && reroute.kind === "idle" && (
+            <p className="trip-note warn">
+              {/* Once it has left by the timetable, say so, with the next train to the same station when the BVG knows one. */}
+              {missedNow && afterMissed ? (
+                missedText(missedNow, afterMissed)
+              ) : (
+                <>
+                  {missedNow ? "You missed" : "You may miss"} the {missed.lineName ?? "train"} at{" "}
+                  {formatClock(missed.startTime)}
+                </>
+              )}
+            </p>
+          )}
+          {gpsError && <p className="trip-note warn">{gpsError}</p>}
+          {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
+          {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
+        </section>
+      )}
+
+      {breakReason && (
+        <section className="trip-question" role="alertdialog" aria-labelledby="trip-question-title">
+          <p>
+            <b id="trip-question-title">Taking a break?</b> Pause or end this trip
           </p>
-        )}
-        {gpsError && <p className="trip-note warn">{gpsError}</p>}
-        {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
-        {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
-      </section>
+          <div className="trip-question-actions">
+            <button type="button" className="pill" onClick={pause}>
+              Pause
+            </button>
+            <button type="button" className="pill end" onClick={onEnd}>
+              End
+            </button>
+            <button type="button" className="pill" onClick={() => setQuietUntil(Date.now() + KEEP_GOING_MS)}>
+              Keep going
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="trip-bar" ref={barRef}>
-        <div className="trip-stats">
+        {!paused && (
+          <button type="button" className="trip-pause" onClick={pause} aria-label="Pause trip">
+            {PAUSE_ICON}
+          </button>
+        )}
+        <div className={paused ? "trip-stats paused" : "trip-stats"}>
           <div>
-            <b className={arrival && arrival.delayMin > 0 ? "late" : undefined}>{formatClock(arriveAt)}</b>
-            <span>{arrival && arrival.delayMin > 0 ? `arrival · +${arrival.delayMin} min` : "arrival"}</span>
+            {/* Paused, the arrival moves on with the pause: unknown until Resume. */}
+            <b className={!paused && arrival && arrival.delayMin > 0 ? "late" : undefined}>{paused ? "–" : formatClock(arriveAt)}</b>
+            <span>{!paused && arrival && arrival.delayMin > 0 ? `arrival · +${arrival.delayMin} min` : "arrival"}</span>
           </div>
           <div>
-            <b>{minutesLeft}</b>
+            <b>{paused ? "–" : minutesLeft}</b>
             <span>min</span>
           </div>
           <div>
@@ -694,7 +866,7 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
           </div>
         </div>
         <div className="trip-actions">
-          {(offRoute || missed || warnCancelled) && canReroute && (
+          {!paused && (offRoute || missed || warnCancelled) && canReroute && (
             <button
               type="button"
               className="pill"
@@ -710,9 +882,11 @@ export function TripPanel({ itinerary, destination, onPosition, onReroute, onFix
               Recenter
             </button>
           )}
-          <button type="button" className="exit" onClick={onEnd}>
-            End
-          </button>
+          {!paused && (
+            <button type="button" className="exit" onClick={onEnd}>
+              End
+            </button>
+          )}
         </div>
         <p className="trip-credit">
           Routes by{" "}

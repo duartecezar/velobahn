@@ -15,11 +15,16 @@ const REFUSED_AFTER = 2;
  */
 export type WakeState = "off" | "on" | "needs-tap" | "refused" | "unsupported";
 
-/** Keeps the screen on for a whole trip and, while planning, for a while after each touch. */
-export function useWakeLock(trip: boolean): WakeState {
+/**
+ * Keeps the screen on for a whole trip and, while planning, for a while after each touch. Not while
+ * the trip is paused: the phone goes into a pocket.
+ */
+export function useWakeLock(trip: boolean, paused = false): WakeState {
   const [state, setState] = useState<WakeState>("off");
   const tripRef = useRef(trip);
   tripRef.current = trip;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const syncRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -33,7 +38,8 @@ export function useWakeLock(trip: boolean): WakeState {
     let lastTouch = Date.now();
     let refusals = 0;
 
-    const wanted = () => document.visibilityState === "visible" && (tripRef.current || Date.now() - lastTouch < PLANNER_IDLE_MS);
+    const wanted = () =>
+      document.visibilityState === "visible" && !pausedRef.current && (tripRef.current || Date.now() - lastTouch < PLANNER_IDLE_MS);
 
     const sync = async (touched = false) => {
       if (!wanted()) {
@@ -88,7 +94,7 @@ export function useWakeLock(trip: boolean): WakeState {
     };
   }, []);
 
-  useEffect(() => syncRef.current(), [trip]);
+  useEffect(() => syncRef.current(), [trip, paused]);
 
   return state;
 }

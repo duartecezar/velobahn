@@ -2,7 +2,7 @@
 // totals row, for claiming the bike as a work expense. Times and periods use Europe/Berlin,
 // independent of the phone.
 
-import type { TripRecord } from "./history";
+import { movingMin, type TripRecord } from "./history";
 
 export type ExportPeriod = "this-month" | "last-month" | "this-year" | "last-year" | "all";
 
@@ -84,7 +84,8 @@ export function csvField(value: string, isText = true): string {
 /** Tenths of a kilometre, so the totals add up to what each row shows. */
 const tenths = (m: number) => Math.round(m / 100);
 const km = (t: number) => (t / 10).toFixed(1);
-const minutes = (trip: TripRecord) => Math.max(0, Math.round((Date.parse(trip.endedAt) - Date.parse(trip.startedAt)) / 60_000));
+/** Moving time: a paused trip's pauses are left out. */
+const minutes = (trip: TripRecord) => Math.max(0, Math.round(movingMin(trip)));
 
 export interface CsvFile {
   name: string;
