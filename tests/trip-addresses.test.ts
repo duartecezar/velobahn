@@ -7,7 +7,7 @@ import { formatAddress, placeAddress } from "../lib/address";
 import type { LatLon, Place } from "../lib/contract";
 import { markWorkAll, parseHistory, withAddresses, type TripRecord } from "../lib/history";
 import type { SavedPlace } from "../lib/saved-places";
-import { findAddresses, MAX_LOOKUPS } from "../lib/trip-addresses";
+import { exportLookup, findAddresses, MAX_LOOKUPS } from "../lib/trip-addresses";
 import { tripsCsv, tripsInPeriod } from "../lib/trips-csv";
 
 const NOW = Date.parse("2026-11-23T12:00:00+01:00");
@@ -153,4 +153,45 @@ test("marking a period's trips as work trips at once, saved on the trips", () =>
   assert.equal(tripsCsv(none, { period: "this-month", workOnly: true, nowMs: NOW }), null);
   // One unticked in the list.
   assert.deepEqual(markWorkAll(all, new Set(["b"]), false).map((t) => t.work === true), [true, false, true, false]);
+});
+
+
+test("one export keeps its 60-lookup budget across periods and shares pending answers", async () => {
+  let calls = 0;
+  const lookup = exportLookup(async () => { calls++; return "Musterstraße 1"; });
+  const batch = (offset: number) => Array.from({ length: 20 }, (_, i) => trip(`b${offset + i}`, 3, {
+    from: "Start", to: "End", track: [{ kind: "bike", points: [[13 + (offset + i) * 0.02, 52.5], [13.01 + (offset + i) * 0.02, 52.5]] }],
+  }));
+  const first = findAddresses(batch(0), [], lookup);
+  const repeated = findAddresses(batch(0), [], lookup);
+  assert.equal((await first).size, 20);
+  assert.equal((await repeated).size, 20);
+  assert.equal(calls, 40);
+  await findAddresses(batch(20), [], lookup);
+  assert.equal(calls, MAX_LOOKUPS);
+  await findAddresses(batch(40), [], lookup);
+  assert.equal(calls, MAX_LOOKUPS);
+});
+
+test("changing the export period stops queued lookups but retains completed addresses", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const records = Array.from({ length: 10 }, (_, i) => trip(`c${i}`, 3, {
+    track: [{ kind: "bike", points: [[13 + i * 0.02, 52.5], [13.01 + i * 0.02, 52.5]] }],
+  }));
+  const found = await findAddresses(records, [], async () => {
+    calls++;
+    controller.abort();
+    return "Musterstraße 1";
+  }, undefined, controller.signal);
+  assert.equal(calls, 1);
+  assert.equal(found.get("c0")?.fromAddress, "Musterstraße 1");
+});
+
+test("a quota refusal prevents further lookups after changing the export period", async () => {
+  let calls = 0;
+  const lookup = exportLookup(async () => { calls++; throw Object.assign(new Error("limit"), { code: "rate_limited" }); });
+  await assert.rejects(lookup({ lat: 52.5, lon: 13 }));
+  assert.equal(await lookup({ lat: 52.6, lon: 13 }), null);
+  assert.equal(calls, 1);
 });
