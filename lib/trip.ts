@@ -2,7 +2,7 @@
 // Everything here runs on the device; positions are never sent anywhere.
 
 import type { Itinerary, Leg, Step } from "./contract";
-import { cumulativeDistances, distanceM, nearestIndex, projectOnLine, type LonLat } from "./geo";
+import { cumulativeDistances, distanceM, projectOnLine, type LonLat } from "./geo";
 
 /** Within this distance of the current leg we don't look at other legs (avoids jumping to a train line next to the bike path). */
 const STAY_ON_LEG_M = 30;
@@ -74,7 +74,7 @@ export function buildTrack(itinerary: Itinerary): Track {
         leg,
         cumulative,
         lengthM: cumulative[cumulative.length - 1] ?? 0,
-        stepAlongM: (leg.steps ?? []).map((s) => cumulative[nearestIndex(leg.geometry, s.at)] ?? 0),
+        stepAlongM: (leg.steps ?? []).map((s) => projectOnLine(leg.geometry, cumulative, s.at).alongM),
         // Stops sit between the points of a simplified line, so they are projected onto it.
         stopAlongM: (leg.stops ?? []).map((s) => projectOnLine(leg.geometry, cumulative, [s.lon, s.lat]).alongM),
       };

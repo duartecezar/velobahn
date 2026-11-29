@@ -21,7 +21,7 @@ import {
   type TripRecord,
 } from "@/lib/history";
 import { allSaved, loadSavedPlaces } from "@/lib/saved-places";
-import { findAddresses, type Found } from "@/lib/trip-addresses";
+import { exportLookup, findAddresses, type Found } from "@/lib/trip-addresses";
 import { EXPORT_PERIODS, tripsCsv, tripsInPeriod, type ExportPeriod } from "@/lib/trips-csv";
 import { shareOrDownload } from "@/lib/share-csv";
 import { SwipeRow, type Asking } from "./SavedPlacesSheet";
@@ -82,6 +82,7 @@ function ExportPanel({
   const [busy, setBusy] = useState(false);
   const [finding, setFinding] = useState<{ done: number; of: number } | null>(null);
   const saved = useMemo(() => allSaved(loadSavedPlaces()), []);
+  const [lookup] = useState(() => exportLookup(reverseGeocode));
   const trips = tripsInPeriod(records, period, Date.now());
   const latest = useRef({ trips, onAddresses });
   latest.current = { trips, onAddresses };
@@ -89,17 +90,19 @@ function ExportPanel({
   // Before Export, not on it: sharing a file must follow the tap at once, with no wait in between.
   useEffect(() => {
     let stopped = false;
-    void findAddresses(latest.current.trips, saved, reverseGeocode, (done, of) => {
+    const controller = new AbortController();
+    void findAddresses(latest.current.trips, saved, lookup, (done, of) => {
       if (!stopped) setFinding(of > 0 && done < of ? { done, of } : null);
-    }).then((found) => {
-      if (stopped) return;
-      setFinding(null);
+    }, controller.signal).then((found) => {
+      // Keep answers already paid for even when the rider has selected another period.
       if (found.size > 0) latest.current.onAddresses(found);
+      if (!stopped) setFinding(null);
     });
     return () => {
       stopped = true;
+      controller.abort();
     };
-  }, [period, saved]);
+  }, [period, saved, lookup]);
 
   const work = trips.filter((t) => t.work === true).length;
   return (

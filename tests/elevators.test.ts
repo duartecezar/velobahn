@@ -244,3 +244,31 @@ test("the real data at a public station: S Baumschulenweg's track 5 has its elev
   assert.equal(lift.platform, "5");
   assert.ok(distanceM([lift.lon, lift.lat], [stop.lon, stop.lat]) < 60);
 });
+
+test("cutting a sparse line keeps turns before the elevator and measures their actual position", () => {
+  const turn = { direction: "RIGHT", streetName: "Beispielweg", distanceM: 0, at: at(13.02) };
+  const leg = bike(13, 13.03, 0, 10, {
+    elevator: { lat: LAT, lon: 13.025 }, steps: [turn],
+  });
+  const moved = legViaElevator(leg, true, elevatorWork(leg, true)!, null)!;
+  assert.deepEqual(moved.steps?.map((s) => s.direction), ["DEPART", "RIGHT", "ELEVATOR"]);
+  assert.ok(Math.abs(moved.steps![0].distanceM - distanceM(at(13), turn.at)) < 1);
+  assert.ok(Math.abs(moved.steps![1].distanceM - distanceM(turn.at, at(13.025))) < 1);
+  const track = buildTrack(route([moved, s42]));
+  const p = locate(track, at(13.019), 0, 4, 8);
+  assert.equal(p.nextStep?.direction, "RIGHT");
+  assert.ok(Math.abs(p.distanceToNextStepM! - distanceM(at(13.019), turn.at)) < 1);
+});
+
+test("cutting the start of a sparse line drops turns before the elevator", () => {
+  const leg = bike(13.12, 13.15, 24, 34, {
+    elevator: { lat: LAT, lon: 13.14 },
+    steps: [
+      { direction: "LEFT", streetName: "Musterweg", distanceM: 0, at: at(13.139) },
+      { direction: "RIGHT", streetName: "Beispielweg", distanceM: 0, at: at(13.145) },
+    ],
+  });
+  const moved = legViaElevator(leg, false, elevatorWork(leg, false)!, null)!;
+  assert.deepEqual(moved.steps?.map((s) => s.direction), ["DEPART", "ELEVATOR", "RIGHT"]);
+  assert.ok(Math.abs(moved.steps![1].distanceM - distanceM(at(13.14), at(13.145))) < 1);
+});

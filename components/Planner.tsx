@@ -214,6 +214,8 @@ export function Planner() {
   // A station tapped on the map, with its departures; never during a trip.
   const [station, setStation] = useState<StationTap | null>(null);
   const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
+  const startAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => startAbortRef.current?.abort(), []);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
   const [focusLeg, setFocusLeg] = useState<{ legIndex: number; count: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -276,6 +278,7 @@ export function Planner() {
 
   /** Another profile first: the same options, reordered, with the new first one chosen. */
   function changeFirstProfile(profile: Profile) {
+    cancelStart();
     setFirstProfile(profile);
     storeFirstProfile(profile);
     if (status.kind !== "done" || tripRef.current) return;
@@ -286,6 +289,7 @@ export function Planner() {
 
   /** A route card tapped, or a route picked on the map: chosen and opened. Null closes the open card. */
   function openRoute(index: number | null) {
+    if (index !== null && index !== selected) cancelStart();
     if (index !== null) setSelected(index);
     setOpenCard(index);
     const shown = statusRef.current;
@@ -374,7 +378,14 @@ export function Planner() {
     if (mode !== "now" && !timeValue) setTimeValue(toLocalInputValue(new Date()));
   }
 
+  function cancelStart() {
+    startAbortRef.current?.abort();
+    startAbortRef.current = null;
+    setStartCheck(undefined);
+  }
+
   function clearResults() {
+    cancelStart();
     abortRef.current?.abort();
     setStatus({ kind: "idle" });
   }
@@ -412,6 +423,7 @@ export function Planner() {
       setStatus({ kind: "error", message: `Choose a ${missing} first: tap a saved place, or pick an address from the list.` });
       return;
     }
+    cancelStart();
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -504,51 +516,64 @@ export function Planner() {
   );
 
   // Another route or a new search: the last check was about another train.
-  useEffect(() => setStartCheck(undefined), [selectedItinerary]);
+  useEffect(() => {
+    if (!startAbortRef.current) setStartCheck(undefined);
+  }, [selectedItinerary]);
 
   async function startTrip() {
-    if (!selectedItinerary || status.kind !== "done" || startCheck?.kind === "checking") return;
-    (document.activeElement as HTMLElement | null)?.blur();
-    // Asked now, while this tap counts as the user's; the reload would close the prompt.
-    await askCompassPermission();
-    // The first train, by the BVG's own board: Transitous misses most cancellations. Up to 4 s;
-    // if the BVG can't say, the trip starts as before.
-    const firstTrain = selectedItinerary.legs.find((l) => l.mode === "TRANSIT");
-    let ridden = selectedItinerary;
-    if (firstTrain && checkable(firstTrain)) {
-      setStartCheck({ kind: "checking" });
-      const train = await trainStatus(firstTrain);
-      if (train.status === "cancelled") {
-        setStartCheck({ kind: "cancelled", leg: firstTrain });
+    if (!selectedItinerary || status.kind !== "done" || startAbortRef.current !== null) return;
+    const controller = new AbortController();
+    startAbortRef.current = controller;
+    setStartCheck({ kind: "checking" });
+    try {
+      (document.activeElement as HTMLElement | null)?.blur();
+      // Asked now, while this tap counts as the user's; the reload would close the prompt.
+      await askCompassPermission();
+      if (controller.signal.aborted) return;
+      // The first train, by the BVG's own board: Transitous misses most cancellations. Up to 4 s;
+      // if the BVG can't say, the trip starts as before.
+      const firstTrain = selectedItinerary.legs.find((l) => l.mode === "TRANSIT");
+      let ridden = selectedItinerary;
+      if (firstTrain && checkable(firstTrain)) {
+        const train = await trainStatus(firstTrain);
+        if (controller.signal.aborted) return;
+        if (train.status === "cancelled") {
+          setStartCheck({ kind: "cancelled", leg: firstTrain });
+          return;
+        }
+        // The same board gives the platform, which Transitous lacks at many S-Bahn stations.
+        const boarded = withBoardingPlatform(firstTrain, train);
+        if (boarded !== firstTrain) {
+          ridden = { ...selectedItinerary, legs: selectedItinerary.legs.map((l) => (l === firstTrain ? boarded : l)) };
+        }
+      }
+      // Each bike leg to or from a train at its station's elevator, if the card's opening didn't already.
+      ridden = await viaElevators(
+        ridden,
+        earliestStart(),
+        (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }, controller.signal),
+        speedMps(settings.speedKmh),
+      );
+      if (controller.signal.aborted) return;
+      const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
+      tripRef.current = started;
+      logRef.current = newLog(started, saved, Date.now());
+      setPausedAt(null);
+      const stored = saveTrip();
+      if (stored && typedRef.current) {
+        history.scrollRestoration = "manual";
+        location.reload();
         return;
       }
-      setStartCheck(undefined);
-      // The same board gives the platform, which Transitous lacks at many S-Bahn stations.
-      const boarded = withBoardingPlatform(firstTrain, train);
-      if (boarded !== firstTrain) {
-        ridden = { ...selectedItinerary, legs: selectedItinerary.legs.map((l) => (l === firstTrain ? boarded : l)) };
+      setTripItinerary(ridden);
+      setFollowing(true);
+      setTrip(true);
+    } finally {
+      if (startAbortRef.current === controller) {
+        startAbortRef.current = null;
+        setStartCheck((check) => check?.kind === "checking" ? undefined : check);
       }
     }
-    // Each bike leg to or from a train at its station's elevator, if the card's opening didn't already.
-    ridden = await viaElevators(
-      ridden,
-      earliestStart(),
-      (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }),
-      speedMps(settings.speedKmh),
-    );
-    const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
-    tripRef.current = started;
-    logRef.current = newLog(started, saved, Date.now());
-    setPausedAt(null);
-    const stored = saveTrip();
-    if (stored && typedRef.current) {
-      history.scrollRestoration = "manual";
-      location.reload();
-      return;
-    }
-    setTripItinerary(ridden);
-    setFollowing(true);
-    setTrip(true);
   }
 
   /** The trip with its log, to storage now. False when the browser blocks storage. */
@@ -589,7 +614,7 @@ export function Planner() {
   useEffect(() => {
     const log = logRef.current;
     const itinerary = tripRef.current?.itinerary;
-    if (!trip || !log || log.withoutBikeMin !== undefined || !itinerary) return;
+    if (!trip || pausedAt !== null || !log || log.withoutBikeMin !== undefined || !itinerary) return;
     const first = itinerary.legs[0];
     const last = itinerary.legs.at(-1);
     if (!first || !last) return;
@@ -606,7 +631,7 @@ export function Planner() {
         saveTrip();
       })
       .catch(() => {});
-  }, [trip]);
+  }, [trip, pausedAt]);
 
   /** Pause, or Resume: written at once, so a reload or another app keeps it. */
   function setPaused(paused: boolean) {
@@ -897,6 +922,7 @@ export function Planner() {
 
       {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
+          settings={settings}
           itinerary={tripItinerary}
           destination={status.to}
           onPosition={setGps}

@@ -247,3 +247,11 @@ test("Resume after the train has gone: the next one to the same station if there
   assert.equal(trainAhead(track, locate(track, at(13.13), 2, 4, 8)), null);
   assert.equal(rerouteOnResume(null, [], min(40), min(40)), false);
 });
+
+
+test("Resume reroutes when the only remaining train is a type left out", () => {
+  const regional = train("RE2", 30, 40, { mode: "REGIONAL_RAIL" });
+  assert.equal(rerouteOnResume(s42, [regional], min(25), min(20)), false);
+  assert.equal(rerouteOnResume(s42, [regional], min(25), min(20), ["regional"]), true);
+  assert.equal(rerouteOnResume(s42, [regional, train("S9", 32, 44)], min(25), min(20), ["regional"]), false);
+});

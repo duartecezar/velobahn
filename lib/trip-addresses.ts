@@ -34,6 +34,25 @@ export function addressSource(trip: TripRecord, end: End, saved: SavedPlace[]): 
 const pointKey = ({ lat, lon }: LatLon) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 const field = (end: End) => (end === "from" ? "fromAddress" : "toAddress");
 
+/** One export panel's budget, shared across period changes, including pending and failed lookups. */
+export function exportLookup(lookup: Lookup): Lookup {
+  const answers = new Map<string, Promise<string | null>>();
+  let usedUp = false;
+  return (at) => {
+    const key = pointKey(at);
+    const known = answers.get(key);
+    if (known) return known;
+    if (usedUp || answers.size >= MAX_LOOKUPS) return Promise.resolve(null);
+    const answer = lookup(at).catch((err) => {
+      if ((err as { code?: string } | null)?.code === "rate_limited") usedUp = true;
+      throw err;
+    });
+    answers.set(key, answer);
+    return answer;
+  };
+}
+
+
 /**
  * The addresses still missing for these trips, by trip id. A failed lookup leaves the name; once
  * the day's address searches are used up, nothing more is asked. `onProgress` counts the lookups.
@@ -43,6 +62,7 @@ export async function findAddresses(
   saved: SavedPlace[],
   lookup: Lookup,
   onProgress?: (done: number, of: number) => void,
+  signal?: AbortSignal,
 ): Promise<Map<string, Found>> {
   const found = new Map<string, Found>();
   const set = (id: string, end: End, address: string) => found.set(id, { ...found.get(id), [field(end)]: address });
@@ -68,7 +88,7 @@ export async function findAddresses(
   let usedUp = false;
   onProgress?.(0, total);
   const work = async () => {
-    for (let point = points.shift(); point && !usedUp; point = points.shift()) {
+    for (let point = points.shift(); point && !usedUp && !signal?.aborted; point = points.shift()) {
       try {
         const address = await lookup(point.at);
         if (address) for (const { id, end } of point.ends) set(id, end, address);
