@@ -41,6 +41,7 @@ v0.3.16 (2026-11-28): review fixes for long platform waits, early boarding, canc
 v0.3.17 (2026-11-28): once you are on a train, the red warning about a cancelled train and its New route button go away.
 v0.3.18 (2026-11-29): a trip can be paused, with nothing counting until you resume, and the app asks "Taking a break?" when you stand still for a while or the trip runs long, instead of ever ending it by itself.
 v0.3.19 (2026-11-29): the CSV export gives street addresses for From and To, with saved names in a new Notes column, and lets you mark a whole period's trips as work trips at once.
+v0.3.20 (2026-11-29): a bike leg to an S-Bahn, U-Bahn or regional station ends at the street elevator to your train's platform, and one leaving a station starts at it, with 🛗 on the map, in the route card and in the trip banner.
 
 ## Running locally
 
