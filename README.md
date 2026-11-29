@@ -44,6 +44,7 @@ v0.3.19 (2026-11-29): the CSV export gives street addresses for From and To, wit
 v0.3.20 (2026-11-29): a bike leg to an S-Bahn, U-Bahn or regional station ends at the street elevator to your train's platform, and one leaving a station starts at it, with 🛗 on the map, in the route card and in the trip banner.
 v0.4.0 (2026-11-29): Settings: your bike (normal or e-bike) and its average speed, used for every route and time, and the types of train to leave out.
 v0.4.1 (2026-11-29): your bike ticket in Settings (AB, ABC or none), and each route says once what it needs: a zone C extension, a fare check beyond ABC, or that a bike ticket is required.
+v0.4.2 (2026-11-29): review fixes for pause/resume requests, restored paused trips, in-memory settings, stale or repeated Start taps, elevator turn instructions, and the CSV export’s shared address-lookup budget.
 
 ## Running locally
 
