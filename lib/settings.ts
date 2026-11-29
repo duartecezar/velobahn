@@ -1,0 +1,120 @@
+// The rider's settings (docs/decisions.md P5, v0.4): the bike and its average speed, and the
+// types of train to leave out. Kept in this browser under one key; with none stored the app
+// plans as before, at 13.3 km/h with every type of train.
+
+/** Normal bike, or an e-bike (Pedelec) assisted up to 25 km/h. S-Pedelecs and cargo bikes are left out: trains exclude them, or it's unclear (§7). */
+export type BikeType = "normal" | "ebike";
+/** The types of train a rider can leave out (owner, 2026-11-05). */
+export type TrainType = "sbahn" | "ubahn" | "regional" | "tram";
+
+export interface Settings {
+  bike: BikeType;
+  /** Average riding speed, stops included, in km/h. */
+  speedKmh: number;
+  /** Train types left out of every search; never all of them (Bike only does that). */
+  avoid: TrainType[];
+}
+
+export const SETTINGS_KEY = "bike-project:settings:v1";
+
+/** 13.3 km/h: Berlin's average by bike, stops included; Pedelecs ride about 2 km/h faster, 17 to be safe (P5). */
+export const DEFAULT_SPEED_KMH: Record<BikeType, number> = { normal: 13.3, ebike: 17 };
+export const MIN_SPEED_KMH = 8;
+export const MAX_SPEED_KMH = 25;
+export const SPEED_STEP_KMH = 0.5;
+
+export const BIKE_TYPES: { id: BikeType; label: string }[] = [
+  { id: "normal", label: "Normal bike" },
+  { id: "ebike", label: "E-bike (Pedelec, up to 25 km/h)" },
+];
+
+/** Each train type and the MOTIS modes it stands for. */
+export const TRAIN_TYPES: { id: TrainType; label: string; modes: string[] }[] = [
+  { id: "sbahn", label: "S-Bahn", modes: ["SUBURBAN"] },
+  { id: "ubahn", label: "U-Bahn", modes: ["SUBWAY"] },
+  { id: "regional", label: "Regional (RE/RB)", modes: ["REGIONAL_RAIL", "REGIONAL_FAST_RAIL"] },
+  { id: "tram", label: "Tram", modes: ["TRAM"] },
+];
+
+export const DEFAULT_SETTINGS: Settings = { bike: "normal", speedKmh: DEFAULT_SPEED_KMH.normal, avoid: [] };
+
+const isTrainType = (v: unknown): v is TrainType => TRAIN_TYPES.some((t) => t.id === v);
+
+/** A speed the app plans with: within 8–25 km/h, to a tenth. */
+export function validSpeed(kmh: unknown): kmh is number {
+  return typeof kmh === "number" && Number.isFinite(kmh) && kmh >= MIN_SPEED_KMH && kmh <= MAX_SPEED_KMH;
+}
+
+/** Stored settings as far as they make sense; anything missing or damaged is the default. */
+export function parseSettings(v: unknown): Settings {
+  const s = (v && typeof v === "object" ? v : {}) as Partial<Record<keyof Settings, unknown>>;
+  const bike: BikeType = s.bike === "ebike" ? "ebike" : "normal";
+  const avoid = Array.isArray(s.avoid) ? [...new Set(s.avoid.filter(isTrainType))] : [];
+  return {
+    bike,
+    speedKmh: validSpeed(s.speedKmh) ? Math.round(s.speedKmh * 10) / 10 : DEFAULT_SPEED_KMH[bike],
+    // All of them left out would leave no train: then none is.
+    avoid: avoid.length < TRAIN_TYPES.length ? avoid : [],
+  };
+}
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? parseSettings(JSON.parse(raw)) : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+/** False when the browser blocks storage: the settings then hold until the page closes. */
+export function storeSettings(settings: Settings): boolean {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Another bike: its own default speed. */
+export function withBike(settings: Settings, bike: BikeType): Settings {
+  return { ...settings, bike, speedKmh: DEFAULT_SPEED_KMH[bike] };
+}
+
+/** Half a km/h up or down, onto the half-km/h steps (13.3 goes to 13.5 or 13), within 8–25. */
+export function stepSpeed(kmh: number, direction: 1 | -1): number {
+  const steps = kmh / SPEED_STEP_KMH;
+  const next = (direction === 1 ? Math.floor(steps + 1e-9) + 1 : Math.ceil(steps - 1e-9) - 1) * SPEED_STEP_KMH;
+  return Math.min(MAX_SPEED_KMH, Math.max(MIN_SPEED_KMH, next));
+}
+
+/**
+ * The settings with a train type left out or back in; null when that would leave out the last
+ * type (Bike only is the way to ride without trains).
+ */
+export function withAvoided(settings: Settings, type: TrainType, avoided: boolean): Settings | null {
+  const avoid = avoided ? [...new Set([...settings.avoid, type])] : settings.avoid.filter((t) => t !== type);
+  if (avoid.length >= TRAIN_TYPES.length) return null;
+  return { ...settings, avoid: TRAIN_TYPES.map((t) => t.id).filter((id) => avoid.includes(id)) };
+}
+
+/** Metres a second, for the planner and the trip's pace. */
+export function speedMps(kmh: number): number {
+  return kmh / 3.6;
+}
+
+/** "13.3 km/h", "17 km/h". */
+export function speedText(kmh: number): string {
+  return `${Number.isInteger(kmh) ? kmh : kmh.toFixed(1)} km/h`;
+}
+
+/** The MOTIS modes of the train types left out. */
+export function avoidedModes(avoid: readonly TrainType[]): Set<string> {
+  return new Set(TRAIN_TYPES.filter((t) => avoid.includes(t.id)).flatMap((t) => t.modes));
+}
+
+/** Whether a train of this mode is of a type left out. */
+export function isAvoided(avoid: readonly TrainType[], transitMode: string | undefined): boolean {
+  return transitMode !== undefined && avoidedModes(avoid).has(transitMode);
+}

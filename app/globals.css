@@ -2158,6 +2158,117 @@ footer {
   cursor: pointer;
 }
 
+/* History and the gear for Settings, side by side at the top right. */
+.panel-head-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.settings-open {
+  width: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* Settings (components/SettingsSheet.tsx): the bike and its speed, then the trains. */
+.settings-group {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.settings-group h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.settings-choices {
+  display: grid;
+  gap: 6px;
+}
+
+.settings-choices button {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-choices button.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+
+.settings-speed {
+  display: grid;
+  grid-template-columns: 1fr 44px auto 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-speed button {
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.settings-speed button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.settings-speed output {
+  min-width: 92px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.settings-reset {
+  justify-self: start;
+}
+
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.settings-toggle + .settings-toggle {
+  border-top: 1px solid var(--border);
+}
+
+.settings-toggle input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
+.settings-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(234 179 8 / 0.15);
+  font-size: 14px;
+}
+
 /* Export CSV: the period, which trips, then the file (components/HistorySheet.tsx). */
 .history-export-open {
   align-self: flex-start;

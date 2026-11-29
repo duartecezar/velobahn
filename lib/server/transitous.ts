@@ -28,6 +28,7 @@ import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 import { routeWithElevators } from "@/lib/server/elevators";
+import { avoidedModes, DEFAULT_SPEED_KMH, speedMps } from "@/lib/settings";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const TIMEOUT_MS = 30_000;
@@ -467,6 +468,17 @@ function minuteIso(date = new Date()): string {
 
 /** The search without the bike condition: rail, tram and ferry, never buses. */
 const UNFLAGGED_MODES = "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY";
+/** Every search's modes; buses only where the timetable says they carry bikes (night buses). */
+const PLAN_MODES = "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY";
+
+/** The modes without the train types the rider leaves out (lib/settings.ts). */
+function withoutAvoided(modes: string, avoid: PlanRequest["avoid"]): string {
+  const left = avoidedModes(avoid ?? []);
+  return modes
+    .split(",")
+    .filter((m) => !left.has(m))
+    .join(",");
+}
 
 /** One /plan call, cached for 5 minutes by its exact question. */
 async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unflagged"): Promise<Itinerary[]> {
@@ -502,14 +514,15 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
     preTransitModes: "BIKE",
     postTransitModes: "BIKE",
     directModes: "BIKE",
-    // 13.3 km/h: average speed of a normal bike in Berlin, stops included (Bikemap, 2021).
-    cyclingSpeed: "3.69",
+    // The rider's speed (lib/settings.ts); 13.3 km/h by default, the average of a normal bike in
+    // Berlin, stops included (Bikemap, 2021). Part of the cache key, as every parameter is.
+    cyclingSpeed: speedMps(request.speedKmh ?? DEFAULT_SPEED_KMH.normal).toFixed(2),
     maxPreTransitTime: "1800",
     maxPostTransitTime: "1800",
     maxDirectTime: String(DIRECT_MAX_SEC),
     time: request.time ?? minuteIso(),
     arriveBy: request.arriveBy === true ? "true" : "false",
-    transitModes: "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY",
+    transitModes: withoutAvoided(PLAN_MODES, request.avoid),
   });
   if (request.bikeOnly) {
     // No transit at all: an empty list asks Transitous for the direct ride only, and up to
@@ -533,7 +546,7 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
   // No buses: they don't take bikes. Over its own limit, or failing, it adds nothing.
   const unflagged = new URLSearchParams(params);
   unflagged.set("requireBikeTransport", "false");
-  unflagged.set("transitModes", UNFLAGGED_MODES);
+  unflagged.set("transitModes", withoutAvoided(UNFLAGGED_MODES, request.avoid));
   unflagged.set("maxDirectTime", "0");
   return withBikesUnknown(response, () => planCall(unflagged, "unflagged"));
 }

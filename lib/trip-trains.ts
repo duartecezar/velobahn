@@ -6,6 +6,7 @@
 import type { Leg, OtherTrain } from "./contract";
 import { formatClock } from "./format";
 import { compareOtherTrains, otherTrainKey } from "./other-trains";
+import { isAvoided, type TrainType } from "./settings";
 import { lineKey } from "./train-status";
 
 /** Our planned departure and the BVG's must be this close to be the same train (as in train-status.ts). */
@@ -213,4 +214,13 @@ export function cancelledText(leg: Leg, instead: OtherTrain): string {
 /** "You missed the S7 · next: S5 at 10:16". */
 export function missedText(leg: Leg, next: OtherTrain): string {
   return `You missed the ${leg.lineName ?? "train"} · next: ${next.line} at ${formatClock(next.time)}`;
+}
+
+/**
+ * The trains that may be offered instead of ours (earlier, next, after a cancelled or missed one):
+ * not of a type the rider leaves out (lib/settings.ts). Ours stays, whatever its type. Boarding
+ * detection uses the whole list: an avoided train may be taken anyway.
+ */
+export function offeredTrains(leg: Leg, trains: OtherTrain[], avoid: readonly TrainType[]): OtherTrain[] {
+  return avoid.length === 0 ? trains : trains.filter((t) => isOurTrain(leg, t) || !isAvoided(avoid, t.mode));
 }

@@ -4,6 +4,7 @@ import { error } from "@/lib/server/api-response";
 import type { PlanRequest } from "@/lib/contract";
 import { parseLatLon } from "@/lib/contract";
 import { plan, TransitousError } from "@/lib/server/transitous";
+import { TRAIN_TYPES, validSpeed, type TrainType } from "@/lib/settings";
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -31,6 +32,16 @@ export async function GET(request: Request) {
     return error(400, "bad_request", "profiles must be true or false");
   }
 
+  const speedValue = params.get("speed");
+  const speedKmh = speedValue === null ? undefined : Number(speedValue);
+  if (speedKmh !== undefined && !validSpeed(speedKmh)) return error(400, "bad_request", "speed must be 8 to 25 km/h");
+
+  const avoidValue = params.get("avoid");
+  const avoid = avoidValue ? avoidValue.split(",") : [];
+  if (!avoid.every((t) => TRAIN_TYPES.some((type) => type.id === t)) || new Set(avoid).size >= TRAIN_TYPES.length) {
+    return error(400, "bad_request", "avoid must list some of sbahn, ubahn, regional, tram, not all");
+  }
+
   const planRequest: PlanRequest = {
     from,
     to,
@@ -38,6 +49,8 @@ export async function GET(request: Request) {
     ...(arriveByValue === "true" ? { arriveBy: true } : {}),
     ...(bikeOnlyValue === "true" ? { bikeOnly: true } : {}),
     ...(profilesValue === "true" ? { profiles: true } : {}),
+    ...(speedKmh !== undefined ? { speedKmh: Math.round(speedKmh * 10) / 10 } : {}),
+    ...(avoid.length > 0 ? { avoid: [...new Set(avoid)].sort() as TrainType[] } : {}),
   };
   try {
     return NextResponse.json(await plan(planRequest));

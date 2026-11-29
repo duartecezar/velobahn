@@ -7,7 +7,7 @@
 import type { BikeRoute, Itinerary, Leg, Step } from "./contract";
 import { cumulativeDistances, distanceM, turnAt, type LonLat } from "./geo";
 
-/** 13.3 km/h, the speed Transitous is asked to plan with (lib/server/transitous.ts). */
+/** 13.3 km/h, the speed Transitous plans with when the rider set none (lib/settings.ts). */
 export const CYCLING_MPS = 3.69;
 /**
  * A leg is worth a way round from this much: the new option needs 300 m fewer, so a leg with
@@ -122,14 +122,14 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * at most half the cobblestones and 300 m fewer, and at most 5 minutes (or a quarter of the
  * leg's time) more. Before a train it must still catch it with the same margin: the rider
  * leaves earlier, but not before `earliestMs` nor before the leg before ends. Otherwise
- * (the last leg) it arrives later.
+ * (the last leg) it arrives later. `mps`: the rider's speed, which the search planned with.
  */
-export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: BikeRoute, earliestMs: number): Itinerary | null {
+export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: BikeRoute, earliestMs: number, mps = CYCLING_MPS): Itinerary | null {
   const leg = itinerary.legs[legIndex];
   if (leg?.mode !== "BIKE") return null;
   const cobbles = leg.cobblestonesM ?? 0;
   if (route.cobblestonesM > cobbles / 2 || cobbles - route.cobblestonesM < MUCH_FEWER_M) return null;
-  const durationSec = Math.round(route.lengthM / CYCLING_MPS);
+  const durationSec = Math.round(route.lengthM / mps);
   if (durationSec - leg.durationSec > Math.max(EXTRA_MIN_SEC, EXTRA_SHARE * leg.durationSec)) return null;
 
   const next = itinerary.legs[legIndex + 1];

@@ -10,6 +10,7 @@ import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, t
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import type { TripClock } from "@/lib/trip-pause";
+import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, storeSettings, type Settings } from "@/lib/settings";
 import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import {
@@ -45,6 +46,7 @@ import { ItineraryList, type StartCheck } from "./ItineraryList";
 import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
+import { SettingsSheet } from "./SettingsSheet";
 import { stationPlace, type StationTap } from "./station-card";
 import { StationSheet } from "./StationSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
@@ -170,6 +172,15 @@ function tripClock(trip: SavedTrip | null, log: TripLog | null): TripClock {
   };
 }
 
+const GEAR_ICON = (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </g>
+  </svg>
+);
+
 export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
@@ -197,6 +208,9 @@ export function Planner() {
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
   const [arrivedAt, setArrivedAt] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // A station tapped on the map, with its departures; never during a trip.
   const [station, setStation] = useState<StationTap | null>(null);
   const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
@@ -250,6 +264,14 @@ export function Planner() {
   }, []);
 
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
+  useEffect(() => setSettings(loadSettings()), []);
+
+  /** New settings, kept at once. Routes found before were planned with the old ones: they go. */
+  function changeSettings(next: Settings) {
+    setSettings(next);
+    storeSettings(next);
+    clearResults();
+  }
 
   /** Another profile first: the same options, reordered, with the new first one chosen. */
   function changeFirstProfile(profile: Profile) {
@@ -283,8 +305,11 @@ export function Planner() {
    */
   async function toElevators(itinerary: Itinerary) {
     if (elevatorLegs(itinerary).length === 0) return;
-    const moved = await viaElevators(itinerary, earliestStart(), (from, to) =>
-      elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }),
+    const moved = await viaElevators(
+      itinerary,
+      earliestStart(),
+      (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }),
+      speedMps(settings.speedKmh),
     );
     const shown = statusRef.current;
     const at = shown.kind === "done" ? shown.itineraries.indexOf(itinerary) : -1;
@@ -404,7 +429,13 @@ export function Planner() {
     if (controller.signal.aborted) return;
     if (isHere(from)) setFrom(start);
     if (isHere(to)) setTo(end);
-    const req: PlanRequest = { from: start, to: end, ...(bikeOnly ? { bikeOnly: true } : { profiles: true }) };
+    const req: PlanRequest = {
+      from: start,
+      to: end,
+      ...(bikeOnly ? { bikeOnly: true } : { profiles: true }),
+      speedKmh: settings.speedKmh,
+      ...(!bikeOnly && settings.avoid.length > 0 ? { avoid: settings.avoid } : {}),
+    };
     if (timeMode !== "now") {
       const date = new Date(timeValue);
       if (Number.isNaN(date.getTime())) {
@@ -438,7 +469,7 @@ export function Planner() {
     if (!route || controller.signal.aborted || abortRef.current !== controller || tripRef.current) return;
     const earliest = req.time && !req.arriveBy ? Date.parse(req.time) : Date.now();
     const source = found[avoid.index];
-    const option = withFewerCobbles(source, avoid.legIndex, route, earliest);
+    const option = withFewerCobbles(source, avoid.legIndex, route, earliest, speedMps(settings.speedKmh));
     // Right after the option it comes from, wherever "Show first" has moved that one since.
     const shown = statusRef.current;
     const at = shown.kind === "done" ? shown.itineraries.indexOf(source) : -1;
@@ -498,7 +529,12 @@ export function Planner() {
       }
     }
     // Each bike leg to or from a train at its station's elevator, if the card's opening didn't already.
-    ridden = await viaElevators(ridden, earliestStart(), (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }));
+    ridden = await viaElevators(
+      ridden,
+      earliestStart(),
+      (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }),
+      speedMps(settings.speedKmh),
+    );
     const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
     tripRef.current = started;
     logRef.current = newLog(started, saved, Date.now());
@@ -649,9 +685,14 @@ export function Planner() {
               <h1>Bike Project</h1>
               <p className="muted">Ride, take the train with your bike, ride again.</p>
             </div>
-            <button type="button" className="history-open" onClick={() => setHistoryOpen(true)}>
-              History
-            </button>
+            <div className="panel-head-actions">
+              <button type="button" className="history-open" onClick={() => setHistoryOpen(true)}>
+                History
+              </button>
+              <button type="button" className="history-open settings-open" aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+                {GEAR_ICON}
+              </button>
+            </div>
           </header>
 
           <form onSubmit={search} className="form">
@@ -745,8 +786,9 @@ export function Planner() {
                   and never sent anywhere.
                 </p>
                 <p className="muted small">
-                  Times assume 13 km/h, the average cycling speed in Berlin. Bikes are carried only if there is room; prams and
-                  wheelchairs go first. You need a bike ticket.
+                  Times assume {speedText(settings.speedKmh)} on {settings.bike === "ebike" ? "an e-bike" : "a normal bike"} (see Settings): they
+                  are estimates based on an average speed. Bikes are carried only if there is room; prams and wheelchairs go first. You need a
+                  bike ticket.
                 </p>
               </>
             )}
@@ -798,6 +840,7 @@ export function Planner() {
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
           {historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)} />}
+          {settingsOpen && <SettingsSheet settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
         </aside>
       )}
 

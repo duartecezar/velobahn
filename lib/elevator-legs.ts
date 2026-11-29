@@ -67,10 +67,10 @@ function measured(line: LonLat[], steps: Step[]): Step[] {
  * The leg with its line moved to the elevator: cut where it passes it, or the BRouter piece added
  * from there, then the elevator and the push along the platform to the stop (none when they are
  * next to each other). A step at the elevator, for trip mode's "Elevator ahead". Metres and
- * minutes change by the difference, at the app's riding pace. Null when BRouter's route doesn't
- * reach the elevator.
+ * minutes change by the difference, at the rider's speed (`mps`, lib/settings.ts). Null when
+ * BRouter's route doesn't reach the elevator.
  */
-export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, route: BikeRoute | null): Leg | null {
+export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, route: BikeRoute | null, mps = CYCLING_MPS): Leg | null {
   if (!leg.elevator) return null;
   const elevator = at(leg.elevator);
   const stop = ends ? at(leg.to) : at(leg.from);
@@ -99,7 +99,7 @@ export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, rout
     geometry,
     steps: measured(geometry, steps),
     distanceM: Math.round((leg.distanceM ?? oldM) + newM - oldM),
-    durationSec: Math.max(0, Math.round(leg.durationSec + (newM - oldM) / CYCLING_MPS)),
+    durationSec: Math.max(0, Math.round(leg.durationSec + (newM - oldM) / mps)),
     viaElevator: true,
   };
 }
@@ -147,6 +147,7 @@ export async function viaElevators(
   itinerary: Itinerary,
   earliestMs: number,
   ask: (from: LonLat, to: LonLat) => Promise<BikeRoute | null>,
+  mps = CYCLING_MPS,
 ): Promise<Itinerary> {
   let out = itinerary;
   for (const i of elevatorLegs(itinerary)) {
@@ -155,7 +156,7 @@ export async function viaElevators(
     const work = elevatorWork(leg, ends);
     if (!work) continue;
     const route = work.kind === "route" ? await ask(work.from, work.to).catch(() => null) : null;
-    const moved = legViaElevator(leg, ends, work, route);
+    const moved = legViaElevator(leg, ends, work, route, mps);
     out = (moved && withElevatorLeg(out, i, moved, earliestMs)) ?? out;
   }
   return out;
