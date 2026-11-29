@@ -1,11 +1,13 @@
-// The rider's settings (docs/decisions.md P5, v0.4): the bike and its average speed, and the
-// types of train to leave out. Kept in this browser under one key; with none stored the app
-// plans as before, at 13.3 km/h with every type of train.
+// The rider's settings (docs/decisions.md P5, P7, v0.4): the bike and its average speed, the
+// types of train to leave out, and the bike ticket. Kept in this browser under one key; with none
+// stored the app plans as before, at 13.3 km/h with every type of train, and assumes no bike ticket.
 
 /** Normal bike, or an e-bike (Pedelec) assisted up to 25 km/h. S-Pedelecs and cargo bikes are left out: trains exclude them, or it's unclear (§7). */
 export type BikeType = "normal" | "ebike";
 /** The types of train a rider can leave out (owner, 2026-11-05). */
 export type TrainType = "sbahn" | "ubahn" | "regional" | "tram";
+/** "My bike ticket" (P7): its zones, or none. The Deutschlandticket doesn't include a bike. */
+export type BikeTicket = "none" | "AB" | "ABC";
 
 export interface Settings {
   bike: BikeType;
@@ -13,6 +15,7 @@ export interface Settings {
   speedKmh: number;
   /** Train types left out of every search; never all of them (Bike only does that). */
   avoid: TrainType[];
+  ticket: BikeTicket;
 }
 
 export const SETTINGS_KEY = "bike-project:settings:v1";
@@ -36,7 +39,13 @@ export const TRAIN_TYPES: { id: TrainType; label: string; modes: string[] }[] = 
   { id: "tram", label: "Tram", modes: ["TRAM"] },
 ];
 
-export const DEFAULT_SETTINGS: Settings = { bike: "normal", speedKmh: DEFAULT_SPEED_KMH.normal, avoid: [] };
+export const BIKE_TICKETS: { id: BikeTicket; label: string }[] = [
+  { id: "AB", label: "AB" },
+  { id: "ABC", label: "ABC" },
+  { id: "none", label: "None" },
+];
+
+export const DEFAULT_SETTINGS: Settings = { bike: "normal", speedKmh: DEFAULT_SPEED_KMH.normal, avoid: [], ticket: "none" };
 
 const isTrainType = (v: unknown): v is TrainType => TRAIN_TYPES.some((t) => t.id === v);
 
@@ -55,6 +64,7 @@ export function parseSettings(v: unknown): Settings {
     speedKmh: validSpeed(s.speedKmh) ? Math.round(s.speedKmh * 10) / 10 : DEFAULT_SPEED_KMH[bike],
     // All of them left out would leave no train: then none is.
     avoid: avoid.length < TRAIN_TYPES.length ? avoid : [],
+    ticket: s.ticket === "AB" || s.ticket === "ABC" ? s.ticket : "none",
   };
 }
 

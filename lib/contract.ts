@@ -190,6 +190,8 @@ export interface Itinerary {
   vsFastest?: VsFastest;
   /** Added by the app: from the search without the bike condition (PlanResponse.bikesUnknown), so bikes may not be allowed. */
   bikesUnknown?: true;
+  /** The farthest VBB fare zone its trains reach, for the bike ticket (lib/fare-zones.ts); absent without trains or when unknown. */
+  fareZone?: "AB" | "C" | "beyond";
 }
 
 export interface PlanResponse {

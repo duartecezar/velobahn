@@ -266,11 +266,12 @@ export function Planner() {
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
   useEffect(() => setSettings(loadSettings()), []);
 
-  /** New settings, kept at once. Routes found before were planned with the old ones: they go. */
+  /** New settings, kept at once. Routes found with another speed or other trains go; the bike ticket only changes what is said. */
   function changeSettings(next: Settings) {
+    const replan = next.speedKmh !== settings.speedKmh || next.avoid.join() !== settings.avoid.join();
     setSettings(next);
     storeSettings(next);
-    clearResults();
+    if (replan) clearResults();
   }
 
   /** Another profile first: the same options, reordered, with the new first one chosen. */
@@ -778,6 +779,8 @@ export function Planner() {
                   startCheck={startCheck}
                   onNewRoute={() => void search()}
                   onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
+                  ticket={settings.ticket}
+                  onOpenSettings={() => setSettingsOpen(true)}
                 />
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you

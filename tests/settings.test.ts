@@ -33,17 +33,20 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 test("settings: nothing stored is today's app, and damaged values fall back one by one", () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { bike: "normal", speedKmh: 13.3, avoid: [] });
+  assert.deepEqual(DEFAULT_SETTINGS, { bike: "normal", speedKmh: 13.3, avoid: [], ticket: "none" });
   assert.deepEqual(parseSettings(null), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings("garbage"), DEFAULT_SETTINGS);
-  assert.deepEqual(parseSettings({ bike: "cargo", speedKmh: 40, avoid: "tram" }), DEFAULT_SETTINGS);
+  assert.deepEqual(parseSettings({ bike: "cargo", speedKmh: 40, avoid: "tram", ticket: "ABCD" }), DEFAULT_SETTINGS);
   // An e-bike with no speed gets the e-bike's.
-  assert.deepEqual(parseSettings({ bike: "ebike" }), { bike: "ebike", speedKmh: 17, avoid: [] });
-  assert.deepEqual(parseSettings({ bike: "normal", speedKmh: 15.25, avoid: ["tram", "tram", "bus", "ubahn"] }), {
+  assert.deepEqual(parseSettings({ bike: "ebike" }), { bike: "ebike", speedKmh: 17, avoid: [], ticket: "none" });
+  assert.deepEqual(parseSettings({ bike: "normal", speedKmh: 15.25, avoid: ["tram", "tram", "bus", "ubahn"], ticket: "AB" }), {
     bike: "normal",
     speedKmh: 15.3,
     avoid: ["tram", "ubahn"],
+    ticket: "AB",
   });
+  // Settings stored before the bike ticket existed: none, as by default.
+  assert.equal(parseSettings({ bike: "ebike", speedKmh: 18, avoid: [] }).ticket, "none");
   // Every type left out would leave no train: none is.
   assert.deepEqual(parseSettings({ avoid: ["sbahn", "ubahn", "regional", "tram"] }).avoid, []);
 });
@@ -53,7 +56,7 @@ test("settings: one key in this browser, read back; blocked or broken storage is
   (globalThis as { localStorage?: unknown }).localStorage = storage;
   t.after(() => delete (globalThis as { localStorage?: unknown }).localStorage);
   assert.deepEqual(loadSettings(), DEFAULT_SETTINGS);
-  const mine = { bike: "ebike" as const, speedKmh: 18.5, avoid: ["regional" as const] };
+  const mine = { bike: "ebike" as const, speedKmh: 18.5, avoid: ["regional" as const], ticket: "ABC" as const };
   assert.equal(storeSettings(mine), true);
   assert.equal(SETTINGS_KEY, "bike-project:settings:v1");
   assert.deepEqual([...storage.data.keys()], [SETTINGS_KEY]);
@@ -73,7 +76,7 @@ test("settings: one key in this browser, read back; blocked or broken storage is
 });
 
 test("speed: each bike's default, half-km/h steps within 8–25, and a reset", () => {
-  assert.deepEqual(withBike(DEFAULT_SETTINGS, "ebike"), { bike: "ebike", speedKmh: 17, avoid: [] });
+  assert.deepEqual(withBike(DEFAULT_SETTINGS, "ebike"), { bike: "ebike", speedKmh: 17, avoid: [], ticket: "none" });
   assert.equal(withBike({ ...DEFAULT_SETTINGS, speedKmh: 20 }, "normal").speedKmh, 13.3);
   assert.equal(stepSpeed(13.3, 1), 13.5);
   assert.equal(stepSpeed(13.3, -1), 13);
