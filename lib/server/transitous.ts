@@ -28,6 +28,7 @@ import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 import { routeWithElevators } from "@/lib/server/elevators";
+import { routeWithFareZone } from "@/lib/server/fare-zones";
 import { avoidedModes, DEFAULT_SPEED_KMH, speedMps } from "@/lib/settings";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
@@ -489,10 +490,12 @@ async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unfla
   const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
   const direct = Array.isArray(raw?.direct) ? raw.direct : [];
   try {
-    // Each bike leg meeting a train gets its station's street elevator (lib/elevators.ts).
+    // Each bike leg meeting a train gets its station's street elevator (lib/elevators.ts), and the
+    // route the farthest fare zone its trains reach (lib/fare-zones.ts).
     const itineraries = [...transit, ...direct]
       .map(mapItinerary)
       .map(routeWithElevators)
+      .map(routeWithFareZone)
       .sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
     setCached(key, itineraries, PLAN_TTL_MS);
     return itineraries;

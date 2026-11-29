@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  BIKE_TICKETS,
   BIKE_TYPES,
   DEFAULT_SPEED_KMH,
   MAX_SPEED_KMH,
@@ -100,6 +101,27 @@ export function SettingsSheet({ settings, onChange, onClose }: { settings: Setti
               At least one type of train stays on. To ride without trains, choose Bike only in the planner.
             </p>
           )}
+        </section>
+
+        <section className="settings-group" aria-labelledby="settings-ticket">
+          <h3 id="settings-ticket">My bike ticket</h3>
+          <div className="segmented" role="radiogroup" aria-labelledby="settings-ticket">
+            {BIKE_TICKETS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.ticket === t.id}
+                className={settings.ticket === t.id ? "on" : undefined}
+                onClick={() => onChange({ ...settings, ticket: t.id })}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Routes say when your bike ticket isn&apos;t enough for their zones. The Deutschlandticket doesn&apos;t include a bike.
+          </p>
         </section>
       </div>
     </Sheet>

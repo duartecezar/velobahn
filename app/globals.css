@@ -2172,7 +2172,24 @@ footer {
   place-items: center;
 }
 
-/* Settings (components/SettingsSheet.tsx): the bike and its speed, then the trains. */
+/* The route's bike ticket, once per route in the opened card (lib/bike-ticket.ts). */
+.ticket-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(234 179 8 / 0.15);
+  font-size: 14px;
+}
+
+.ticket-note p {
+  margin: 0;
+}
+
+.ticket-note p + p {
+  margin-top: 4px;
+}
+
+/* Settings (components/SettingsSheet.tsx): the bike and its speed, then the trains, then the bike ticket. */
 .settings-group {
   display: grid;
   gap: 8px;

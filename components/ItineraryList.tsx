@@ -15,6 +15,8 @@ import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 import { elevatorText } from "@/lib/elevator-legs";
+import { ticketNote, VBB_BIKE_TICKETS_URL } from "@/lib/bike-ticket";
+import type { BikeTicket } from "@/lib/settings";
 
 interface Props {
   itineraries: Itinerary[];
@@ -32,6 +34,10 @@ interface Props {
   onNewRoute: () => void;
   /** Show one leg of the selected route on the map. */
   onFocusLeg: (legIndex: number) => void;
+  /** "My bike ticket" from Settings, for the route's ticket line (lib/bike-ticket.ts). */
+  ticket: BikeTicket;
+  /** Open Settings, to set the bike ticket. */
+  onOpenSettings: () => void;
 }
 
 /** Platforms Transitous lacks, from the BVG, for the legs of an opened card (lib/platform-fill.ts). */
@@ -308,6 +314,37 @@ function LegDetail({
   );
 }
 
+/** A warning about the bike ticket's zones, for the compact card's 🎫: not the plain "required" within AB. */
+function zoneWarning(itinerary: Itinerary, ticket: BikeTicket): boolean {
+  const note = ticketNote(itinerary, ticket);
+  return note !== null && (!note.none || (itinerary.fareZone !== undefined && itinerary.fareZone !== "AB"));
+}
+
+/** The route's bike ticket, once for the whole route (P7): what it needs, or what the rider's ticket lacks. */
+function TicketLine({ itinerary, ticket, onOpenSettings }: { itinerary: Itinerary; ticket: BikeTicket; onOpenSettings: () => void }) {
+  const note = ticketNote(itinerary, ticket);
+  if (!note) return null;
+  return (
+    <div className="ticket-note">
+      <p>
+        <b>{note.text}</b>
+      </p>
+      {note.none && (
+        <p className="small">
+          Travelling without one can lead to a fine.{" "}
+          <a href={VBB_BIKE_TICKETS_URL} target="_blank" rel="noopener">
+            VBB bike tickets
+          </a>{" "}
+          ·{" "}
+          <button type="button" className="link" onClick={onOpenSettings}>
+            Set your bike ticket in Settings
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Start, unless a train of the route is cancelled: by Transitous, already in the route, or by
  * the BVG, checked on the tap. Then a short sentence says which, with New route next to it.
@@ -341,7 +378,7 @@ function StartButton({
   );
 }
 
-export function ItineraryList({ itineraries, selected, open, onOpen, onStart, startCheck, onNewRoute, onFocusLeg }: Props) {
+export function ItineraryList({ itineraries, selected, open, onOpen, onStart, startCheck, onNewRoute, onFocusLeg, ticket, onOpenSettings }: Props) {
   const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
   // Departures already fetched for a leg, so closing and opening it makes no new call.
   const [fetched, setFetched] = useState<ReadonlyMap<string, DeparturesState>>(new Map());
@@ -447,8 +484,13 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                 {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
               {it.vsFastest && vsFastestText(it.vsFastest) && <span className="vs-fastest">{vsFastestText(it.vsFastest)}</span>}
-              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0 || it.bikesUnknown) && (
+              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0 || it.bikesUnknown || zoneWarning(it, ticket)) && (
                 <span className="route-notes">
+                  {zoneWarning(it, ticket) && (
+                    <span className="route-note" title={ticketNote(it, ticket)?.text}>
+                      🎫 {it.fareZone === "beyond" ? "Beyond ABC" : "Zone C"}
+                    </span>
+                  )}
                   {it.bikesUnknown && <span className="route-note">Bikes may not be allowed</span>}
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
                   {it.fewerCobbles && (
@@ -462,6 +504,7 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
               )}
             </button>
             {isOpen && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
+            {isOpen && <TicketLine itinerary={it} ticket={ticket} onOpenSettings={onOpenSettings} />}
             {isOpen && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (

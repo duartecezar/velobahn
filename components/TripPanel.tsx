@@ -27,6 +27,7 @@ import {
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
 import { loadSettings } from "@/lib/settings";
+import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
   cancelledText,
@@ -88,6 +89,8 @@ const DETOUR_NOTE_MS = 20_000;
 /** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
 const FRESH_FIX_MS = 30_000;
 const FRESH_FIX_M = 150;
+/** The bike ticket's line shows this long after Start (P7), then never nags again. */
+const TICKET_NOTE_MS = 20_000;
 /** A reroute's search gives up after this: one stuck on a poor connection would block every later one. */
 const REROUTE_WAIT_MS = 40_000;
 
@@ -291,8 +294,8 @@ export function TripPanel({
   // Another train than planned, once known to be the one boarded: kept, so it doesn't flip back.
   const [boardedOn, setBoardedOn] = useState<ReadonlyMap<string, OtherTrain>>(new Map());
   const progressRef = useRef<Progress | null>(null);
-  // The train types the rider leaves out, as when the trip began.
-  const [avoid] = useState(() => loadSettings().avoid);
+  // The train types the rider leaves out, and their bike ticket, as when the trip began.
+  const [{ avoid, ticket }] = useState(() => loadSettings());
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
@@ -764,6 +767,7 @@ export function TripPanel({
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - tripNow) / 60_000));
   const kmLeft = (shown ? remainingDistanceM(track, shown) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
   const canReroute = reroute.kind !== "searching" && !r.noneLeft;
+  const ticketAtStart = ticketNote(itinerary, ticket);
   const breakReason = breakQuestion({
     clock,
     nowMs: now,
@@ -823,6 +827,8 @@ export function TripPanel({
           </div>
           {shown && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, shown, now, gps)} />}
           {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
+          {/* Once, at Start: what the route needs of the bike ticket. */}
+          {ticketAtStart && now < clock.startedAt + TICKET_NOTE_MS && <p className="trip-note">{ticketAtStart.text}</p>}
           {/* Off the route, the banner itself says what is happening. */}
           {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
           {reroute.kind === "found" && <p className="trip-note">New route</p>}
