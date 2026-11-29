@@ -589,7 +589,7 @@ export function Planner() {
   useEffect(() => {
     const log = logRef.current;
     const itinerary = tripRef.current?.itinerary;
-    if (!trip || !log || log.withoutBikeMin !== undefined || !itinerary) return;
+    if (!trip || pausedAt !== null || !log || log.withoutBikeMin !== undefined || !itinerary) return;
     const first = itinerary.legs[0];
     const last = itinerary.legs.at(-1);
     if (!first || !last) return;
@@ -606,7 +606,7 @@ export function Planner() {
         saveTrip();
       })
       .catch(() => {});
-  }, [trip]);
+  }, [trip, pausedAt]);
 
   /** Pause, or Resume: written at once, so a reload or another app keeps it. */
   function setPaused(paused: boolean) {

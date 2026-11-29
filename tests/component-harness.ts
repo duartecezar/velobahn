@@ -61,6 +61,14 @@ export function componentHarness(file: string, name: string, mocks: Record<strin
       } while (changed);
       return tree;
     },
+    find(type: string) {
+      const find = (node: any): any => {
+        if (!node || typeof node !== "object") return null;
+        if (Array.isArray(node)) return node.map(find).find(Boolean);
+        return node.type === type ? node.props : find(node.props?.children);
+      };
+      return find(tree);
+    },
     button(label: string) {
       const find = (node: any): any => {
         if (!node || typeof node !== "object") return null;
