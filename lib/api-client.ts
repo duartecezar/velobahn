@@ -233,3 +233,18 @@ export async function bikeRoute(from: LatLon, to: LatLon, signal?: AbortSignal):
     return null;
   }
 }
+
+/** How long Start or an opened card waits for the piece to a station's elevator; the leg stays as it was without it. */
+const ELEVATOR_ROUTE_WAIT_MS = 6000;
+
+/** The short ride between a bike leg and its station's elevator, by BRouter through our server; null on any trouble. */
+export async function elevatorRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<BikeRoute | null> {
+  if (USE_MOCK || signal?.aborted) return null;
+  const params = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}` });
+  try {
+    const { route } = await timedJson<BikeRouteResponse>(`/api/elevator-route?${params}`, ELEVATOR_ROUTE_WAIT_MS, signal);
+    return route ?? null;
+  } catch {
+    return null;
+  }
+}

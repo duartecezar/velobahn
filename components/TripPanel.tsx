@@ -708,6 +708,12 @@ export function TripPanel({
       icon = step.arrow;
       big = progress.distanceToNextStepM <= STEP_NOW_M ? "Now" : formatDistance(progress.distanceToNextStepM);
       small = step.text;
+      // The station's elevator (lib/elevator-legs.ts): up to the train's platform, or down to the street.
+      if (progress.nextStep?.direction === "ELEVATOR" && leg.elevator) {
+        const ends = nextLeg?.mode === "TRANSIT";
+        const where = ends ? leg.elevator.platform && `Platform ${leg.elevator.platform}` : `down to ${leg.elevator.street ?? "the street"}`;
+        if (where) small = `${step.text} · ${where}`;
+      }
     } else {
       icon = nextLeg ? "↑" : "◎";
       big = formatDistance(progress.remainingLegM);

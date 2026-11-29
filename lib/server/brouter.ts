@@ -8,8 +8,10 @@ import { NO_COBBLES_PROFILE } from "@/lib/server/data/no-cobbles-profile";
 
 // BRouter's public server (brouter.de, run by its author, no formal terms of use; it logs IPs
 // and route coordinates for two weeks): a bike route round the cobblestones, with our own
-// profile. Asked only for a bike leg with a lot of cobblestones, at most once per search.
-// Any failure, delay or the daily limit means no route, and the app carries on without it.
+// profile, asked only for a bike leg with a lot of cobblestones, at most once per search; and
+// the short piece from a bike leg to its station's elevator (lib/elevator-legs.ts), with
+// BRouter's own trekking profile, only for a route card opened or a trip started. Each has its
+// own daily limit. Any failure, delay or limit means no route, and the app carries on without it.
 
 const BROUTER_URL = "https://brouter.de/brouter";
 /** Uploading the profile takes about a second, a route in Berlin under one. */
@@ -17,18 +19,22 @@ const TIMEOUT_MS = 4000;
 const ROUTE_TTL_MS = 3600_000;
 /** brouter.de keeps an uploaded profile for a while; ours is sent again after this, or when refused. */
 const PROFILE_TTL_MS = 6 * 3600_000;
-/** Requests to brouter.de a day, profile uploads included. */
+/** Requests to brouter.de a day for ways round cobblestones (profile uploads included), and for elevators. */
 const BROUTER_DAILY_LIMIT = 150;
+export const ELEVATOR_DAILY_LIMIT = 100;
 const MAX_CACHE_ENTRIES = 300;
+/** A piece to an elevator is kept a day: the streets round a station seldom change. */
+const ELEVATOR_TTL_MS = 24 * 3600_000;
 
 const cache = new Map<string, { value: BikeRoute | null; expiresAt: number }>();
-const counter = dailyLimit({ call: BROUTER_DAILY_LIMIT });
+const elevatorCache = new Map<string, { value: BikeRoute | null; expiresAt: number }>();
+const counter = dailyLimit({ call: BROUTER_DAILY_LIMIT, elevator: ELEVATOR_DAILY_LIMIT });
 let profile: { id: string; until: number } | null = null;
 
-async function brouter(url: string, init?: RequestInit): Promise<Response | null> {
-  const count = counter.take("call");
+async function brouter(url: string, init?: RequestInit, kind: "call" | "elevator" = "call"): Promise<Response | null> {
+  const count = counter.take(kind);
   if (count === null) return null;
-  console.info(`[brouter] call #${count} today (cache miss)`);
+  console.info(`[brouter] ${kind === "call" ? "" : `${kind} `}call #${count} today (cache miss)`);
   try {
     return await fetch(url, {
       ...init,
@@ -94,4 +100,29 @@ export async function bikeRoute(from: LatLon, to: LatLon): Promise<BikeRoute | n
   cache.set(key, { value: answer.route, expiresAt: Date.now() + ROUTE_TTL_MS });
   while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value as string);
   return answer.route;
+}
+
+/**
+ * The short ride from a bike leg's line to its station's elevator (or from the elevator back to the
+ * line), with BRouter's trekking profile; null on any trouble or past the day's 100. Kept a day per
+ * pair of points, answers without a route too, so a failing pair isn't asked again all day.
+ */
+export async function elevatorRoute(from: LatLon, to: LatLon): Promise<BikeRoute | null> {
+  const key = `${from.lat.toFixed(5)},${from.lon.toFixed(5)}>${to.lat.toFixed(5)},${to.lon.toFixed(5)}`;
+  const hit = elevatorCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.value;
+  const params = new URLSearchParams({
+    lonlats: `${from.lon.toFixed(6)},${from.lat.toFixed(6)}|${to.lon.toFixed(6)},${to.lat.toFixed(6)}`,
+    profile: "trekking",
+    alternativeidx: "0",
+    format: "geojson",
+    timode: "2",
+  });
+  const res = await brouter(`${BROUTER_URL}?${params}`, undefined, "elevator");
+  if (!res) return null;
+  const value = res.ok ? readBrouter(await res.json().catch(() => null)) : null;
+  elevatorCache.delete(key);
+  elevatorCache.set(key, { value, expiresAt: Date.now() + ELEVATOR_TTL_MS });
+  while (elevatorCache.size > MAX_CACHE_ENTRIES) elevatorCache.delete(elevatorCache.keys().next().value as string);
+  return value;
 }

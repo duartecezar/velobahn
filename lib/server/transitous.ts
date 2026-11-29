@@ -27,6 +27,7 @@ import { legCobblesM } from "@/lib/server/cobblestones";
 import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
+import { routeWithElevators } from "@/lib/server/elevators";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
 const TIMEOUT_MS = 30_000;
@@ -476,7 +477,11 @@ async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unfla
   const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
   const direct = Array.isArray(raw?.direct) ? raw.direct : [];
   try {
-    const itineraries = [...transit, ...direct].map(mapItinerary).sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
+    // Each bike leg meeting a train gets its station's street elevator (lib/elevators.ts).
+    const itineraries = [...transit, ...direct]
+      .map(mapItinerary)
+      .map(routeWithElevators)
+      .sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
     setCached(key, itineraries, PLAN_TTL_MS);
     return itineraries;
   } catch {
