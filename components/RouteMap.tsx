@@ -216,6 +216,9 @@ export function RouteMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const elevatorMarkersRef = useRef<maplibregl.Marker[]>([]);
+  // The route the camera last fitted: one moved to its station elevators is the same route.
+  const fittedRef = useRef("");
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const meMarkerRef = useRef<maplibregl.Marker | null>(null);
   // The rider glides from the last drawn position to each new GPS fix instead of jumping.
@@ -521,6 +524,9 @@ export function RouteMap({
     }
     for (const leg of itinerary?.legs ?? []) points.push(...leg.geometry);
     if (trip && shownRef.current) return;
+    const fitted = `${from?.lat},${from?.lon}>${to?.lat},${to?.lon}:${trip}:${routeKey(itinerary)}`;
+    if (fitted === fittedRef.current) return;
+    fittedRef.current = fitted;
     if (points.length === 1) {
       map.easeTo({ center: points[0], zoom: Math.max(map.getZoom(), 13) });
     } else if (points.length > 1) {
@@ -529,6 +535,24 @@ export function RouteMap({
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, animate: !trip });
     }
   }, [from, to, itinerary, trip]);
+
+  // 🛗 at the street elevator where each bike leg meets a train (lib/elevators.ts).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    elevatorMarkersRef.current.forEach((m) => m.remove());
+    elevatorMarkersRef.current = (itinerary?.legs ?? []).flatMap((leg) => {
+      if (!leg.elevator) return [];
+      const el = document.createElement("div");
+      el.className = "elevator-marker";
+      el.textContent = "🛗";
+      const label = leg.elevator.platform ? `Elevator, platform ${leg.elevator.platform}` : "Elevator";
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", label);
+      el.title = label;
+      return [new maplibregl.Marker({ element: el }).setLngLat([leg.elevator.lon, leg.elevator.lat]).addTo(map)];
+    });
+  }, [itinerary]);
 
   // Trip camera: room for the banner at the top and the bar at the bottom, and back
   // to a north-up map when the trip ends.
@@ -659,4 +683,11 @@ export function RouteMap({
   }, [rider]);
 
   return <div ref={containerRef} className="map" />;
+}
+
+/** The same route, whatever its bike legs' ends at station elevators: its trains and when they leave, its legs, and whether it goes round cobblestones. */
+function routeKey(itinerary: Itinerary | null | undefined): string {
+  if (!itinerary) return "";
+  const legs = itinerary.legs.map((l) => (l.mode === "TRANSIT" ? `${l.lineName}@${l.startTime}` : `${l.mode}:${l.geometry[0]}`));
+  return `${legs.join("|")}${itinerary.fewerCobbles ? "|round" : ""}`;
 }

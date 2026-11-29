@@ -896,6 +896,20 @@ button.link {
   background: #115d91;
 }
 
+/* A station's street elevator on the route (lib/elevators.ts): the way in with a bike. */
+.elevator-marker {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1.5px solid #1a73e8;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  font-size: 16px;
+  line-height: 1;
+}
+
 .start-marker {
   width: 16px;
   height: 16px;
@@ -2483,6 +2497,11 @@ footer {
   border-radius: 8px;
   background: rgb(234 179 8 / 0.15);
   font-size: 13px;
+}
+
+/* The way in with a bike, not a warning. */
+.leg-note.leg-elevator {
+  background: rgb(26 115 232 / 0.12);
 }
 
 /* "Bike + train" or "Bike only", above the time choice (components/Planner.tsx). */

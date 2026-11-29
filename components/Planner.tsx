@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { placeAddress } from "@/lib/address";
-import { bikeRoute, compareWithoutBike, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
+import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
+import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
@@ -264,6 +265,31 @@ export function Planner() {
   function openRoute(index: number | null) {
     if (index !== null) setSelected(index);
     setOpenCard(index);
+    const shown = statusRef.current;
+    if (index !== null && shown.kind === "done" && shown.itineraries[index]) void toElevators(shown.itineraries[index]);
+  }
+
+  /** The earliest a route may leave, for a bike leg made longer to reach its elevator: the time asked for, or now. */
+  function earliestStart(): number {
+    if (timeMode !== "depart") return Date.now();
+    const asked = new Date(timeValue).getTime();
+    return Number.isFinite(asked) ? Math.max(asked, Date.now()) : Date.now();
+  }
+
+  /**
+   * An opened route's bike legs moved to their stations' elevators (lib/elevator-legs.ts): at once
+   * when the elevator is on or beside the leg's line, else after BRouter's piece. The route then
+   * takes the place of the one shown, unless a new search or a started trip came first.
+   */
+  async function toElevators(itinerary: Itinerary) {
+    if (elevatorLegs(itinerary).length === 0) return;
+    const moved = await viaElevators(itinerary, earliestStart(), (from, to) =>
+      elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }),
+    );
+    const shown = statusRef.current;
+    const at = shown.kind === "done" ? shown.itineraries.indexOf(itinerary) : -1;
+    if (moved === itinerary || shown.kind !== "done" || at === -1 || tripRef.current) return;
+    setStatus({ ...shown, itineraries: shown.itineraries.map((it, i) => (i === at ? moved : it)) });
   }
 
   function changeRideMode(only: boolean) {
@@ -471,6 +497,8 @@ export function Planner() {
         ridden = { ...selectedItinerary, legs: selectedItinerary.legs.map((l) => (l === firstTrain ? boarded : l)) };
       }
     }
+    // Each bike leg to or from a train at its station's elevator, if the card's opening didn't already.
+    ridden = await viaElevators(ridden, earliestStart(), (from, to) => elevatorRoute({ lat: from[1], lon: from[0] }, { lat: to[1], lon: to[0] }));
     const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
     tripRef.current = started;
     logRef.current = newLog(started, saved, Date.now());

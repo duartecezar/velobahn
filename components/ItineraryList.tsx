@@ -14,6 +14,7 @@ import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
+import { elevatorText } from "@/lib/elevator-legs";
 
 interface Props {
   itineraries: Itinerary[];
@@ -230,6 +231,7 @@ function LegDetail({
   onTap,
   details,
   detour,
+  elevator,
   bvg,
 }: {
   leg: Leg;
@@ -238,6 +240,8 @@ function LegDetail({
   details?: React.ReactNode;
   /** Where this bike leg rides a long way round a station. */
   detour?: DetourSide[];
+  /** The station elevator this bike leg ends or starts at, in words. */
+  elevator?: string;
   /** The BVG's answer for this train, when Transitous had no platform. */
   bvg?: TrainCheck;
 }) {
@@ -286,6 +290,11 @@ function LegDetail({
           )}
           {!transit && (leg.cobblestonesM ?? 0) >= COBBLES_SHOWN_FROM_M && (
             <div className="leg-time muted">{cobblesText(leg.cobblestonesM!)} on cobblestones</div>
+          )}
+          {elevator && (
+            <div className="leg-note leg-elevator">
+              <span aria-hidden="true">🛗</span> {elevator}
+            </div>
           )}
           {detour?.map((side) => (
             <div key={side} className="leg-note">
@@ -462,6 +471,7 @@ export function ItineraryList({ itineraries, selected, open, onOpen, onStart, st
                     open={openLegs.has(j)}
                     onTap={() => tapLeg(leg, j)}
                     detour={detours.get(j)}
+                    elevator={elevatorText(leg, it.legs[j + 1]?.mode === "TRANSIT") ?? undefined}
                     bvg={leg.mode === "TRANSIT" ? filled.get(fillKey(leg)) : undefined}
                     details={
                       leg.mode === "TRANSIT" ? (

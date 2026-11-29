@@ -150,6 +150,22 @@ export interface Leg {
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */
   elevationUpM?: number;
   elevationDownM?: number;
+  /**
+   * The street elevator of the station where this bike leg meets a train: to the boarding platform
+   * when the leg ends there, from the platform got off at when it starts there (OpenStreetMap,
+   * lib/elevators.ts). Only for BIKE legs before or after a train, not between two.
+   */
+  elevator?: Elevator;
+  /** Added by the app: the leg's line was moved to the elevator (lib/elevator-legs.ts). */
+  viaElevator?: true;
+}
+
+/** A street elevator at a station, by OpenStreetMap. */
+export interface Elevator extends LatLon {
+  /** The platform it reaches: the train's track, or the tracks along the platform ("3/5"). */
+  platform?: string;
+  /** The street it opens onto. */
+  street?: string;
 }
 
 export interface Itinerary {
