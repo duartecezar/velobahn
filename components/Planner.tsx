@@ -897,6 +897,7 @@ export function Planner() {
 
       {trip && tripItinerary && status.kind === "done" && (
         <TripPanel
+          settings={settings}
           itinerary={tripItinerary}
           destination={status.to}
           onPosition={setGps}

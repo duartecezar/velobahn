@@ -26,7 +26,7 @@ import {
 } from "@/lib/trip-pause";
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { rerouteOption } from "@/lib/profiles";
-import { loadSettings } from "@/lib/settings";
+import type { Settings } from "@/lib/settings";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
@@ -95,6 +95,7 @@ const TICKET_NOTE_MS = 20_000;
 const REROUTE_WAIT_MS = 40_000;
 
 interface Props {
+  settings: Settings;
   itinerary: Itinerary;
   destination: Place;
   onPosition: (fix: RiderFix | null) => void;
@@ -240,6 +241,7 @@ function CountdownLine({ countdown }: { countdown: Countdown }) {
 }
 
 export function TripPanel({
+  settings,
   itinerary,
   destination,
   onPosition,
@@ -297,13 +299,13 @@ export function TripPanel({
   const [boardedOn, setBoardedOn] = useState<ReadonlyMap<string, OtherTrain>>(new Map());
   const progressRef = useRef<Progress | null>(null);
   // The train types the rider leaves out, and their bike ticket, as when the trip began.
-  const [{ avoid, ticket }] = useState(() => loadSettings());
+  const { avoid, ticket } = settings;
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
   const barRef = useRef<HTMLElement>(null);
-  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination, itinerary });
-  latest.current = { onPosition, onReroute, onArrive, onFix, destination, itinerary };
+  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination, itinerary, settings });
+  latest.current = { onPosition, onReroute, onArrive, onFix, destination, itinerary, settings };
 
   useEffect(() => {
     trackRef.current = track;
@@ -395,8 +397,7 @@ export function TripPanel({
     r.lastAt = Date.now();
     setReroute({ kind: "searching" });
     try {
-      const { destination: to } = latest.current;
-      const settings = loadSettings();
+      const { destination: to, settings } = latest.current;
       // A ride without trains stays without them: "Bike only" doesn't turn into a train ride.
       const bikeOnly = !latest.current.itinerary.legs.some((l) => l.mode === "TRANSIT");
       const res = await plan(

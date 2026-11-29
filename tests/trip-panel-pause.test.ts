@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { ApiRequestError } from "../lib/api-client";
-import type { Itinerary } from "../lib/contract";
+import { DEFAULT_SETTINGS } from "../lib/settings";
+import type { Itinerary, PlanRequest } from "../lib/contract";
 import { componentHarness } from "./component-harness";
 
 const T0 = Date.parse("2026-11-20T09:00:00Z");
@@ -11,7 +12,7 @@ const itinerary: Itinerary = {
     startTime: new Date(T0).toISOString(), endTime: new Date(T0 + 600_000).toISOString(), durationSec: 600,
     realTime: false, geometry: [[13, 52.5], [13.03, 52.5]] }],
 };
-function setup(t: TestContext) {
+function setup(t: TestContext, route = itinerary) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: T0 });
   let gps: PositionCallback = () => {};
   const globals: Record<string, unknown> = {
@@ -25,15 +26,15 @@ function setup(t: TestContext) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
     restore.push(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key); });
   }
-  const requests: { resolve: (value: { itineraries: Itinerary[] }) => void; reject: (e: Error) => void; signal: AbortSignal }[] = [];
+  const requests: { resolve: (value: { itineraries: Itinerary[] }) => void; reject: (e: Error) => void; signal: AbortSignal; request: PlanRequest }[] = [];
   const host = componentHarness("TripPanel", "TripPanel", {
-    "@/lib/api-client": { ApiRequestError, plan: (_req: unknown, signal: AbortSignal) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal })) },
+    "@/lib/api-client": { ApiRequestError, plan: (request: PlanRequest, signal: AbortSignal) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal, request })) },
     "./ItineraryList": { ModeSign: () => null, trainName: () => "Train" },
     "./PlatformBadge": { PlatformBadge: () => null },
   });
   const rerouted: Itinerary[] = [];
   const props = {
-    itinerary, destination: { ...itinerary.legs[0].to, id: "end", kind: "address" },
+    itinerary: route, settings: { ...DEFAULT_SETTINGS, speedKmh: 18, avoid: ["regional" as const] }, destination: { ...itinerary.legs[0].to, id: "end", kind: "address" },
     clock: { startedAt: T0, plannedMs: 600_000, pausedAt: undefined as number | undefined },
     following: true, wake: "on", onPosition() {}, onArrive() {}, onEnd() {}, onRecenter() {},
     onReroute(next: Itinerary) { rerouted.push(next); },
@@ -74,3 +75,12 @@ for (const outcome of ["success", "failure"] as const) {
     assert.deepEqual(h.rerouted, [itinerary]);
   });
 }
+
+
+test("rerouting uses the current settings even when browser storage is unavailable", (t) => {
+  const route = { ...itinerary, legs: [...itinerary.legs, { ...itinerary.legs[0], mode: "TRANSIT" as const, transitMode: "SUBURBAN" }] };
+  const h = setup(t, route);
+  h.click("New route");
+  assert.equal(h.requests[0].request.speedKmh, 18);
+  assert.deepEqual(h.requests[0].request.avoid, ["regional"]);
+});
