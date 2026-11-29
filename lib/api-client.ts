@@ -3,6 +3,7 @@
 import {
   compareQuery,
   departuresQuery,
+  formatLatLon,
   geocodeQuery,
   planQuery,
   type ApiError,
@@ -22,6 +23,7 @@ import {
   type OtherTrainsResponse,
   type PlanRequest,
   type PlanResponse,
+  type ReverseGeocodeResponse,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
 import { OTHER_TRAINS_FROM_MS, otherTrainsAsker, wantsOtherTrains } from "./other-trains";
@@ -75,6 +77,16 @@ async function timedJson<T>(url: string, waitMs: number, signal?: AbortSignal): 
 export async function geocode(req: GeocodeRequest, signal?: AbortSignal): Promise<GeocodeResponse> {
   if (USE_MOCK) return mockGeocode(req.q);
   return requestJson<GeocodeResponse>(`/api/geocode?${geocodeQuery(req)}`, { signal });
+}
+
+/** How long the export waits for one street address before using the trip's name. */
+const REVERSE_GEOCODE_WAIT_MS = 8_000;
+
+/** The street address nearest a point, for the CSV export (lib/trip-addresses.ts); null when none is known. Rejects on failure. */
+export async function reverseGeocode(at: LatLon): Promise<string | null> {
+  if (USE_MOCK) return null;
+  const res = await timedJson<Partial<ReverseGeocodeResponse>>(`/api/reverse-geocode?at=${formatLatLon(at)}`, REVERSE_GEOCODE_WAIT_MS);
+  return typeof res?.address === "string" && res.address.length > 0 && res.address.length <= 200 ? res.address : null;
 }
 
 export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {

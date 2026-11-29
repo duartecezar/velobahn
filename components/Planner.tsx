@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bikeRoute, compareWithoutBike, plan, trainStatus } from "@/lib/api-client";
+import { placeAddress } from "@/lib/address";
+import { bikeRoute, compareWithoutBike, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
@@ -551,6 +552,37 @@ export function Planner() {
     saveTrip();
     setPausedAt(logRef.current.pausedAt ?? null);
   }
+
+  // The street address of each end, for the CSV export: from the place's own data (a saved or
+  // searched address), else one reverse geocode of its point ("Your location", a station). A
+  // failure leaves it to the export (lib/trip-addresses.ts).
+  useEffect(() => {
+    const log = logRef.current;
+    const current = tripRef.current;
+    if (!trip || !log || !current) return;
+    const ends = [
+      { field: "fromAddress", place: current.from, leg: current.itinerary.legs[0]?.from },
+      { field: "toAddress", place: current.to, leg: current.itinerary.legs.at(-1)?.to },
+    ] as const;
+    for (const { field, place, leg } of ends) {
+      if (logRef.current?.[field] !== undefined) continue;
+      const own = isHere(place) ? null : placeAddress(findByPlace(loadSavedPlaces(), place.id)?.place ?? place);
+      if (own) {
+        logRef.current = { ...logRef.current!, [field]: own };
+        saveTrip();
+        continue;
+      }
+      const at = isLocated(place) ? place : leg;
+      if (!at) continue;
+      void reverseGeocode({ lat: at.lat, lon: at.lon })
+        .then((address) => {
+          if (!address || logRef.current?.startedAt !== log.startedAt) return;
+          logRef.current = { ...logRef.current, [field]: address };
+          saveTrip();
+        })
+        .catch(() => {});
+    }
+  }, [trip]);
 
   /** The trip is over: by arriving, or by End. Worth keeping, it goes into the history. */
   function finishTrip(arrived: boolean) {

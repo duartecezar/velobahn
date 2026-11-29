@@ -2,22 +2,27 @@
 
 import { Sheet } from "./Sheet";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { reverseGeocode } from "@/lib/api-client";
 import { formatClock } from "@/lib/format";
 import {
   formatKm,
   formatMinutes,
   loadHistory,
   markWork,
+  markWorkAll,
   monthStart,
   movingMin,
   storeHistory,
   totalsSince,
   weekStart,
+  withAddresses,
   type Totals,
   type TripRecord,
 } from "@/lib/history";
-import { EXPORT_PERIODS, tripsCsv, type ExportPeriod } from "@/lib/trips-csv";
+import { allSaved, loadSavedPlaces } from "@/lib/saved-places";
+import { findAddresses, type Found } from "@/lib/trip-addresses";
+import { EXPORT_PERIODS, tripsCsv, tripsInPeriod, type ExportPeriod } from "@/lib/trips-csv";
 import { shareOrDownload } from "@/lib/share-csv";
 import { SwipeRow, type Asking } from "./SavedPlacesSheet";
 import { TrackThumb } from "./TrackThumb";
@@ -55,12 +60,48 @@ function TotalsCard({ title, totals }: { title: string; totals: Totals }) {
   );
 }
 
-/** Export CSV: which period and which trips, then the file, made here on the phone. */
-function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () => void }) {
+/**
+ * Export CSV: a period, its trips to mark as work trips or not (saved on the trips, as the switch
+ * in a trip's detail), which trips, then the file, made here on the phone. Street addresses still
+ * missing for the period's trips are found first (lib/trip-addresses.ts).
+ */
+function ExportPanel({
+  records,
+  onWork,
+  onAddresses,
+  onClose,
+}: {
+  records: TripRecord[];
+  onWork: (ids: ReadonlySet<string>, work: boolean) => void;
+  onAddresses: (found: ReadonlyMap<string, Found>) => void;
+  onClose: () => void;
+}) {
   const [period, setPeriod] = useState<ExportPeriod>("this-month");
   const [workOnly, setWorkOnly] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [finding, setFinding] = useState<{ done: number; of: number } | null>(null);
+  const saved = useMemo(() => allSaved(loadSavedPlaces()), []);
+  const trips = tripsInPeriod(records, period, Date.now());
+  const latest = useRef({ trips, onAddresses });
+  latest.current = { trips, onAddresses };
+
+  // Before Export, not on it: sharing a file must follow the tap at once, with no wait in between.
+  useEffect(() => {
+    let stopped = false;
+    void findAddresses(latest.current.trips, saved, reverseGeocode, (done, of) => {
+      if (!stopped) setFinding(of > 0 && done < of ? { done, of } : null);
+    }).then((found) => {
+      if (stopped) return;
+      setFinding(null);
+      if (found.size > 0) latest.current.onAddresses(found);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [period, saved]);
+
+  const work = trips.filter((t) => t.work === true).length;
   return (
     <section className="history-export" aria-label="Export CSV">
       <label className="sheet-field">
@@ -79,6 +120,45 @@ function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () 
           ))}
         </select>
       </label>
+      {trips.length > 0 && (
+        <div className="export-trips">
+          <div className="export-trips-head">
+            <span className="muted small">
+              {trips.length} {trips.length === 1 ? "trip" : "trips"} · {work} work
+            </span>
+            <button type="button" className="link" onClick={() => onWork(new Set(trips.map((t) => t.id)), true)}>
+              All work
+            </button>
+            <button type="button" className="link" onClick={() => onWork(new Set(trips.map((t) => t.id)), false)}>
+              None
+            </button>
+          </div>
+          <ul>
+            {trips.map((trip) => (
+              <li key={trip.id}>
+                <label className="export-trip">
+                  <input
+                    type="checkbox"
+                    checked={trip.work === true}
+                    onChange={(e) => onWork(new Set([trip.id]), e.target.checked)}
+                    aria-label={`Work trip: ${day(trip.startedAt)}, ${trip.from} to ${trip.to}`}
+                  />
+                  <span className="export-trip-text">
+                    <span>
+                      <b>{day(trip.startedAt)}</b>
+                      <span className="muted"> · {formatClock(trip.startedAt)}</span>
+                    </span>
+                    <span className="history-where">
+                      {trip.from} → {trip.to}
+                    </span>
+                  </span>
+                  <span className="muted small">{formatKm(trip.bikeM + trip.transitM)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <label className="sheet-field">
         Trips
         <select
@@ -92,6 +172,10 @@ function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () 
           <option value="work">Work trips only</option>
         </select>
       </label>
+      <p className="muted small">
+        From and To are street addresses; the names of your saved places go to Notes. For a trip without its addresses, the start and end
+        of its way are sent once to find them, and the addresses are kept with the trip on this device.
+      </p>
       <div className="history-export-actions">
         <button type="button" className="link" onClick={onClose}>
           Cancel
@@ -99,9 +183,9 @@ function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () 
         <button
           type="button"
           className="history-open"
-          disabled={busy}
+          disabled={busy || finding !== null}
           onClick={() => {
-            const csv = tripsCsv(records, { period, workOnly, nowMs: Date.now() });
+            const csv = tripsCsv(records, { period, workOnly, nowMs: Date.now(), savedNames: new Set(saved.map((e) => e.name)) });
             if (!csv) {
               setNote(workOnly ? "No work trips in this period." : "No trips in this period.");
               return;
@@ -116,7 +200,7 @@ function ExportPanel({ records, onClose }: { records: TripRecord[]; onClose: () 
               .finally(() => setBusy(false));
           }}
         >
-          Export
+          {finding ? `Finding addresses… ${finding.done}/${finding.of}` : "Export"}
         </button>
       </div>
       {note && (
@@ -256,7 +340,12 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
             </div>
             {records.length > 0 &&
               (exporting ? (
-                <ExportPanel records={records} onClose={() => setExporting(false)} />
+                <ExportPanel
+                  records={records}
+                  onWork={(ids, work) => update(markWorkAll(records, ids, work))}
+                  onAddresses={(found) => setRecords((current) => storeHistory(withAddresses(current, found)))}
+                  onClose={() => setExporting(false)}
+                />
               ) : (
                 <button type="button" className="history-open history-export-open" onClick={() => setExporting(true)}>
                   Export CSV
@@ -313,8 +402,9 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
               </button>
             )}
             <p className="muted small">
-              Kept only on this device, with the way each trip took, and never sent anywhere: an exported file is made here, and goes only
-              where you send it. Tap a trip for its map; swipe it left to delete it.
+              Kept only on this device, with the way each trip took, and never sent anywhere, except a trip&apos;s start and end, once, to find
+              their street addresses for the CSV. An exported file is made here, and goes only where you send it. Tap a trip for its map;
+              swipe it left to delete it.
             </p>
           </>
         )}

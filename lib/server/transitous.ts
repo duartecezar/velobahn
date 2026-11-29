@@ -14,11 +14,13 @@ import type {
   PlaceKind,
   PlanRequest,
   PlanResponse,
+  ReverseGeocodeResponse,
   TransitStop,
 } from "@/lib/contract";
 import { cleanTrack } from "@/lib/platform";
 import { STATION_DEPARTURES, STATION_MODES, STATION_RADIUS_M, stationBoard, toDepartures } from "@/lib/departures";
-import { withoutBacktracks, type LonLat } from "@/lib/geo";
+import { formatAddress } from "@/lib/address";
+import { distanceM, withoutBacktracks, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
 import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
@@ -177,8 +179,15 @@ function mapMatch(match: MotisMatch): Place | null {
   const local = areas
     .filter((area) => area.adminLevel > (city?.adminLevel ?? 2) && area.name !== city?.name)
     .sort((a, b) => b.adminLevel - a.adminLevel)[0];
-  const cityPart = [typeof match.zip === "string" ? match.zip : undefined, city?.name].filter(Boolean).join(" ");
+  const zip = typeof match.zip === "string" ? match.zip : undefined;
+  const cityPart = [zip, city?.name].filter(Boolean).join(" ");
   const detail = [local?.name, cityPart].filter(Boolean).join(", ");
+  const address = formatAddress({
+    street: typeof match.street === "string" ? match.street : undefined,
+    houseNumber: typeof match.houseNumber === "string" ? match.houseNumber : undefined,
+    zip,
+    city: city?.name,
+  });
 
   return {
     // Address matches come back with an empty id.
@@ -186,6 +195,7 @@ function mapMatch(match: MotisMatch): Place | null {
     kind,
     name: kind === "address" && addressName ? addressName : match.name,
     ...(detail ? { detail } : {}),
+    ...(address ? { address } : {}),
     lat: match.lat,
     lon: match.lon,
   };
@@ -225,6 +235,28 @@ export async function geocode(text: string, near?: LatLon): Promise<GeocodeRespo
       .filter((place): place is Place => place !== null)
       .filter((place, i, all) => all.findIndex((p) => p.name === place.name && p.detail === place.detail) === i),
   };
+  setCached(key, response, GEOCODE_TTL_MS);
+  return response;
+}
+
+/**
+ * The street address nearest a point, for the CSV export: one reverse geocode, counted with address
+ * search (its 1000 a day), and kept for a day per point to about 10 m.
+ */
+export async function reverseGeocode(at: LatLon): Promise<ReverseGeocodeResponse> {
+  const key = `reverse:${rounded(at.lat, 4)},${rounded(at.lon, 4)}`;
+  const cached = getCached<ReverseGeocodeResponse>(key);
+  if (cached) return cached;
+  const params = new URLSearchParams({ place: `${at.lat},${at.lon}`, type: "ADDRESS" });
+  const raw = await fetchJson(`/api/v1/reverse-geocode?${params}`, "geocode");
+  if (!Array.isArray(raw)) {
+    throw new TransitousError("upstream_error", "Transitous returned an invalid reverse geocode response", 502);
+  }
+  const nearest = raw
+    .map((match) => mapMatch(match as MotisMatch))
+    .filter((place): place is Place => place?.address !== undefined)
+    .sort((a, b) => distanceM([a.lon, a.lat], [at.lon, at.lat]) - distanceM([b.lon, b.lat], [at.lon, at.lat]))[0];
+  const response: ReverseGeocodeResponse = { address: nearest?.address ?? null };
   setCached(key, response, GEOCODE_TTL_MS);
   return response;
 }
