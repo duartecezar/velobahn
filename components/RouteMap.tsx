@@ -2,7 +2,7 @@
 
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import type { Itinerary, LatLon, Place, StationCheck } from "@/lib/contract";
+import type { ElevatorOut, Itinerary, LatLon, Place, StationCheck } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
@@ -161,6 +161,8 @@ interface Props {
   focusLeg?: { legIndex: number; count: number } | null;
   /** Stations of the route with stairs only, in the elevator mode (lib/elevator-mode.ts): a stairs chip each. */
   stairs?: StationCheck[];
+  /** Elevators out of service now at the route's stations (DB FaSta, lib/elevator-mode.ts): a crossed-out chip each. */
+  elevatorsOut?: ElevatorOut[];
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -227,6 +229,7 @@ export function RouteMap({
   me,
   focusLeg,
   stairs = [],
+  elevatorsOut = [],
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -234,6 +237,7 @@ export function RouteMap({
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const elevatorMarkersRef = useRef<maplibregl.Marker[]>([]);
   const stairsMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const outMarkersRef = useRef<maplibregl.Marker[]>([]);
   // The route the camera last fitted: one moved to its station elevators is the same route.
   const fittedRef = useRef("");
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -563,17 +567,30 @@ export function RouteMap({
     elevatorMarkersRef.current.forEach((m) => m.remove());
     elevatorMarkersRef.current = (itinerary?.legs ?? []).flatMap((leg) => {
       if (!leg.elevator) return [];
+      const { elevator } = leg;
+      if (elevator.outOfService) return [outMarker(map, elevator, elevator.platform)];
       const el = document.createElement("div");
       el.className = "elevator-marker";
       el.innerHTML = ELEVATOR_SVG;
-      const label = leg.elevator.platform ? `Elevator, platform ${leg.elevator.platform}` : "Elevator";
+      const label = elevator.platform ? `Elevator, platform ${elevator.platform}` : "Elevator";
       el.setAttribute("role", "img");
       el.setAttribute("aria-label", label);
       el.title = label;
-      return [new maplibregl.Marker({ element: el }).setLngLat([leg.elevator.lon, leg.elevator.lat]).addTo(map)];
+      return [new maplibregl.Marker({ element: el }).setLngLat([elevator.lon, elevator.lat]).addTo(map)];
     });
     placeElevators(map, elevatorMarkersRef.current);
   }, [itinerary]);
+
+  // Elevators out of service at the route's stations (Required or Preferred): the elevator chip, crossed out.
+  const outKey = elevatorsOut.map((e) => `${e.lat},${e.lon}:${e.status ?? ""}`).join("|");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    outMarkersRef.current.forEach((m) => m.remove());
+    outMarkersRef.current = elevatorsOut.map((e) => outMarker(map, e));
+    placeElevators(map, outMarkersRef.current);
+    // The elevators, not the array: a new array with the same elevators keeps its chips.
+  }, [outKey]);
 
   // The same chip, with steps, at each station of the route with stairs only (Required or Preferred).
   const stairsKey = stairs.map((s) => `${s.lat},${s.lon}`).join("|");
@@ -599,7 +616,7 @@ export function RouteMap({
     const map = mapRef.current;
     if (!map) return;
     let last = 0;
-    const place = () => placeElevators(map, [...elevatorMarkersRef.current, ...stairsMarkersRef.current]);
+    const place = () => placeElevators(map, [...elevatorMarkersRef.current, ...stairsMarkersRef.current, ...outMarkersRef.current]);
     // While following the rider the map moves every frame: a few times a second is enough.
     const onMove = () => {
       const now = performance.now();
@@ -747,6 +764,30 @@ export function RouteMap({
 }
 
 /** Each elevator chip shown from zoom 16, unless a station sign is drawn where it would be. */
+/**
+ * An elevator out of service now (DB FaSta): the elevator chip with a red cross, under the same
+ * zoom and sign rules. A tap says so, with what DB says about it when anything.
+ */
+function outMarker(map: maplibregl.Map, elevator: ElevatorOut, platform?: string): maplibregl.Marker {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "elevator-marker out";
+  el.innerHTML = `${ELEVATOR_SVG}<span class="out-cross" aria-hidden="true">❌</span>`;
+  const label = `Elevator out of service${platform ? `, platform ${platform}` : ""}`;
+  el.setAttribute("aria-label", label);
+  el.title = label;
+  const at: [number, number] = [elevator.lon, elevator.lat];
+  el.addEventListener("click", (event) => {
+    // The map's own taps (a place, another route) stay out of it.
+    event.stopPropagation();
+    new maplibregl.Popup({ closeButton: false, offset: 14, className: "elevator-popup", maxWidth: "240px" })
+      .setLngLat(at)
+      .setText(elevator.status ? `Out of service: ${elevator.status}` : "Out of service")
+      .addTo(map);
+  });
+  return new maplibregl.Marker({ element: el }).setLngLat(at).addTo(map);
+}
+
 function placeElevators(map: maplibregl.Map, markers: maplibregl.Marker[]) {
   if (markers.length === 0) return;
   const close = map.getZoom() >= ELEVATOR_MIN_ZOOM;

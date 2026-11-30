@@ -173,6 +173,16 @@ export interface Elevator extends LatLon {
   platform?: string;
   /** The street it opens onto. */
   street?: string;
+  /** Out of service now, by DB FaSta (v0.5.2): every elevator to its platform is; else the leg goes to one that works. */
+  outOfService?: true;
+  /** What DB says about it when out of service ("Wartungsarbeiten", …). */
+  status?: string;
+}
+
+/** A station elevator DB FaSta reports out of service now (lib/elevator-status.ts). */
+export interface ElevatorOut extends LatLon {
+  /** What DB says about it, when anything. */
+  status?: string;
 }
 
 export interface Itinerary {
@@ -213,6 +223,31 @@ export interface StationCheck extends LatLon {
   /** The platform (track) that decides, when known. */
   platform?: string;
   access: PlatformAccess;
+  /**
+   * Every elevator to that platform is out of service now (DB FaSta, v0.5.2): `access` is then
+   * "stairs", and these are the elevators, for the map. Absent when one works, or nothing is known.
+   */
+  outOfService?: ElevatorOut[];
+}
+
+/** One leg of a route as a trip's elevator check sends it (POST /api/elevator-status): enough to find its platforms. */
+export interface StationLeg {
+  mode: LegMode;
+  transitMode?: TransitMode;
+  from: LegPlace;
+  to: LegPlace;
+}
+
+export interface ElevatorStatusRequest {
+  /** What is left of the route, from the train the rider waits for or is on. */
+  legs: StationLeg[];
+}
+
+export interface ElevatorStatusResponse {
+  /** Whether DB FaSta answered: false means nothing is known now, and nothing should change. */
+  live: boolean;
+  /** The legs' stations as a route search gives them (Itinerary.stations), with FaSta's states. */
+  stations: StationCheck[];
 }
 
 export interface PlanResponse {

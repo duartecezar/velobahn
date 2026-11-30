@@ -3,9 +3,12 @@
 // data comes from OpenStreetMap (scripts/build-elevators.mjs): the elevators from the street, and
 // the train platforms each one serves. The platform of a train is found by its track, else as the
 // platform its stop lies on: Transitous puts a stop within a few metres of its platform. This file
-// is the part without the data file, so the tests can give it their own.
+// is the part without the data file, so the tests can give it their own. v0.5.2: with what DB FaSta
+// says right now (lib/elevator-status.ts), a leg goes to an elevator that works, and a platform whose
+// every elevator is out of service is taken as one with stairs only.
 
-import type { Elevator, Itinerary, Leg, LegPlace, PlatformAccess, StationCheck } from "./contract";
+import type { Elevator, ElevatorOut, Itinerary, Leg, LegPlace, PlatformAccess, StationCheck } from "./contract";
+import type { ElevatorStates } from "./elevator-status";
 import { cumulativeDistances, distanceM, projectOnLine, type LonLat } from "./geo";
 
 /** [lon, lat, level, ref, wheelchair, street, station]; null when unknown. */
@@ -84,29 +87,82 @@ export function platformOf(data: ElevatorData, stop: LegPlace, transitMode: stri
   return near[0] && near[0].d <= ON_PLATFORM_M ? near[0].i : null;
 }
 
+const isOut = (states: ElevatorStates | undefined, elevator: number) => states?.get(elevator)?.state === "INACTIVE";
+
+/** An elevator this close to a platform's outline, at its level, stands on it (most are inside it). */
+const ELEVATOR_ON_PLATFORM_M = 12;
+/** Else this close, as scripts/build-elevators.mjs links an elevator to a platform. */
+const SERVES_M = 40;
+
+/**
+ * The elevators that reach the platform itself: of those taking a bike there (row[4]), the ones on
+ * it, else near it, else all of them. In a big station every street elevator is linked to every
+ * platform through the hall (Ostkreuz: 12 to each); the ones on the platform are the ones it hangs on.
+ */
+export function platformElevators(data: ElevatorData, platform: number): number[] {
+  const [, , level, outline, served] = data.platforms[platform];
+  const levelOk = (e: number) => {
+    const tag = data.elevators[e][2];
+    return tag === null || level === null || tag.split(";").map(Number).includes(level);
+  };
+  const off = new Map(served.map((e) => [e, shapeDistM([data.elevators[e][0], data.elevators[e][1]], outline)]));
+  for (const within of [ELEVATOR_ON_PLATFORM_M, SERVES_M]) {
+    const on = served.filter((e) => off.get(e)! <= within && levelOk(e));
+    if (on.length > 0) return on;
+  }
+  return served;
+}
+
+/**
+ * The elevators to a platform when FaSta says every one on it is out of service now; null when one
+ * works, FaSta doesn't know one (unknown is never taken as out), or the platform has none.
+ */
+export function platformOut(data: ElevatorData, platform: number | null, states?: ElevatorStates): ElevatorOut[] | null {
+  if (!states || platform === null || data.platforms[platform][4].length === 0) return null;
+  const on = platformElevators(data, platform);
+  if (!on.every((e) => isOut(states, e))) return null;
+  return on.map((e) => {
+    const status = states.get(e)?.status;
+    return { lat: data.elevators[e][1], lon: data.elevators[e][0], ...(status ? { status } : {}) };
+  });
+}
+
 /**
  * The elevator for a bike leg meeting a train at `stop`: of those serving the train's platform,
  * the one nearest the leg's way (so the ride doesn't go round the station); without a platform,
  * the elevator nearest the leg's end at the station. Null when OpenStreetMap has none there.
+ * One out of service now (FaSta) is chosen only when every one to the platform is, and says so.
  */
-export function elevatorFor(data: ElevatorData, stop: LegPlace, transitMode: string, approach: LonLat[]): Elevator | null {
+export function elevatorFor(
+  data: ElevatorData,
+  stop: LegPlace,
+  transitMode: string,
+  approach: LonLat[],
+  states?: ElevatorStates,
+): Elevator | null {
   if (!GROUP[transitMode]) return null;
   const platform = platformOf(data, stop, transitMode);
   const at: LonLat = [stop.lon, stop.lat];
   const along = cumulativeDistances(approach);
-  const offRide = (row: ElevatorRow) => (approach.length > 0 ? projectOnLine(approach, along, [row[0], row[1]]).offsetM : 0);
-  let chosen: ElevatorRow | undefined;
+  const row = (e: number) => data.elevators[e];
+  const offRide = (e: number) => (approach.length > 0 ? projectOnLine(approach, along, [row(e)[0], row(e)[1]]).offsetM : 0);
+  const fromStop = (e: number) => distanceM([row(e)[0], row(e)[1]], at);
+  let index: number | undefined;
   if (platform !== null && data.platforms[platform][4].length > 0) {
-    chosen = data.platforms[platform][4]
-      .map((i) => data.elevators[i])
-      .sort((a, b) => offRide(a) - offRide(b) || distanceM([a[0], a[1]], at) - distanceM([b[0], b[1]], at))[0];
+    // Every one on the platform out of service: the nearest of those, said so. Else one that works.
+    const served = platformOut(data, platform, states) ? platformElevators(data, platform) : data.platforms[platform][4];
+    const working = served.filter((e) => !isOut(states, e));
+    index = [...(working.length > 0 ? working : served)].sort((a, b) => offRide(a) - offRide(b) || fromStop(a) - fromStop(b))[0];
   } else {
-    chosen = data.elevators
-      .map((row) => ({ row, d: distanceM([row[0], row[1]], at) }))
+    index = data.elevators
+      .map((_, e) => ({ e, d: fromStop(e) }))
       .filter(({ d }) => d <= NEAREST_M)
-      .sort((a, b) => a.d - b.d)[0]?.row;
+      .sort((a, b) => a.d - b.d)[0]?.e;
   }
-  if (!chosen) return null;
+  if (index === undefined) return null;
+  const chosen = row(index);
+  const out = isOut(states, index);
+  const status = out ? states!.get(index)!.status : undefined;
   const tracks = platform !== null ? data.platforms[platform][1] : "";
   const track = stop.track ?? stop.scheduledTrack;
   const name = track && (!tracks || tracks.split(";").includes(track)) ? track : tracks.split(";").filter(Boolean).join("/");
@@ -115,6 +171,8 @@ export function elevatorFor(data: ElevatorData, stop: LegPlace, transitMode: str
     lon: chosen[0],
     ...(platform !== null && name ? { platform: name } : {}),
     ...(chosen[5] ? { street: chosen[5] } : {}),
+    ...(out ? { outOfService: true as const } : {}),
+    ...(status ? { status } : {}),
   };
 }
 
@@ -123,7 +181,7 @@ export function elevatorFor(data: ElevatorData, stop: LegPlace, transitMode: str
  * starting there after it. Not between two trains (a change of trains stays as it is), nor at
  * trams, buses or stations without one in OpenStreetMap.
  */
-export function withElevators(itinerary: Itinerary, data: ElevatorData): Itinerary {
+export function withElevators(itinerary: Itinerary, data: ElevatorData, states?: ElevatorStates): Itinerary {
   let changed = false;
   const legs = itinerary.legs.map((leg, i) => {
     if (leg.mode !== "BIKE") return leg;
@@ -133,7 +191,7 @@ export function withElevators(itinerary: Itinerary, data: ElevatorData): Itinera
     const train = after?.mode === "TRANSIT" ? after : before?.mode === "TRANSIT" ? before : null;
     if (!train || !hasElevators(train)) return leg;
     const stop = train === after ? train.from : train.to;
-    const elevator = elevatorFor(data, stop, train.transitMode!, leg.geometry);
+    const elevator = elevatorFor(data, stop, train.transitMode!, leg.geometry, states);
     if (!elevator) return leg;
     changed = true;
     return { ...leg, elevator };
@@ -178,15 +236,26 @@ function linked(data: ElevatorData, a: number, b: number): boolean {
  * boarding and getting off each S-Bahn, U-Bahn and regional train, and each change between two of
  * them in one station, counted once. A change needs both platforms reachable from the street, or an
  * elevator linking them; on the same platform (across it) nothing. Trams, buses and ferries are at
- * street level and not counted; neither are their stops at a change.
+ * street level and not counted; neither are their stops at a change. With FaSta's states, a platform
+ * whose every street elevator is out of service now counts as stairs only, with those elevators.
  */
-export function stationChecks(itinerary: Itinerary, data: ElevatorData): StationCheck[] {
+export function stationChecks(itinerary: Itinerary, data: ElevatorData, states?: ElevatorStates): StationCheck[] {
   const checks: StationCheck[] = [];
   const legs = itinerary.legs;
   const check = (kind: StationCheck["kind"], stop: LegPlace, train: Leg): Found => {
     const index = platformOf(data, stop, train.transitMode!);
     const platform = trackOf(data, index, stop);
-    return { kind, station: stop.name, lat: stop.lat, lon: stop.lon, ...(platform ? { platform } : {}), access: accessOf(data, index), index };
+    const out = platformOut(data, index, states);
+    return {
+      kind,
+      station: stop.name,
+      lat: stop.lat,
+      lon: stop.lon,
+      ...(platform ? { platform } : {}),
+      access: out ? "stairs" : accessOf(data, index),
+      ...(out ? { outOfService: out } : {}),
+      index,
+    };
   };
   type Found = StationCheck & { index: number | null; leg?: Leg };
   const strip = ({ index: _index, leg: _leg, ...c }: Found): StationCheck => c;
@@ -213,6 +282,7 @@ export function stationChecks(itinerary: Itinerary, data: ElevatorData): Station
         lon: leg.from.lon,
         ...(decides.platform ? { platform: decides.platform } : {}),
         access,
+        ...(access === "stairs" && decides.outOfService ? { outOfService: decides.outOfService } : {}),
       });
     } else {
       if (pending) checks.push(strip(pending));
@@ -225,7 +295,7 @@ export function stationChecks(itinerary: Itinerary, data: ElevatorData): Station
 }
 
 /** The route with its station checks, when it has a train that needs one. */
-export function withStationChecks(itinerary: Itinerary, data: ElevatorData): Itinerary {
-  const stations = stationChecks(itinerary, data);
+export function withStationChecks(itinerary: Itinerary, data: ElevatorData, states?: ElevatorStates): Itinerary {
+  const stations = stationChecks(itinerary, data, states);
   return stations.length > 0 ? { ...itinerary, stations } : itinerary;
 }

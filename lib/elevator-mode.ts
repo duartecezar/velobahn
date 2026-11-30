@@ -1,10 +1,11 @@
 // The elevator modes (docs/decisions.md P6, T3 step 4; v0.5.0): which routes a rider is offered,
 // in what order, and what each says about its stations. The stations come with each route from our
-// server (lib/elevators.ts, stationChecks), from OpenStreetMap; whether an elevator works today
-// (DB FaSta) comes later. Required drops a route through a station with stairs only, Preferred moves
-// it down, Doesn't matter checks nothing. Unknown never drops a route. No network here.
+// server (lib/elevators.ts, stationChecks), from OpenStreetMap, and since v0.5.2 whether its
+// elevators work now (DB FaSta): a platform whose every elevator is out of service comes as stairs
+// only, with those elevators. Required drops a route through a station with stairs only, Preferred
+// moves it down, Doesn't matter checks nothing. Unknown never drops a route. No network here.
 
-import type { Itinerary, PlanResponse, StationCheck } from "./contract";
+import type { ElevatorOut, Itinerary, Leg, PlanResponse, StationCheck, StationLeg } from "./contract";
 import { rankProfiles, sameOption, TRAINS_UNDER_BIKE, withoutShortHops, type Profile } from "./profiles";
 import type { ElevatorMode } from "./settings";
 
@@ -117,17 +118,26 @@ export interface ElevatorLine {
   text: string;
   /** A station with stairs only: red in Required, a warning in Preferred; unknown: a quiet note. */
   level: "error" | "warn" | "note";
+  /** Stairs only because every elevator there is out of service now (DB FaSta). */
+  out?: true;
 }
+
+/** "⚠️ Elevator out of service at X (Platform 2)": the elevators there don't work now (DB FaSta). */
+export const outOfServiceText = (s: StationCheck) => `⚠️ Elevator out of service at ${where(s)}`;
 
 /**
  * What a route says about its stations in the mode: "⚠️ No elevator at X (Platform 2)" in Required,
- * "⚠️ Stairs at X" in Preferred, "Elevator unknown at X" in both. Never the escalator: bikes are
- * banned on the S-Bahn's (docs/decisions.md §7). Nothing in Doesn't matter.
+ * "⚠️ Stairs at X" in Preferred, "⚠️ Elevator out of service at X" in both when DB says so, and
+ * "Elevator unknown at X". Never the escalator: bikes are banned on the S-Bahn's (docs/decisions.md
+ * §7). Nothing in Doesn't matter.
  */
 export function elevatorLines(it: Itinerary, mode: ElevatorMode): ElevatorLine[] {
   if (mode === "any") return [];
+  const level = mode === "required" ? "error" : "warn";
   const lines: ElevatorLine[] = stairs(it).map((s) =>
-    mode === "required" ? { text: `⚠️ No elevator at ${where(s)}`, level: "error" } : { text: `⚠️ Stairs at ${where(s)}`, level: "warn" },
+    s.outOfService
+      ? { text: outOfServiceText(s), level, out: true }
+      : { text: mode === "required" ? `⚠️ No elevator at ${where(s)}` : `⚠️ Stairs at ${where(s)}`, level },
   );
   const unknown = (it.stations ?? []).filter((s) => s.access === "unknown");
   for (const s of unknown) lines.push({ text: `Elevator unknown at ${where(s)}`, level: "note" });
@@ -136,5 +146,42 @@ export function elevatorLines(it: Itinerary, mode: ElevatorMode): ElevatorLine[]
 
 /** The stations with stairs only, for the map's stairs chips; none in Doesn't matter. */
 export function stairsStations(it: Itinerary | null | undefined, mode: ElevatorMode): StationCheck[] {
-  return it && mode !== "any" ? stairs(it) : [];
+  return it && mode !== "any" ? stairs(it).filter((s) => !s.outOfService) : [];
+}
+
+/**
+ * The elevators out of service at the route's stations, for the map's crossed-out chips, each once;
+ * none in Doesn't matter. A bike leg's own elevator says so itself (Elevator.outOfService), in any mode.
+ */
+export function elevatorsOut(it: Itinerary | null | undefined, mode: ElevatorMode): ElevatorOut[] {
+  if (!it || mode === "any") return [];
+  const seen = new Set(it.legs.flatMap((l) => (l.elevator?.outOfService ? [`${l.elevator.lat},${l.elevator.lon}`] : [])));
+  return stairs(it).flatMap((s) =>
+    (s.outOfService ?? []).filter((e) => {
+      const key = `${e.lat},${e.lon}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }),
+  );
+}
+
+/** During a trip, waiting for a train or on it, the stations ahead are checked again this often (v0.5.2). */
+export const ELEVATOR_CHECK_MS = 5 * 60_000;
+
+/** What a trip's elevator check sends: the legs from the train waited for or ridden on, only what finds their platforms. */
+export function stationLegs(legs: Leg[], from: number): StationLeg[] {
+  return legs.slice(from).map((l) => ({ mode: l.mode, ...(l.transitMode ? { transitMode: l.transitMode } : {}), from: l.from, to: l.to }));
+}
+
+const stationKey = (s: StationCheck) => `${s.kind}:${s.station}:${s.platform ?? ""}`;
+
+/**
+ * The stations ahead whose elevators went out of service since the route was found: where the
+ * rider gets off or changes trains, every elevator there out now, and not already so in the route
+ * (that one was said at Start). The boarding station is where the rider already is.
+ */
+export function newlyOut(planned: StationCheck[] | undefined, now: StationCheck[]): StationCheck[] {
+  const before = new Set((planned ?? []).filter((s) => s.outOfService).map(stationKey));
+  return now.filter((s) => s.kind !== "board" && s.outOfService && !before.has(stationKey(s)));
 }

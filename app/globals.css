@@ -928,6 +928,30 @@ button.link {
   color: #b91c1c;
 }
 
+/* An elevator out of service now (DB FaSta): the same chip, with a small red cross on its corner. */
+.elevator-marker.out {
+  position: relative;
+  padding: 0;
+  border: 0;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.elevator-marker .out-cross {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.elevator-popup .maplibregl-popup-content {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #202124;
+}
+
 .start-marker {
   width: 16px;
   height: 16px;

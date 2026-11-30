@@ -28,6 +28,7 @@ import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 import { routeWithElevators } from "@/lib/server/elevators";
+import { elevatorStates } from "@/lib/server/fasta";
 import { routeWithFareZone } from "@/lib/server/fare-zones";
 import { avoidedModes, DEFAULT_SPEED_KMH, speedMps } from "@/lib/settings";
 
@@ -493,11 +494,10 @@ async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unfla
   const transit = Array.isArray(raw?.itineraries) ? raw.itineraries : [];
   const direct = Array.isArray(raw?.direct) ? raw.direct : [];
   try {
-    // Each bike leg meeting a train gets its station's street elevator, the route how a bike gets to
-    // each platform (lib/elevators.ts), and the farthest fare zone its trains reach (lib/fare-zones.ts).
+    // The farthest fare zone its trains reach (lib/fare-zones.ts). The elevators come after the
+    // cache (plan): whether one works changes within these 5 minutes.
     const itineraries = [...transit, ...direct]
       .map(mapItinerary)
-      .map(routeWithElevators)
       .map(routeWithFareZone)
       .sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
     setCached(key, itineraries, PLAN_TTL_MS);
@@ -508,11 +508,30 @@ async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unfla
 }
 
 /**
+ * The options from A to B, each bike leg meeting a train with its station's street elevator and the
+ * route with how a bike gets to each platform (lib/elevators.ts), by OpenStreetMap and, when DB
+ * FaSta answers, whether the elevators work now (lib/server/fasta.ts). FaSta is asked alongside
+ * Transitous, never for a ride without trains; without its answer, OpenStreetMap alone.
+ */
+export async function plan(request: PlanRequest): Promise<PlanResponse> {
+  const states = request.bikeOnly ? Promise.resolve(null) : elevatorStates().catch(() => null);
+  const response = await search(request);
+  const now = await states;
+  const withLifts = (list: Itinerary[]) => list.map((it) => routeWithElevators(it, now));
+  return {
+    ...response,
+    itineraries: withLifts(response.itineraries),
+    ...(response.leastCycling ? { leastCycling: withLifts(response.leastCycling) } : {}),
+    ...(response.bikesUnknown ? { bikesUnknown: withLifts(response.bikesUnknown) } : {}),
+  };
+}
+
+/**
  * The options from A to B. With `profiles`, a second call in parallel for Least cycling, with
  * short rides to and from the trains: one search doesn't always find it (docs/decisions.md P3).
  * That call failing, or over its own daily limit, only leaves Least cycling out.
  */
-export async function plan(request: PlanRequest): Promise<PlanResponse> {
+async function search(request: PlanRequest): Promise<PlanResponse> {
   const params = new URLSearchParams({
     fromPlace: `${rounded(request.from.lat, 6)},${rounded(request.from.lon, 6)}`,
     toPlace: `${rounded(request.to.lat, 6)},${rounded(request.to.lon, 6)}`,

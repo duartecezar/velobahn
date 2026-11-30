@@ -513,7 +513,7 @@ export function ItineraryList({
                 <span className="route-notes">
                   {stairs && (
                     <span className={elevators === "required" ? "route-note bad" : "route-note"} title={stationLines[0].text}>
-                      ⚠️ {elevators === "required" ? "No elevator" : "Stairs"}
+                      ⚠️ {stationLines.every((l) => l.level === "note" || l.out) ? "Elevator out of service" : elevators === "required" ? "No elevator" : "Stairs"}
                     </span>
                   )}
                   {zoneWarning(it, ticket) && (
