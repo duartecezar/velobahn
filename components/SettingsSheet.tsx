@@ -105,7 +105,7 @@ export function SettingsSheet({ settings, onChange, onClose }: { settings: Setti
             ))}
           </div>
           <p className="muted small">
-            {ELEVATOR_TEXT[settings.elevators]} Elevators come from OpenStreetMap; whether one works today isn&apos;t shown yet.
+            {ELEVATOR_TEXT[settings.elevators]} Elevators come from OpenStreetMap; whether one works now comes from DB, for S-Bahn and regional stations.
             {!settings.elevatorsByHand && ` Set for ${settings.bike === "ebike" ? "an e-bike" : "a normal bike"}.`}
           </p>
         </section>

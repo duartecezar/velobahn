@@ -2,14 +2,23 @@
 // handlers and effects (tests/component-harness.ts), the BVG answering with a given list of trains.
 import type { TestContext } from "node:test";
 import { ApiRequestError } from "../lib/api-client";
-import type { Itinerary, OtherTrain, Place } from "../lib/contract";
+import type { ElevatorOut, Itinerary, OtherTrain, Place, StationCheck, StationLeg } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
-import { DEFAULT_SETTINGS } from "../lib/settings";
+import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import { componentHarness } from "./component-harness";
 
 export function tripScreen(
   t: TestContext,
-  o: { itinerary: Itinerary; destination: Place; startMs: number; trains?: OtherTrain[]; plannedArrivalMs?: number },
+  o: {
+    itinerary: Itinerary;
+    destination: Place;
+    startMs: number;
+    trains?: OtherTrain[];
+    plannedArrivalMs?: number;
+    settings?: Settings;
+    /** Our server's elevator check (DB FaSta); none by default, as without keys. */
+    elevatorStatus?: (legs: StationLeg[]) => Promise<StationCheck[] | null>;
+  },
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
   let gps: PositionCallback = () => {};
@@ -30,16 +39,22 @@ export function tripScreen(
       plan: () => new Promise(() => {}),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
       trainStatus: () => Promise.resolve({ status: "running" }),
+      elevatorStatus: (legs: StationLeg[]) => {
+        liftChecks.push({ atMs: Date.now(), legs });
+        return o.elevatorStatus ? o.elevatorStatus(legs) : Promise.resolve(null);
+      },
     },
     "./ItineraryList": { ModeSign: () => null, trainName: () => "Train" },
     "./PlatformBadge": { PlatformBadge: () => null },
     "./ManeuverGlyph": { ManeuverGlyph: () => null },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
+  const liftChecks: { atMs: number; legs: StationLeg[] }[] = [];
+  const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
   const props = {
     itinerary: o.itinerary,
-    settings: DEFAULT_SETTINGS,
+    settings: o.settings ?? DEFAULT_SETTINGS,
     destination: o.destination,
     clock: {
       startedAt: o.startMs,
@@ -58,6 +73,9 @@ export function tripScreen(
     },
     onRecenter() {},
     onReroute() {},
+    onElevatorsOut(elevators: ElevatorOut[]) {
+      outOnMap.push(elevators);
+    },
     onPause() {
       props.clock = { ...props.clock, pausedAt: Date.now() };
     },
@@ -78,6 +96,8 @@ export function tripScreen(
   };
   return {
     arrived,
+    liftChecks,
+    outOnMap,
     ended: () => ended,
     async fix([lon, lat]: LonLat, accuracy = 15, speed: number | null = 0, takenAt = Date.now()) {
       gps({ timestamp: takenAt, coords: { longitude: lon, latitude: lat, accuracy, speed, heading: null } } as unknown as GeolocationPosition);

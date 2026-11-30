@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiRequestError, askOtherTrains, plan, trainStatus } from "@/lib/api-client";
-import type { Itinerary, Leg, OtherTrain, Place } from "@/lib/contract";
+import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus } from "@/lib/api-client";
+import type { ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
 import { distanceM, type LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
@@ -27,7 +27,7 @@ import {
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { FAR_TURN_M, maneuverDistance, maneuverOf, type Glyph } from "@/lib/maneuver";
 import { rerouteOption } from "@/lib/profiles";
-import { elevatorLines, rerouteOptions } from "@/lib/elevator-mode";
+import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOptions, stationLegs } from "@/lib/elevator-mode";
 import { nextShown, type Shown } from "@/lib/rider-position";
 import type { Settings } from "@/lib/settings";
 import { ticketNote } from "@/lib/bike-ticket";
@@ -118,6 +118,8 @@ interface Props {
   clock: TripClock;
   onPause: () => void;
   onResume: () => void;
+  /** Elevators out of service found on the way (DB FaSta), for the map; empty again with a new route. */
+  onElevatorsOut?: (elevators: ElevatorOut[]) => void;
 }
 
 /** iPhones only give compass readings after asking, and only from a tap. */
@@ -260,6 +262,7 @@ export function TripPanel({
   clock,
   onPause,
   onResume,
+  onElevatorsOut,
 }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
@@ -862,6 +865,36 @@ export function TripPanel({
   useEffect(() => {
     if (trainsWanted && !paused) askTrainsTo(trainsWanted, moment.kind === "waiting");
   }, [trainsWanted, now, paused]);
+  // Waiting for a train or on it, in Required or Preferred: the stations ahead checked again, at
+  // boarding and every 5 minutes (DB FaSta, through our server; v0.5.2). Never while paused, and
+  // never a new route by itself: a banner, and New route.
+  const [liftsOut, setLiftsOut] = useState<{ for: Itinerary; stations: StationCheck[] }>({ for: itinerary, stations: [] });
+  const outAhead = liftsOut.for === itinerary ? liftsOut.stations : [];
+  const liftTrain = !paused && settings.elevators !== "any" && (moment.kind === "waiting" || moment.kind === "on-train") ? moment.leg : null;
+  const liftsOnBoard = moment.kind === "on-train";
+  useEffect(() => {
+    if (!liftTrain) return;
+    let gone = false;
+    const check = async () => {
+      const route = latest.current.itinerary;
+      const from = route.legs.indexOf(liftTrain);
+      if (from < 0) return;
+      const stations = await elevatorStatus(stationLegs(route.legs, from));
+      if (gone || !stations || pausedRef.current || latest.current.itinerary !== route) return;
+      setLiftsOut({ for: route, stations: newlyOut(route.stations, stations) });
+    };
+    if (liftsOnBoard) void check();
+    const id = setInterval(() => void check(), ELEVATOR_CHECK_MS);
+    return () => {
+      gone = true;
+      clearInterval(id);
+    };
+  }, [liftTrain, liftsOnBoard]);
+  const outKey = outAhead.map((s) => `${s.kind}:${s.station}`).join("|");
+  useEffect(() => {
+    onElevatorsOut?.(outAhead.flatMap((s) => s.outOfService ?? []));
+  }, [outKey]);
+
   // At the station the next train is the one to take: no "You missed", no New route.
   const missed = moment.kind === "waiting" ? undefined : arrival?.missed;
   useEffect(() => {
@@ -975,6 +1008,11 @@ export function TripPanel({
             </p>
           )}
           {missedNote && <p className="trip-note warn">{missedNote}</p>}
+          {outAhead.map((s) => (
+            <p key={`${s.kind}:${s.station}`} className="trip-note warn">
+              {outOfServiceText(s)}
+            </p>
+          ))}
           {gpsError && <p className="trip-note warn">{gpsError}</p>}
           {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
           {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
@@ -1057,7 +1095,7 @@ export function TripPanel({
           </div>
         </div>
         <div className="trip-actions">
-          {!paused && (offRoute || missed || warnCancelled) && canReroute && (
+          {!paused && (offRoute || missed || warnCancelled || outAhead.length > 0) && canReroute && (
             <button
               type="button"
               className="pill"

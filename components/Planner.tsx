@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { placeAddress } from "@/lib/address";
 import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
-import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
+import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
-import { rankInMode, stairsStations } from "@/lib/elevator-mode";
+import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { loadFirstProfile, PROFILES, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
@@ -203,6 +203,8 @@ export function Planner() {
   const [openCard, setOpenCard] = useState<number | null>(null);
   const [center, setCenter] = useState<LatLon | undefined>(undefined);
   const [trip, setTrip] = useState(false);
+  // Elevators found out of service on the way (TripPanel's checks, DB FaSta), for the map.
+  const [outOnTrip, setOutOnTrip] = useState<ElevatorOut[]>([]);
   // When the trip was paused (the log keeps it, under TRIP_KEY); null while it runs.
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [following, setFollowing] = useState(true);
@@ -698,6 +700,7 @@ export function Planner() {
     storeTrip(null);
     setPausedAt(null);
     setTrip(false);
+    setOutOnTrip([]);
     setTripItinerary(null);
     setGps(null);
   }
@@ -890,7 +893,15 @@ export function Planner() {
             <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
               CC BY 4.0
             </a>
-            ).
+            ). Elevator status:{" "}
+            <a href="https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta" target="_blank" rel="noopener">
+              DB InfraGO (FaSta)
+            </a>
+            ,{" "}
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
+              CC BY 4.0
+            </a>
+            .
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
           {historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)} />}
@@ -916,6 +927,7 @@ export function Planner() {
         me={whereIAm}
         focusLeg={trip ? null : focusLeg}
         stairs={stairsStations(trip ? tripItinerary : selectedItinerary, settings.elevators)}
+        elevatorsOut={[...elevatorsOut(trip ? tripItinerary : selectedItinerary, settings.elevators), ...(trip ? outOnTrip : [])]}
       />
 
       {/* From the start: where the user is if location is already allowed (never asked for here), else central Berlin. */}
@@ -972,6 +984,7 @@ export function Planner() {
           wake={wake}
           onArrive={arrive}
           onEnd={endTrip}
+          onElevatorsOut={setOutOnTrip}
         />
       )}
     </div>

@@ -50,7 +50,7 @@ v0.4.4 (2026-11-30): still in the station 3 min after your train left, the trip 
 v0.4.5 (2026-11-30): a turn banner like Apple Maps' (a drawn junction, the distance, the street to take, "Then" for the turn right after), no "turn left/right" where the route only moves onto the cycle track, U-turns across a street's two carriageways said, train lines without zigzags at the stops, a small elevator chip that gives way to station signs, and a steadier position arrow.
 v0.5.0 (2026-11-30): Elevators in Settings (Required, Preferred, Doesn't matter; Required for an e-bike): routes through a station with stairs only are left out or moved down, with "⚠️ No elevator at …" or "⚠️ Stairs at …" on the card, a stairs chip on the map and a line at Start; from OpenStreetMap, live status to come.
 v0.5.1 (2026-11-30): review fixes for delayed GPS observations, short turns and U-turn crossings, nearby corners and fork hints, train bends at stops, heading without speed, and elevator ranking across short hops and fallback trains; existing profile rules and limits preserved.
-v0.5.2 (planned): live elevator status from DB FaSta for S-Bahn and regional stations; waiting for the owner's account and keys.
+v0.5.2 (2026-11-30): live elevator status from DB FaSta at S-Bahn and regional stations: an elevator out of service counts as stairs in Required and Preferred, says "⚠️ Elevator out of service at …" on the card and at Start, shows crossed out on the map, and is checked again on the way (at boarding and every 5 min), with New route offered.
 
 ## Running locally
 
@@ -64,7 +64,7 @@ npm run dev        # http://localhost:3000
 
 ## Deploying (Vercel)
 
-- Import the GitHub repository in Vercel; the Next.js defaults work as they are. No environment variables are needed.
+- Import the GitHub repository in Vercel; the Next.js defaults work as they are. Optional: `DB_CLIENT_ID` and `DB_API_KEY` (DB API Marketplace, FaSta) for live elevator status; without them the app uses OpenStreetMap's elevators alone. `GET /api/elevator-status` shows whether FaSta answers, never the keys.
 - `vercel.json` sets the framework to Next.js (the project was first imported when `main` had no app, so Vercel did not detect it) and runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
 - GPS (Start trip) only works over HTTPS, so test trip mode on the Vercel URL, not on `localhost` from a phone.
 - The daily Transitous limits (`lib/server/transitous-limits.ts`) are counted per server instance, so they are a safety net, not an exact global cap.

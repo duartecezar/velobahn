@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiRequestError, bikeRoute, geocode, importList, stationDepartures } from "../lib/api-client";
+import { ApiRequestError, bikeRoute, elevatorStatus, geocode, importList, stationDepartures } from "../lib/api-client";
 
 test("cancelled station and bike requests do not start a fetch", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
@@ -70,4 +70,22 @@ test("cancelling while a response body is being read stays a cancellation", asyn
   });
   await assert.rejects(() => geocode({ q: "Alexanderplatz" }), (error: unknown) => error === aborted);
   await assert.rejects(() => importList("https://maps.app.goo.gl/example"), (error: unknown) => error === aborted);
+});
+
+test("a trip's elevator check: the stations when FaSta answered; nothing otherwise, never an error", async (t) => {
+  const legs = [{ mode: "TRANSIT" as const, transitMode: "SUBURBAN", from: { name: "S Musterhausen", lat: 52.5, lon: 13.1 }, to: { name: "S Feldhalt", lat: 52.5, lon: 13.2 } }];
+  const out = { kind: "alight", station: "S Feldhalt", lat: 52.5, lon: 13.2, access: "stairs", outOfService: [{ lat: 52.5, lon: 13.2 }] };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ live: true, stations: [out, { kind: "alight", station: 3 }] }));
+  assert.deepEqual(await elevatorStatus(legs), [out]);
+  const [url, init] = fetch.mock.calls[0].arguments as [string, RequestInit];
+  assert.deepEqual([url, init.method, JSON.parse(init.body as string)], ["/api/elevator-status", "POST", { legs }]);
+  for (const answer of [
+    async () => Response.json({ live: false, stations: [] }),
+    async () => new Response("gateway", { status: 502 }),
+    async () => { throw new TypeError("offline"); },
+  ]) {
+    t.mock.method(globalThis, "fetch", answer);
+    assert.equal(await elevatorStatus(legs), null);
+  }
+  assert.equal(await elevatorStatus([]), null);
 });
