@@ -22,7 +22,17 @@ export function tripScreen(
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
   let gps: PositionCallback = () => {};
-  const page = { visibilityState: "visible" as DocumentVisibilityState, addEventListener() {}, removeEventListener() {} };
+  const listeners = new Map<string, Set<() => void>>();
+  const page = {
+    visibilityState: "visible" as DocumentVisibilityState,
+    addEventListener(type: string, fn: () => void) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: () => void) { listeners.get(type)?.delete(fn); },
+  };
+  const event = (type: string) => { for (const fn of listeners.get(type) ?? []) fn(); };
+  const speech = { stops: 0, primes: 0 };
   // What the phone says (lib/speech.ts): kept here, with the trip's time.
   const spoken: { atMs: number; text: string }[] = [];
   const globals: Record<string, unknown> = {
@@ -52,8 +62,8 @@ export function tripScreen(
     "./ManeuverGlyph": { ManeuverGlyph: () => null },
     "@/lib/speech": {
       speak: (text: string) => spoken.push({ atMs: Date.now(), text }),
-      primeSpeech() {},
-      stopSpeaking() {},
+      primeSpeech() { speech.primes++; },
+      stopSpeaking() { speech.stops++; },
     },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
@@ -105,9 +115,13 @@ export function tripScreen(
   return {
     arrived,
     spoken,
+    speech,
+    event,
+    unmount: () => host.unmount(),
     /** The page shown or hidden (another app, the phone locked). */
     visible(shown: boolean) {
       page.visibilityState = shown ? "visible" : "hidden";
+      event("visibilitychange");
     },
     /** The trip's settings changed, as in Settings. */
     settings(next: Settings) {

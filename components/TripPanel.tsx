@@ -509,6 +509,7 @@ export function TripPanel({
       const nowMs = Date.now();
       if (document.visibilityState === "hidden") {
         hiddenAt = nowMs;
+        stopSpeaking();
         return;
       }
       visibleSinceRef.current = nowMs;
@@ -614,9 +615,7 @@ export function TripPanel({
   useEffect(() => {
     endedRef.current = false;
     return () => {
-      endedRef.current = true;
-      resumeEpochRef.current++;
-      rerouteAbortRef.current?.abort();
+      stopTrip();
     };
   }, []);
 
@@ -626,23 +625,39 @@ export function TripPanel({
     let arrived = false;
     const id = setInterval(() => {
       const { atDestinationSince, pausedThereSince } = watchRef.current;
-      if (arrived) return;
+      if (arrived || endedRef.current) return;
       if (!pausedRef.current) {
         arrived = hasArrived(atDestinationSince, Date.now());
-        if (arrived) latest.current.onArrive();
+        if (arrived) {
+          stopTrip();
+          latest.current.onArrive();
+        }
       } else if (pausedThereSince !== null && hasArrived(pausedThereSince, Date.now(), PAUSED_ARRIVE_AFTER_MS)) {
         arrived = true;
+        stopTrip();
         latest.current.onArrive({ atMs: pausedThereSince });
       }
     }, 1000);
     return () => clearInterval(id);
   }, []);
 
+  function stopTrip() {
+    endedRef.current = true;
+    resumeEpochRef.current++;
+    rerouteAbortRef.current?.abort();
+    stopSpeaking();
+  }
+
+  function endTrip() {
+    stopTrip();
+    onEnd();
+  }
+
   /** End: at once near the destination, else asked first (a tap by mistake on the way loses the trip). */
   function askEnd() {
     const { lat, lon } = latest.current.destination;
     if (endNeedsConfirm(positionRef.current, [lon, lat])) setConfirmEnd(true);
-    else onEnd();
+    else endTrip();
   }
 
   // Standing still, the compass keeps turning the arrow. While riding, the GPS
@@ -881,14 +896,18 @@ export function TripPanel({
   const phrase = sayTrain && spokenAlertsOn(settings) ? phraseOf(moment) : null;
   const ride = sayTrain ? rideKey(trainKey(sayTrain), missedOn.get(trainKey(sayTrain))) : "";
   useEffect(() => {
+    if (endedRef.current) return;
     const text = alertsRef.current!.next(ride, phrase, Date.now(), { paused, visible: document.visibilityState === "visible" });
     if (text) speak(text);
   }, [ride, phrase?.text, paused, now]);
+  useEffect(() => {
+    if (!spokenAlertsOn(settings)) stopSpeaking();
+  }, [settings.spokenAlerts]);
   // An iPhone speaks only once the page has spoken in a tap: the first touch of the trip screen
   // (after Start reloaded the page, or a trip reopened) does it, silently.
   useEffect(() => {
     const prime = () => {
-      if (spokenAlertsOn(latest.current.settings)) primeSpeech();
+      if (!pausedRef.current && !endedRef.current && document.visibilityState === "visible" && spokenAlertsOn(latest.current.settings)) primeSpeech();
       for (const type of ["touchend", "click"] as const) document.removeEventListener(type, prime, { capture: true });
     };
     for (const type of ["touchend", "click"] as const) document.addEventListener(type, prime, { capture: true, passive: true });
@@ -1067,7 +1086,7 @@ export function TripPanel({
               : `Your position isn't known yet`}
           </p>
           <div className="trip-question-actions">
-            <button type="button" className="pill end" onClick={onEnd}>
+            <button type="button" className="pill end" onClick={endTrip}>
               End now
             </button>
             <button

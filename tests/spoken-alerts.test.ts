@@ -223,3 +223,40 @@ test("trip screen: one stop, said as it leaves; missed in the station, said agai
   assert.match(h.text(), /Get off at S Karlshorst/);
   assert.deepEqual(said(h), ["Get off at the next station, Karlshorst.", "Get off at the next station, Karlshorst."]);
 });
+
+
+test("speech is cancelled immediately on hide, setting off, and End, even before unmount", async (t) => {
+  const h = setup(t, { stops: false });
+  await h.at("15:28:20");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
+  assert.equal(h.spoken.length, 1);
+  const stops = h.speech.stops;
+  h.visible(false);
+  assert.equal(h.speech.stops, stops + 1);
+  h.visible(true);
+  h.settings(withSpokenAlerts(DEFAULT_SETTINGS, false));
+  await h.at("15:28:21");
+  assert.equal(h.speech.stops, stops + 2);
+  h.settings(DEFAULT_SETTINGS);
+  await h.click("End");
+  await h.click("End now");
+  assert.equal(h.ended(), 1);
+  assert.equal(h.speech.stops, stops + 3);
+  h.event("touchend");
+  assert.equal(h.speech.primes, 0, "no priming after End");
+  await h.at("15:44:50");
+  await h.fix(KARLSHORST, 10, 2);
+  assert.equal(h.spoken.length, 1, "no arrival phrase after End");
+});
+
+test("the first trip touch cannot queue even a silent phrase while paused", async (t) => {
+  const h = setup(t);
+  await h.click("Pause trip");
+  h.event("touchend");
+  assert.equal(h.speech.primes, 0);
+  await h.click("Resume");
+  assert.equal(h.speech.primes, 1);
+  const stops = h.speech.stops;
+  h.unmount();
+  assert.ok(h.speech.stops > stops);
+});
