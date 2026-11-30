@@ -355,3 +355,16 @@ test("public stations: at Ostkreuz, Südkreuz and Gesundbrunnen a platform hangs
   assert.ok(report.stations.Ostkreuz.metres.every((m) => m !== null && m < 10));
   assert.equal(report.outOfService.length, own.size);
 });
+
+
+test("FaSta diagnostics never echo arbitrary exception messages or names", async () => {
+  for (const failure of [new Error(`status ${KEYS.apiKey}`), Object.assign(new Error("request failed"), { name: KEYS.clientId })]) {
+    const lines: string[] = [];
+    const net = fakeFetch([() => Promise.reject(failure)]);
+    const source = fastaSource({ keys: () => KEYS, data, fetch: net.fn, log: (line) => lines.push(line) });
+    assert.equal(await source.snapshot(), null);
+    assert.equal(source.info().lastError?.reason, "failed");
+    const diagnostics = JSON.stringify([source.info(), lines]);
+    assert.ok(!diagnostics.includes(KEYS.apiKey) && !diagnostics.includes(KEYS.clientId));
+  }
+});

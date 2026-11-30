@@ -38,6 +38,14 @@ export interface FastaOptions {
   log?: (line: string) => void;
 }
 
+class HttpFailure extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super();
+    this.status = status;
+  }
+}
+
 export function fastaSource({ keys, data, fetch: get = fetch, userAgent, now = Date.now, limit = FASTA_DAILY_LIMIT, log = () => {} }: FastaOptions) {
   const counter = dailyLimit({ fasta: limit });
   const today = () => new Date(now()).toISOString().slice(0, 10);
@@ -74,13 +82,16 @@ export function fastaSource({ keys, data, fetch: get = fetch, userAgent, now = D
         res = await request(clientId, apiKey);
       }
       if (!res) return null;
-      if (!res.ok) throw new Error(`status ${res.status}`);
+      if (!res.ok) throw new HttpFailure(res.status);
       const facilities = parseFacilities(await res.json());
       snapshot = { facilities, states: matchFacilities(data, facilities), fetchedAt: now(), byArea };
       return snapshot;
     } catch (caught) {
       failedAt = now();
-      const reason = caught instanceof Error ? (caught.message.startsWith("status ") ? caught.message : caught.name) : "failed";
+      // Only our own HTTP status and fixed error labels may leave the request boundary.
+      const reason = caught instanceof HttpFailure ? `status ${caught.status}`
+        : caught instanceof Error && ["TimeoutError", "AbortError", "TypeError", "SyntaxError"].includes(caught.name) ? caught.name
+        : "failed";
       lastError = { reason, at: new Date(failedAt).toISOString() };
       log(`[fasta] no status: ${reason}`);
       return null;
