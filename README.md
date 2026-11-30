@@ -1,90 +1,211 @@
 # Velobahn
 
-> Velobahn (named on 2026-11-30; the repository keeps `bike-project`). A route planner for Berlin–Brandenburg that takes your own bike with you the whole way (ride → train → ride). Scope, stack and goals were defined in a structured design interview: see [`docs/decisions.md`](docs/decisions.md).
+**Door-to-door routes in Berlin for people who take their own bike on the train: ride → train → ride, with elevators, bike tickets and missed trains handled for you.**
 
-## Status
+[![CI](https://github.com/duartecezar/velobahn/actions/workflows/ci.yml/badge.svg)](https://github.com/duartecezar/velobahn/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/duartecezar/velobahn)](https://github.com/duartecezar/velobahn/releases)
+[![Licence: all rights reserved](https://img.shields.io/badge/licence-all%20rights%20reserved-lightgrey)](LICENSE)
 
-v0.1 (2026-10-29): address search, Home/Work, leave now / leave at / arrive by, and bike → train → bike routes from Transitous drawn on a map.
-v0.2 (2026-10-31): "Start trip" follows you on the map with GPS, with turn-by-turn prompts on bike legs and boarding/get-off prompts on trains.
-v0.2.1 (2026-11-02): fixes from the first rides: live arrival time, a smooth heading arrow, train detection at the platform, automatic re-routing, "Your location" as the start, Maps-style colours, 13.3 km/h.
-v0.2.2 (2026-11-02): design pass after comparing with Google Maps and Apple Maps (exact line colours, map-on-top phone layout, Start in the route card).
-v0.2.3 (2026-11-02): flat 2D map by default with a 3D button, every S-Bahn and U-Bahn line and station on the map, thinner route lines when zoomed out, the trip banner clear of the iPhone status bar, and a fix attempt for "Undo Typing".
-v0.2.4 (2026-11-03): fixes the trip screen on iPhone (stretched map, banner and bar running off the screen).
-v0.2.5 (2026-11-04): the train to take stands out from the other lines; the bike route is indigo, so it no longer looks like the S3.
-v0.2.6 (2026-11-04): S-Bahn and U-Bahn lines and signs stay on the map until the towns around Berlin appear, with bigger signs and no road numbers.
-v0.2.7 (2026-11-04): the S-Bahn and U-Bahn network follows Google Maps: thin lines first, small signs only when zoomed in.
-v0.2.8 (2026-11-04): saved places. Home, Work and your own places are one tap away under the address fields, each with a name and an emoji icon that also shows on the map, grouped in simple lists and stored only in your browser.
-v0.2.9 (2026-11-05): fixes after using saved places on a real iPhone: edit the address of any saved place, every emoji one tap away, lists that fold, map icons centred in their circle, and no more Home → Work buttons.
-v0.2.10 (2026-11-05): swipe left to delete a saved place, a clear smiley button for the full emoji list, and a list's icon now applies to every place in it.
-v0.2.11 (2026-11-07): the trip ends by itself on arrival, a countdown to the next step in the trip banner, and the screen stays on while riding and while planning.
-v0.2.12 (2026-11-07): Find route always answers, one tap on a saved place sets the destination, and the map shows only your own line while riding.
-v0.2.13 (2026-11-07): swipe right to copy the address of a saved place, and a question before a list's new icon replaces the icons of its places.
-v0.2.14 (2026-11-08): the trip banner changes with each moment of the trip: green while riding, blue while waiting for the train, dark on the train with the stops left, and orange when it is time to get off.
-v0.2.15 (2026-11-08): on the train, stops and minutes come from where the train really is, swipe right on a saved place shows a Copy button, a blue dot shows where you are on the planner map, and a station as destination keeps its short name.
-v0.2.16 (2026-11-08): legs in a route card open with a tap: a bike leg shows itself on the map, a train leg lists its stops and the next departures of the same line, cancelled ones struck through. A small weather chip on the map shows the temperature and the chance of rain or snow.
-v0.2.17 (2026-11-08): the weather now goes through our own server, so Open-Meteo never sees the phone, and after a trip the map opens around where the rider is.
-v0.2.18 (2026-11-18): a trip survives the phone closing the app in the background, train lines are drawn once instead of two or three times side by side, no new route is fetched while you are on the train, and a train that has already left is called missed.
-v0.2.19 (2026-11-18): swipe right copies a saved place's address again, the weather shows from the moment the app opens, station names show on hover or tap, and during a trip the train's stops are drawn with their names.
-v0.2.20 (2026-11-18): School and Gym can be switched on as fixed places next to Home and Work.
-v0.2.21 (2026-11-18): import a shared Google Maps list by pasting its link, into a new list or an existing one, with a preview before saving.
-v0.2.22 (2026-11-18): a history of the trips ridden, with this week's and this month's km by bike and by train and the time saved, kept only on the device; Next.js 16.4.6.
-v0.2.23 (2026-11-18): cancelled trains are struck through and can't be started, and the BVG's own boards are checked on Start and near each station, with a red warning and New route if the train is cancelled.
-v0.2.24 (2026-11-18): route cards say how much of a route is on cobblestones and mark an option about as fast with fewer of them, and warn when a bike leg rides a long way round a station.
-v0.2.25 (2026-11-19): a list link pasted with Google's Share text imports, Work can be switched off like School and Gym, the S and U signs are centred, and a station's card has Route here.
-v0.2.26 (2026-11-19): Bike only, for the whole way by bike without trains, and one more option round the cobblestones, by BRouter, when a bike leg has a lot of them.
-v0.3.11 (2026-11-23): History exports a CSV of a period's trips, all or work trips only, made on the phone; each trip can be marked as a work trip.
-v0.3.12 (2026-11-23): code cleanup: shared request handling, daily counters and sheets; fixes for cancelled requests, malformed list links and blocked preference storage, with stored data and service limits unchanged.
-v0.3.13 (2026-11-28): trip mode spots an earlier train boarded, finds a new route sooner and as often as needed, says how far off the route you are instead of a false arrival, and rides instead of a pointless short train hop.
-v0.3.14 (2026-11-28): the weather chip shows what it feels like, with its emoji centred, and the next hours show it for each hour; a rain emoji always has its chance under it.
-v0.3.15 (2026-11-28): waiting at the station, trip mode moves on to the next train to the same stop each time one leaves without you, and follows the one you take.
-v0.3.16 (2026-11-28): review fixes for long platform waits, early boarding, cancelled-train matching, stable train detection, the boarded train’s get-off warning and arrival, and short-hop replacements found by Least cycling.
-v0.3.17 (2026-11-28): once you are on a train, the red warning about a cancelled train and its New route button go away.
-v0.3.18 (2026-11-29): a trip can be paused, with nothing counting until you resume, and the app asks "Taking a break?" when you stand still for a while or the trip runs long, instead of ever ending it by itself.
-v0.3.19 (2026-11-29): the CSV export gives street addresses for From and To, with saved names in a new Notes column, and lets you mark a whole period's trips as work trips at once.
-v0.3.20 (2026-11-29): a bike leg to an S-Bahn, U-Bahn or regional station ends at the street elevator to your train's platform, and one leaving a station starts at it, with 🛗 on the map, in the route card and in the trip banner.
-v0.4.0 (2026-11-29): Settings: your bike (normal or e-bike) and its average speed, used for every route and time, and the types of train to leave out.
-v0.4.1 (2026-11-29): your bike ticket in Settings (AB, ABC or none), and each route says once what it needs: a zone C extension, a fare check beyond ABC, or that a bike ticket is required.
-v0.4.2 (2026-11-29): review fixes for pause/resume requests, restored paused trips, in-memory settings, stale or repeated Start taps, elevator turn instructions, and the CSV export’s shared address-lookup budget.
-v0.4.3 (2026-11-29): a route card's other trains and next departures leave out the types of train you switched off, and trains taken while a trip is paused never count in History or the CSV.
-v0.4.4 (2026-11-30): still in the station 3 min after your train left, the trip knows you missed it and rolls on to the next one; a paused trip ends when you walk to the destination; End away from the destination asks first; and the arrival shows "−2 min" in green or "+3 min" in red against the plan at Start.
-v0.4.5 (2026-11-30): a turn banner like Apple Maps' (a drawn junction, the distance, the street to take, "Then" for the turn right after), no "turn left/right" where the route only moves onto the cycle track, U-turns across a street's two carriageways said, train lines without zigzags at the stops, a small elevator chip that gives way to station signs, and a steadier position arrow.
-v0.5.0 (2026-11-30): Elevators in Settings (Required, Preferred, Doesn't matter; Required for an e-bike): routes through a station with stairs only are left out or moved down, with "⚠️ No elevator at …" or "⚠️ Stairs at …" on the card, a stairs chip on the map and a line at Start; from OpenStreetMap, live status to come.
-v0.5.1 (2026-11-30): review fixes for delayed GPS observations, short turns and U-turn crossings, nearby corners and fork hints, train bends at stops, heading without speed, and elevator ranking across short hops and fallback trains; existing profile rules and limits preserved.
-v0.5.2 (2026-11-30): live elevator status from DB FaSta at S-Bahn and regional stations: an elevator out of service counts as stairs in Required and Preferred, says "⚠️ Elevator out of service at …" on the card and at Start, shows crossed out on the map, and is checked again on the way (at boarding and every 5 min), with New route offered.
-v0.5.3 (2026-11-30): the app is now called Velobahn; on a train it says "Get off at the next station, …" and "Get off now, …" (Settings: Spoken alerts, with a Test button).
-v0.5.4 (2026-11-30): each S-Bahn and U-Bahn train says where to board it ("Platform 2 · Board at the front") so you get off next to the elevator, on the route card and while waiting.
-v0.5.5 (2026-11-30): review of v0.5.2–v0.5.4: safe FaSta diagnostics, deterministic equipment matching, outage-aware transfers and boarding advice, accurate final-approach direction, speech cancellation on hide and End (a phrase cut off half said is said again on return within its minute), and cancellable elevator checks that continue through the get-off banner and refresh the map. Shared request timeout handling; regression tests pass in the default timezone and UTC. Speech history remains in memory, so a reload can repeat an alert; storage stays unchanged.
+**Live:** [bike-project-lovat.vercel.app](https://bike-project-lovat.vercel.app) (made for a phone; trip mode needs location access)
 
-## Running locally
+<p>
+  <img src="docs/images/planner.webp" width="180" alt="The planner: three route profiles side by side, Fastest, Least cycling and Most cycling">
+  <img src="docs/images/route.webp" width="180" alt="An opened route: the elevator to the platform, and where to board each train">
+  <img src="docs/images/trip-turn.webp" width="180" alt="Trip mode: a turn banner with the distance and the street">
+  <img src="docs/images/trip-waiting.webp" width="180" alt="Trip mode at the station: the train arriving, board at the back">
+</p>
+<p>
+  <img src="docs/images/station.webp" width="180" alt="A station tapped on the map: its next departures, with bikes allowed">
+  <img src="docs/images/settings.webp" width="180" alt="Settings: the bike and its speed, the elevator mode, the trains to use and the bike ticket">
+</p>
 
-```sh
-npm install        # also copies the MapLibre worker into public/
-npm run dev        # http://localhost:3000
+<sub>Screenshots: a real search from Brandenburger Tor to Schloss Charlottenburg, in WebKit at an iPhone's 440 px width.</sub>
+
+## Why
+
+In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, with a bike ticket and when there is room. Going by bike and train is often the fastest way across the city. But the S-Bahn forbids bikes on escalators, so every station needs a working elevator. The bike needs its own ticket for the right fare zones; the Deutschlandticket doesn't cover it. And a train missed at the platform has to be noticed without GPS. Mainstream apps such as Google Maps offer a bike route or a transit route, not one trip with your own bike on every leg.
+
+## Features
+
+**Planning**
+- Bike → train → bike routes on S-Bahn, U-Bahn, regional trains and trams that carry bikes, plus Bike only.
+- Leave now, leave at or arrive by.
+- Three profiles side by side: **Fastest**, **Least cycling** and **Most cycling**. Each card says only what differs from Fastest ("+11 min cycling · arrives 9 min later").
+- Cobblestones measured per route, with a "Fewer cobblestones" option.
+- A warning when a bike leg goes a long way round a station.
+- The bike ticket each route needs (zone AB, a zone C extension, or beyond).
+- Platforms ("Platform 2"), amber when the train was moved.
+- Tap a station on the map for its next departures. Tap a train leg for its stops and the other trains to the same station.
+- Saved places: Home, Work and your own, with emoji icons and lists, and import of a shared Google Maps list.
+- The weather now and for the next hours.
+
+**Trip mode**
+- A turn banner in the style of Apple Maps: a drawn junction, the distance, the street, and "Then" for the turn right after.
+- The banner changes with each moment: riding, waiting (with the platform and where to board), on the train (stops left), and get off.
+- Spoken alerts on the train: "Get off at the next station, Ostkreuz." and "Get off now, Ostkreuz."
+- Missed trains and earlier trains noticed; the trip rolls on to the next train.
+- Cancelled trains flagged, with New route.
+- Off the route: a new route by itself.
+- Pause, and "Taking a break?". The trip survives the phone closing the page, and the screen stays on.
+
+**Elevators and accessibility**
+- Each bike leg ends at the street elevator to the train's platform and starts at the one from the platform you get off at.
+- Elevator mode: **Required**, **Preferred** or **Doesn't matter**. Stations with stairs only are left out or moved down, with "⚠️ Stairs at …" on the card and a chip on the map.
+- Live status from DB FaSta. An elevator out of service counts as stairs, is checked again on the way, and is crossed out on the map.
+- **Where to board** each S-Bahn and U-Bahn train ("Board at the front / in the middle / at the back"), so you get off next to the elevator.
+
+**Settings**
+- Your bike (normal or e-bike) and its average speed, used for every time shown.
+- The types of train to leave out, the elevator mode, your bike ticket, and spoken alerts.
+
+**History and CSV**
+- Every trip with a drawing of the way taken.
+- This week's and month's km by bike and by train, and the time saved against going without the bike.
+- CSV export of a period (all trips or work trips only), with street addresses: the bike as a work expense.
+- Everything stays on the device.
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Phone["Browser"]
+    UI["Next.js + React"]
+    Map["MapLibre GL"]
+    LS[("localStorage")]
+  end
+  subgraph Server["Next.js API routes (Vercel, Frankfurt)"]
+    API["app/api/*"]
+    Data[("Prebuilt OSM / VBB JSON")]
+  end
+  UI --> API
+  UI <--> LS
+  Map -. tiles .-> OFM["OpenFreeMap"]
+  API --> T["Transitous (MOTIS)<br/>routes, geocoding, departures"]
+  API --> BR["BRouter<br/>bike routes"]
+  API --> BVG["BVG<br/>live departures"]
+  API --> FaSta["DB FaSta<br/>elevator status"]
+  API --> OM["Open-Meteo<br/>weather"]
+  API --> Data
+  Scripts["scripts/build-*.mjs"] -. Overpass, open data .-> Data
 ```
 
-- `NEXT_PUBLIC_MOCK_API=1 npm run dev` serves fake data, so UI work makes no Transitous calls.
-- Only the server talks to Transitous (`lib/server/transitous.ts`). It caches responses and stops at 200 `/plan` calls per day per server process, far below Transitous' 720/day "heavy use" line.
+**A route search:**
+1. The phone calls `/api/plan`.
+2. Our server asks Transitous for bike-carrying routes and, in parallel, a second search for Least cycling and DB FaSta's elevator states. Both are cached.
+3. The server adds what MOTIS doesn't know: cobbled metres, the farthest fare zone, the elevator for each bike leg, stations with stairs only, and where to board.
+4. The phone ranks the options into the three profiles and applies the elevator setting.
 
-## Deploying (Vercel)
+The phone never talks to an outside service directly, apart from the map tiles. Components, the trip state machine, caches and fallbacks are in **[docs/architecture.md](docs/architecture.md)**.
 
-- Import the GitHub repository in Vercel; the Next.js defaults work as they are. Optional: `DB_CLIENT_ID` and `DB_API_KEY` (DB API Marketplace, FaSta) for live elevator status; without them the app uses OpenStreetMap's elevators alone. `GET /api/elevator-status` shows whether FaSta answers, never the keys.
-- `vercel.json` sets the framework to Next.js (the project was first imported when `main` had no app, so Vercel did not detect it) and runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin users.
-- GPS (Start trip) only works over HTTPS, so test trip mode on the Vercel URL, not on `localhost` from a phone.
-- The daily Transitous limits (`lib/server/transitous-limits.ts`) are counted per server instance, so they are a safety net, not an exact global cap.
+## Tech choices and why
 
-## Repository layout
+| Choice | Why | Not taken |
+|---|---|---|
+| **Next.js (App Router), TypeScript everywhere** | One codebase and one language for the UI and the API routes; types shared through `lib/contract.ts`; deploys on Vercel's free plan | React app plus a Python/FastAPI backend; an all-Python UI (Streamlit), which can't become a mobile app |
+| **MOTIS via Transitous** | Real multimodal routing with bike legs and "bike carriage allowed" flags, free, open source, with VBB data | Writing a router (RAPTOR) first: months before a usable route. Google Maps doesn't combine your own bike with transit |
+| **BRouter with our own profile** | Routes round cobblestones with a custom cost profile, uploaded once and reused | Changing MOTIS's profile, which a public instance doesn't allow |
+| **MapLibre GL + OpenFreeMap tiles** | Vector maps with no API key or bill, styled per layer (our own S-Bahn and U-Bahn network) | Google Maps or Mapbox: keys, quotas, cost |
+| **OpenStreetMap data prebuilt to JSON** | Elevators, platforms, cobblestones and the transit network: fast, deterministic, testable, no Overpass call while you wait | Live Overpass queries per search |
+| **Server-side caches and daily limits** | Stays inside each free service's fair use, keeps keys on the server and hides the phone's location | Calling the services from the browser |
+| **localStorage instead of accounts** | Settings, saved places and history stay on the phone: privacy by default, no database, €0 | Accounts with a database |
+| **A mobile web app, no native app** | One codebase for every phone, shipped many times a day; a home-screen name on iPhone | React Native or Swift (later, if ever). An installable PWA is on the roadmap |
+| **Node's built-in test runner** | `node:test` with type stripping: TypeScript tests with no build step and no test-framework dependency | Jest or Vitest |
 
-- `app/` - Next.js pages and the API routes `app/api/geocode` and `app/api/plan`.
-- `components/` - the planner UI and the MapLibre map.
-- `lib/contract.ts` - request/response types shared by the UI and the API routes.
-- `lib/server/` - server-only Transitous client.
-- `lib/server/data/no-cobbles-profile.ts` - BRouter's trekking profile (MIT License) with a cost for cobblestones, rebuilt with `scripts/build-brouter-profile.mjs`. Our server uploads it to brouter.de and asks BRouter for ways round cobbled streets.
-- `lib/platform.ts` - the platform a train leaves from or arrives at, from Transitous or the BVG, and how it is written.
-- `lib/profiles.ts` - the three route profiles (Fastest, Least cycling, Most cycling) and how each differs from Fastest.
-- `tests/data/stoptimes-alexanderplatz.json` - one real Transitous departure board at a public station, trimmed to what the station card reads (data sources: https://transitous.org/sources/).
-- `tests/data/plan-mauerpark-charlottenburg.json` - one real Transitous answer between two public places, trimmed to what the profile tests read (data sources: https://transitous.org/sources/).
-- `lib/server/data/cobblestones.json` - the OpenStreetMap ids of Berlin's cobbled streets (© OpenStreetMap contributors, ODbL), rebuilt by hand with `scripts/build-cobblestones.mjs`.
-- `.claude/skills/grilling/` - the `grilling` skill used to stress-test decisions before building.
-- `docs/` - design decisions and project documentation (English).
-  - `docs/decisions.md` - every design decision, its reasoning, sources and open risks.
-  - `docs/outreach/` - local drafts of messages to data providers. Git-ignored, so not in the repository.
+## Engineering highlights
+
+- **Missed trains with no GPS in the station.** Fixes inside stations are coarse or missing, so the trip reads the timetable and the BVG's live times. Still in the boarding station 3 min after the train really left, with a fix taken after it left: missed, and the trip rolls on to the next train to the same stop. [`lib/trip-trains.ts`](lib/trip-trains.ts) · [`tests/trip-missed.test.ts`](tests/trip-missed.test.ts) · [`tests/trip-roll-on.test.ts`](tests/trip-roll-on.test.ts)
+- **WebKit's microsecond `position.timestamp`.** Safari's engine reports a fix's capture time in microseconds, not the milliseconds of the spec. Used as is, every fix looked taken far in the future: always fresh, and always "after the train left", so the missed-train check lost its guard. Capture times are now normalised (µs, ms or s) and trusted only within 10 min of the page's clock. It was found by testing in WebKit before merging. [`lib/trip.ts` (`fixTimeMs`)](lib/trip.ts) · [`tests/trip-missed.test.ts`](tests/trip-missed.test.ts)
+- **A steady position arrow.** Snapping to the route at a fixed 25 m made the arrow jump between the route and the GPS point for fixes around 25 m off. Now it snaps with hysteresis, ignores moves smaller than the fix's accuracy while slow, and smooths position and heading. [`lib/rider-position.ts`](lib/rider-position.ts) · [`tests/maneuver.test.ts`](tests/maneuver.test.ts)
+- **Matching DB elevators to OpenStreetMap, one to one.** FaSta's elevators and ours are matched nearest first, within 30 m, with distance ties broken by equipment number. Each is used once, and conflicting duplicates are left unknown. A platform counts only the elevators on it, because in big stations every street elevator links to every platform through the hall. [`lib/elevator-status.ts`](lib/elevator-status.ts) · [`tests/fasta.test.ts`](tests/fasta.test.ts)
+- **Turn instructions without false turns.** "Turn right" where the route only steps onto the cycle track is merged away. Two turns across a dual carriageway become one U-turn. A street keeping its name round a corner still says the turn. [`lib/turns.ts`](lib/turns.ts) · [`lib/server/steps.ts`](lib/server/steps.ts) · [`tests/turns.test.ts`](tests/turns.test.ts)
+- **Where to board, from platform geometry.**
+  - The method: take the platform's long axis from its OpenStreetMap outline, place the exit elevator along it from 0 to 1, and orient the axis by the train's last 120 m of line. The thirds give back, middle and front.
+  - It says nothing when unclear: a short or square platform, a train not running along it, or elevators that disagree. Regional trains are left out, because they stop at different places.
+  - Code: [`lib/boarding.ts`](lib/boarding.ts) · [`tests/boarding.test.ts`](tests/boarding.test.ts)
+- **Free APIs on a budget.** Every service has a cache, a timeout and a daily limit. Transitous's route calls add up to exactly its 720-a-day fair-use line. Any optional source can fail and the route still comes back, just without that extra. [`lib/server/transitous-limits.ts`](lib/server/transitous-limits.ts) · [`lib/daily-limit.ts`](lib/daily-limit.ts) · [`tests/server-limits.test.ts`](tests/server-limits.test.ts)
+
+## Quality and process
+
+- **381 tests in 44 files**, run in the local time zone and again with `TZ=UTC`.
+  - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, and the CSV export.
+  - The trip screen is driven fix by fix with mocked timers.
+- **CI** on every pull request and push to `main`: `tsc --noEmit`, `npm test`, `TZ=UTC npm test` ([workflow](.github/workflows/ci.yml)).
+- **One pull request per version**, each with a [release page](https://github.com/duartecezar/velobahn/releases) and an entry in the [changelog](CHANGELOG.md).
+- **Real-world checks:**
+  - Trip-mode changes are checked in WebKit at 440 px and then on a real iPhone.
+  - Feedback from real rides becomes the next version.
+- **Batch code reviews** after each larger batch of versions, by a fresh reviewer reading everything since the last review, with a regression test for each fix (v0.3.16, v0.4.2, v0.5.1, v0.5.5).
+- **A decision log**, [docs/decisions.md](docs/decisions.md): every product and technical decision with its reason, the alternatives, sources marked as checked or assumed, and a row per version.
+
+## Data sources and licences
+
+| Source | Used for | Licence / terms |
+|---|---|---|
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Map data, station elevators and platforms, cobblestones, the S-Bahn and U-Bahn network | ODbL |
+| [OpenFreeMap](https://openfreemap.org) / [OpenMapTiles](https://www.openmaptiles.org/) | Map tiles | Free; attribution shown on the map |
+| [Transitous](https://transitous.org) ([data sources](https://transitous.org/sources/)), running [MOTIS](https://github.com/motis-project/motis) | Routes, geocoding, departures | Free public service; attribution in the app |
+| [BRouter](https://brouter.de/brouter/) | Bike routes round cobblestones; our profile is based on its trekking profile | MIT (profile) |
+| BVG, via the community API [v6.bvg.transport.rest](https://v6.bvg.transport.rest) | Live departures and platforms | Community service, no guarantee |
+| [DB InfraGO, FaSta](https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta) | Live elevator status | CC BY 4.0 |
+| [Open-Meteo](https://open-meteo.com/) | Weather | CC BY 4.0 |
+| [vbb-stations](https://github.com/derhuerst/vbb-stations), [vbb-fare-zones](https://github.com/derhuerst/vbb-fare-zones) (from the VBB's timetable data) | Fare zones for the bike ticket | ISC |
+| Unicode `emoji-test.txt` | The emoji picker | Unicode License |
+
+The app's footer credits Transitous, BRouter, OpenStreetMap, OpenFreeMap/OpenMapTiles, Open-Meteo and DB InfraGO.
+
+## Run locally
+
+Requires Node 22 (see `.nvmrc`; the tests use Node's built-in TypeScript type stripping).
+
+```sh
+npm ci              # also copies the MapLibre worker into public/
+npm run dev         # http://localhost:3000
+npm test            # all tests
+TZ=UTC npm test     # the same in UTC, as CI does
+npx tsc --noEmit    # type check
+```
+
+Environment variables, all optional:
+
+| Variable | Effect |
+|---|---|
+| `DB_CLIENT_ID`, `DB_API_KEY` | DB API Marketplace keys for FaSta's live elevator status. Without them, elevators come from OpenStreetMap alone. |
+| `NEXT_PUBLIC_MOCK_API=1` | Fake data for UI work, with no calls to Transitous. |
+
+GPS (trip mode) needs HTTPS, so test it on a deployment rather than on `localhost` from a phone. `vercel.json` runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin.
+
+## Project structure
+
+```
+app/                 Next.js pages and API routes (app/api/*/route.ts)
+components/          Planner, route cards, trip screen, map, sheets
+lib/                 Shared logic: trip, elevators, boarding, turns, profiles, fare zones, history, CSV
+lib/server/          One module per outside service: cache, timeout, daily limit
+lib/server/data/     Prebuilt OpenStreetMap and VBB data
+scripts/             Data builds (run by hand)
+public/              The S-Bahn and U-Bahn network, emoji list, MapLibre worker
+tests/               node:test suites, harnesses and trimmed real fixtures
+docs/                decisions.md, architecture.md, images/
+```
+
+## Roadmap
+
+Next versions (from [docs/decisions.md §10](docs/decisions.md#10-roadmap)):
+
+- **v0.6 → v1.0:** disruption notices, installable on the phone (PWA), cookieless analytics, a "Report a problem" link, polish.
+- **v1.0 acceptance test:** on three real commutes, predicted and actual times stay within ±5 minutes.
+- **After v1.0:**
+  - live elevator status for the U-Bahn (data pending);
+  - multi-stop trips;
+  - how full each train carriage is;
+  - elevation profiles;
+  - "learn my speed";
+  - reports from riders;
+  - e-scooters and other vehicles;
+  - other regions and languages.
+
+The full history is in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+Copyright (c) 2026 Duarte Cezar. All rights reserved. The source is published for viewing only; no permission is granted to use, copy, modify or distribute it. See [LICENSE](LICENSE). Third-party data keeps its own licence, as listed above.
