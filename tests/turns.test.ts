@@ -187,3 +187,10 @@ test("Transitous: two short corners onto a different street keep the first real 
   const raw = [motis("Musterstraße", line[0], line[1], 200), motis("Querweg", line[1], line[2], 18), motis("Beispielweg", line[2], line[3], 200)];
   assert.deepEqual(mapSteps(raw, line)!.steps.map((s) => s.direction), ["DEPART", "RIGHT", "LEFT"]);
 });
+
+test("explicit fork instructions survive even when the shape looks like a cycle-track jog", () => {
+  for (const direction of ["KEEP_LEFT", "KEEP_RIGHT"]) {
+    const steps = [step("DEPART", JOG[0], 200), step(direction, JOG[1], 200)];
+    assert.deepEqual(withoutJogs(steps, JOG), steps);
+  }
+});

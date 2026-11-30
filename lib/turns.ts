@@ -14,7 +14,7 @@ const SAME_HEADING_DEG = 20;
 /** Headings are read over this length of line. */
 const HEADING_OVER_M = 20;
 
-const TURNS = new Set(["SLIGHTLY_LEFT", "LEFT", "HARD_LEFT", "SLIGHTLY_RIGHT", "RIGHT", "HARD_RIGHT", "KEEP_LEFT", "KEEP_RIGHT"]);
+const TURNS = new Set(["SLIGHTLY_LEFT", "LEFT", "HARD_LEFT", "SLIGHTLY_RIGHT", "RIGHT", "HARD_RIGHT"]);
 
 /** The point `m` metres along the line, clamped to its ends. */
 function pointAt(line: LonLat[], cumulative: number[], m: number): LonLat {
