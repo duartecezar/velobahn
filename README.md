@@ -46,6 +46,7 @@ v0.4.0 (2026-11-29): Settings: your bike (normal or e-bike) and its average spee
 v0.4.1 (2026-11-29): your bike ticket in Settings (AB, ABC or none), and each route says once what it needs: a zone C extension, a fare check beyond ABC, or that a bike ticket is required.
 v0.4.2 (2026-11-29): review fixes for pause/resume requests, restored paused trips, in-memory settings, stale or repeated Start taps, elevator turn instructions, and the CSV export’s shared address-lookup budget.
 v0.4.3 (2026-11-29): a route card's other trains and next departures leave out the types of train you switched off, and trains taken while a trip is paused never count in History or the CSV.
+v0.4.4 (2026-11-30): still in the station 3 min after your train left, the trip knows you missed it and rolls on to the next one; a paused trip ends when you walk to the destination; End away from the destination asks first; and the arrival shows "−2 min" in green or "+3 min" in red against the plan at Start.
 
 ## Running locally
 
