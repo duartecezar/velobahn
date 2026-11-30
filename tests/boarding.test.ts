@@ -160,3 +160,15 @@ test("arrival direction clips long segments to the last 120 metres, including a 
   const loop = [at(0, 0), at(-1000, 0), ...sparse];
   assert.deepEqual(arrivalDirection(loop), heading, "the start of a loop cannot determine its arrival direction");
 });
+
+
+test("an out-of-service exit elevator never decides where to board", () => {
+  const sued = place("S Südkreuz", [13.365029, 52.476143], "1");
+  const front = elevatorAt(13.364631, 52.475667);
+  const middle = elevatorAt(13.365173, 52.476144);
+  const itinerary = route([train(sued, S2_SOUTH), ride(sued, point(front))]);
+  const out: ElevatorStates = new Map([[front, { state: "INACTIVE", equipment: 1, distanceM: 0 }]]);
+  assert.equal(withBoardingPositions(itinerary, osm, out).legs[0].boardAt, "middle", "the remaining working elevator decides");
+  const allOut = new Map(out).set(middle, { state: "INACTIVE" as const, equipment: 2, distanceM: 0 });
+  assert.equal(withBoardingPositions(itinerary, osm, allOut).legs[0].boardAt, undefined);
+});

@@ -177,7 +177,7 @@ export function withBoardingPositions(itinerary: Itinerary, data: ElevatorData, 
     if (ride?.elevator) {
       const elevator: LonLat = [ride.elevator.lon, ride.elevator.lat];
       const index = data.elevators.findIndex((row) => row[0] === elevator[0] && row[1] === elevator[1]);
-      const onPlatform = index >= 0 && platformElevators(data, platform).includes(index) && shapeDistM(elevator, data.platforms[platform][3]) <= ON_PLATFORM_M;
+      const onPlatform = index >= 0 && !isOut(states, index) && !ride.elevator.outOfService && platformElevators(data, platform).includes(index) && shapeDistM(elevator, data.platforms[platform][3]) <= ON_PLATFORM_M;
       placed = onPlatform ? boardAtFor(data, platform, leg, elevator) : agreed(data, platform, leg, states);
     } else if (nextTrain?.mode === "TRANSIT" && hasElevators(nextTrain) && distanceM([leg.to.lon, leg.to.lat], [nextTrain.from.lon, nextTrain.from.lat]) <= 300) {
       const next = platformOf(data, nextTrain.from, nextTrain.transitMode!);
