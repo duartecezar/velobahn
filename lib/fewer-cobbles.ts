@@ -6,6 +6,7 @@
 
 import type { BikeRoute, Itinerary, Leg, Step } from "./contract";
 import { cumulativeDistances, distanceM, turnAt, type LonLat } from "./geo";
+import { withoutJogs, withUTurns } from "./turns";
 
 /** 13.3 km/h, the speed Transitous plans with when the rider set none (lib/settings.ts). */
 export const CYCLING_MPS = 3.69;
@@ -51,15 +52,53 @@ function isCobbled(tags: Record<string, string>): boolean {
   return !Object.entries(tags).some(([k, v]) => k.startsWith("cycleway") && !k.includes("surface") && LANE.test(v));
 }
 
+/** One of BRouter's voice hints: where on the line, and its command (with the exit, at a roundabout). */
+export interface VoiceHint {
+  index: number;
+  command?: number;
+  exit?: number;
+}
+
+/**
+ * BRouter's own word for the turns the route's shape can't tell (its GeoJSON command numbers):
+ * keep left or right at a fork, a U-turn, a roundabout and its exit. Other turns go by the shape.
+ */
+function commandDirection(hint: VoiceHint): Pick<Step, "direction" | "exit"> | null {
+  switch (hint.command) {
+    case 8:
+      return { direction: "KEEP_LEFT" };
+    case 9:
+      return { direction: "KEEP_RIGHT" };
+    case 10:
+    case 15:
+      return { direction: "UTURN_LEFT" };
+    case 11:
+      return { direction: "UTURN_RIGHT" };
+    // Counterclockwise in right-hand traffic, as in Berlin.
+    case 13:
+      return { direction: "CIRCLE_COUNTERCLOCKWISE", ...(hint.exit ? { exit: hint.exit } : {}) };
+    case 14:
+      return { direction: "CIRCLE_CLOCKWISE", ...(hint.exit ? { exit: hint.exit } : {}) };
+    default:
+      return null;
+  }
+}
+
 /** Turn-by-turn steps at the points BRouter marks as turns, their direction from the route's shape like Transitous' ones. */
-export function stepsAlong(line: LonLat[], turns: number[]): Step[] {
+export function stepsAlong(line: LonLat[], turns: (number | VoiceHint)[]): Step[] {
   const along = cumulativeDistances(line);
-  const at = [...new Set([0, ...turns.filter((i) => i > 0 && i < line.length - 1)])].sort((a, b) => a - b);
+  const hints = new Map<number, VoiceHint>();
+  for (const t of turns) {
+    const hint = typeof t === "number" ? { index: t } : t;
+    if (hint.index > 0 && hint.index < line.length - 1) hints.set(hint.index, hint);
+  }
+  const at = [0, ...[...hints.keys()].sort((a, b) => a - b)];
   const steps: Step[] = [];
   at.forEach((i, n) => {
-    const direction = n === 0 ? "DEPART" : turnAt(line, i);
+    const said = n === 0 ? null : commandDirection(hints.get(i)!);
+    const direction = n === 0 ? "DEPART" : (said?.direction ?? turnAt(line, i));
     if (direction === "CONTINUE") return;
-    steps.push({ direction, streetName: "", distanceM: 0, at: line[i], unnamed: true });
+    steps.push({ direction, streetName: "", distanceM: 0, at: line[i], unnamed: true, ...(said?.exit ? { exit: said.exit } : {}) });
   });
   // Each step's distance runs to the next one, the last to the end.
   steps.forEach((step, n) => {
@@ -67,7 +106,7 @@ export function stepsAlong(line: LonLat[], turns: number[]): Step[] {
     const next = steps[n + 1];
     step.distanceM = Math.round((next ? along[line.indexOf(next.at)] : along[along.length - 1]) - from);
   });
-  return steps;
+  return withoutJogs(withUTurns(steps, line), line);
 }
 
 /** The route in BRouter's answer, or null if it doesn't have the shape this reader knows. */
@@ -95,9 +134,15 @@ export function readBrouter(answer: unknown): BikeRoute | null {
       if (Array.isArray(row) && isCobbled(tagsOf(row[tags]))) cobblestonesM += Number(row[distance]) || 0;
     }
   }
-  // Voice hints: [index into the line, command, …].
+  // Voice hints: [index into the line, command, roundabout exit, …].
   const hints = Array.isArray(props.voicehints) ? (props.voicehints as unknown[][]) : [];
-  const turns = hints.map((h) => (Array.isArray(h) ? Number(h[0]) : NaN)).filter((i) => Number.isInteger(i));
+  const turns = hints.flatMap((h): VoiceHint[] => {
+    const index = Array.isArray(h) ? Number(h[0]) : NaN;
+    if (!Number.isInteger(index)) return [];
+    const command = Number(h[1]);
+    const exit = Number(h[2]);
+    return [{ index, ...(Number.isInteger(command) ? { command } : {}), ...(Number.isInteger(exit) && exit > 0 ? { exit } : {}) }];
+  });
   return { geometry: line, lengthM: Math.round(lengthM), cobblestonesM: Math.round(cobblestonesM), steps: stepsAlong(line, turns) };
 }
 
