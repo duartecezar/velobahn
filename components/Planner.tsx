@@ -11,7 +11,8 @@ import { loadFirstProfile, PROFILES, reorder, storeFirstProfile, type Profile } 
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
-import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, storeSettings, type Settings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, storeSettings, type Settings } from "@/lib/settings";
+import { primeSpeech } from "@/lib/speech";
 import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import {
@@ -543,6 +544,8 @@ export function Planner() {
     setStartCheck({ kind: "checking" });
     try {
       (document.activeElement as HTMLElement | null)?.blur();
+      // This tap lets the phone speak the get-off alerts later (lib/speech.ts).
+      if (spokenAlertsOn(settings)) primeSpeech();
       // Asked now, while this tap counts as the user's; the reload would close the prompt.
       await askCompassPermission();
       if (controller.signal.aborted) return;

@@ -22,8 +22,11 @@ export function tripScreen(
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
   let gps: PositionCallback = () => {};
+  const page = { visibilityState: "visible" as DocumentVisibilityState, addEventListener() {}, removeEventListener() {} };
+  // What the phone says (lib/speech.ts): kept here, with the trip's time.
+  const spoken: { atMs: number; text: string }[] = [];
   const globals: Record<string, unknown> = {
-    document: { addEventListener() {}, removeEventListener() {} },
+    document: page,
     window: { addEventListener() {}, removeEventListener() {} },
     navigator: { geolocation: { watchPosition: (fn: PositionCallback) => ((gps = fn), 1), clearWatch() {} } },
   };
@@ -47,6 +50,11 @@ export function tripScreen(
     "./ItineraryList": { ModeSign: () => null, trainName: () => "Train" },
     "./PlatformBadge": { PlatformBadge: () => null },
     "./ManeuverGlyph": { ManeuverGlyph: () => null },
+    "@/lib/speech": {
+      speak: (text: string) => spoken.push({ atMs: Date.now(), text }),
+      primeSpeech() {},
+      stopSpeaking() {},
+    },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
   const liftChecks: { atMs: number; legs: StationLeg[] }[] = [];
@@ -96,6 +104,15 @@ export function tripScreen(
   };
   return {
     arrived,
+    spoken,
+    /** The page shown or hidden (another app, the phone locked). */
+    visible(shown: boolean) {
+      page.visibilityState = shown ? "visible" : "hidden";
+    },
+    /** The trip's settings changed, as in Settings. */
+    settings(next: Settings) {
+      props.settings = next;
+    },
     liftChecks,
     outOnMap,
     ended: () => ended,

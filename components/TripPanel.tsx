@@ -29,7 +29,9 @@ import { FAR_TURN_M, maneuverDistance, maneuverOf, type Glyph } from "@/lib/mane
 import { rerouteOption } from "@/lib/profiles";
 import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOptions, stationLegs } from "@/lib/elevator-mode";
 import { nextShown, type Shown } from "@/lib/rider-position";
-import type { Settings } from "@/lib/settings";
+import { spokenAlertsOn, type Settings } from "@/lib/settings";
+import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
+import { momentTrain, phraseOf, rideKey, SpokenAlerts } from "@/lib/spoken-alerts";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
@@ -455,6 +457,7 @@ export function TripPanel({
     reroutesRef.current = { lastAt: 0, inFlight: false, noneLeft: reroutesRef.current.noneLeft };
     watchRef.current = WATCH_START;
     setReroute({ kind: "idle" });
+    stopSpeaking();
     onPause();
   }
 
@@ -470,6 +473,8 @@ export function TripPanel({
     // Not asked again right after choosing to go on, however long the trip has been.
     setQuietUntil(nowMs + KEEP_GOING_MS);
     setNow(nowMs);
+    // This tap lets the phone speak (lib/speech.ts).
+    if (spokenAlertsOn(latest.current.settings)) primeSpeech();
     onResume();
     const p = progressRef.current;
     const current = trackRef.current;
@@ -865,6 +870,31 @@ export function TripPanel({
   useEffect(() => {
     if (trainsWanted && !paused) askTrainsTo(trainsWanted, moment.kind === "waiting");
   }, [trainsWanted, now, paused]);
+  // Spoken alerts on the train (lib/spoken-alerts.ts): from the banner's own moment, once per ride,
+  // the next train after a miss being another ride. Never paused, never from a hidden page later.
+  const alertsRef = useRef<SpokenAlerts | null>(null);
+  alertsRef.current ??= new SpokenAlerts();
+  const sayTrain = momentTrain(moment);
+  const phrase = sayTrain && spokenAlertsOn(settings) ? phraseOf(moment) : null;
+  const ride = sayTrain ? rideKey(trainKey(sayTrain), missedOn.get(trainKey(sayTrain))) : "";
+  useEffect(() => {
+    const text = alertsRef.current!.next(ride, phrase, Date.now(), { paused, visible: document.visibilityState === "visible" });
+    if (text) speak(text);
+  }, [ride, phrase?.text, paused, now]);
+  // An iPhone speaks only once the page has spoken in a tap: the first touch of the trip screen
+  // (after Start reloaded the page, or a trip reopened) does it, silently.
+  useEffect(() => {
+    const prime = () => {
+      if (spokenAlertsOn(latest.current.settings)) primeSpeech();
+      for (const type of ["touchend", "click"] as const) document.removeEventListener(type, prime, { capture: true });
+    };
+    for (const type of ["touchend", "click"] as const) document.addEventListener(type, prime, { capture: true, passive: true });
+    return () => {
+      for (const type of ["touchend", "click"] as const) document.removeEventListener(type, prime, { capture: true });
+      stopSpeaking();
+    };
+  }, []);
+
   // Waiting for a train or on it, in Required or Preferred: the stations ahead checked again, at
   // boarding and every 5 minutes (DB FaSta, through our server; v0.5.2). Never while paused, and
   // never a new route by itself: a banner, and New route.
