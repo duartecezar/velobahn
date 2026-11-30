@@ -9,7 +9,7 @@ import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
-import type { TripClock } from "@/lib/trip-pause";
+import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, storeSettings, type Settings } from "@/lib/settings";
 import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
@@ -97,8 +97,9 @@ const RIDE_MODE_KEY = "bike-project:ride-mode";
 const TRIP_KEY = "bike.trip";
 /** A saved trip this long after its planned arrival, its pauses left out, is over. */
 const TRIP_EXPIRES_MS = 3 * 3600_000;
-/** How long "You have arrived" stays on the map. */
+/** How long "You have arrived" stays on the map; longer after a paused trip, whose note says more. */
 const ARRIVED_NOTE_MS = 5000;
+const PAUSED_ARRIVED_NOTE_MS = 10_000;
 /** A start or end this close to a saved place is called by its name in the history. */
 const NAMED_WITHIN_M = 150;
 /** The trip's history log is written to storage at most this often while riding, and when the page is left. */
@@ -167,6 +168,7 @@ function tripClock(trip: SavedTrip | null, log: TripLog | null): TripClock {
   return {
     startedAt: log?.startedAt ?? Date.now(),
     plannedMs: (planned?.durationSec ?? 0) * 1000,
+    ...(planned && log ? { plannedArrivalMs: plannedArrivalMs(planned, log.startedAt) } : {}),
     ...(log?.pausedMs ? { pausedMs: log.pausedMs } : {}),
     ...(log?.pausedAt !== undefined ? { pausedAt: log.pausedAt } : {}),
   };
@@ -206,7 +208,8 @@ export function Planner() {
   const [gps, setGps] = useState<RiderFix | null>(null);
   // The route being ridden. Starts as the selected one and is replaced on re-routing.
   const [tripItinerary, setTripItinerary] = useState<Itinerary | null>(null);
-  const [arrivedAt, setArrivedAt] = useState<string | null>(null);
+  // "You have arrived", with where; `shownAt` once the page is seen (a paused trip may end while it is hidden).
+  const [arrivedAt, setArrivedAt] = useState<{ name: string; paused: boolean; shownAt: number | null } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -249,10 +252,19 @@ export function Planner() {
     }
   }, [status]);
 
+  // The note shows from when the page is seen, for its time.
   useEffect(() => {
     if (arrivedAt === null) return;
-    const id = setTimeout(() => setArrivedAt(null), ARRIVED_NOTE_MS);
-    return () => clearTimeout(id);
+    if (arrivedAt.shownAt !== null) {
+      const id = setTimeout(() => setArrivedAt(null), arrivedAt.paused ? PAUSED_ARRIVED_NOTE_MS : ARRIVED_NOTE_MS);
+      return () => clearTimeout(id);
+    }
+    const show = () => {
+      if (document.visibilityState === "visible") setArrivedAt((a) => (a && a.shownAt === null ? { ...a, shownAt: Date.now() } : a));
+    };
+    show();
+    document.addEventListener("visibilitychange", show);
+    return () => document.removeEventListener("visibilitychange", show);
   }, [arrivedAt]);
 
   // localStorage is only available after mount.
@@ -674,10 +686,10 @@ export function Planner() {
     }
   }, [trip]);
 
-  /** The trip is over: by arriving, or by End. Worth keeping, it goes into the history. */
-  function finishTrip(arrived: boolean) {
+  /** The trip is over: by arriving (at `atMs` when it was paused), or by End. Worth keeping, it goes into the history. */
+  function finishTrip(arrived: boolean, atMs = Date.now()) {
     const log = logRef.current;
-    const record = log ? finishLog(log, Date.now(), arrived, newId()) : null;
+    const record = log ? finishLog(log, atMs, arrived, newId()) : null;
     if (record) storeHistory(addRecord(loadHistory(), record));
     logRef.current = null;
     tripRef.current = null;
@@ -692,13 +704,14 @@ export function Planner() {
     finishTrip(false);
   }
 
-  function arrive() {
+  /** At the destination; while paused, the trip ends when the rider got there, the pause until then left out. */
+  function arrive(whilePaused?: { atMs: number }) {
     const name = status.kind === "done" ? (status.to.kind === "stop" ? shortStationName(status.to.name) : status.to.name) : "";
-    finishTrip(true);
+    finishTrip(true, whilePaused?.atMs);
     setFrom(HERE);
     setTo(null);
     clearResults();
-    setArrivedAt(name);
+    setArrivedAt({ name, paused: whilePaused !== undefined, shownAt: null });
   }
 
   return (
@@ -914,10 +927,14 @@ export function Planner() {
         />
       )}
 
-      {arrivedAt !== null && (
-        <div className="arrived" role="status">
+      {arrivedAt?.shownAt != null && (
+        <div key={arrivedAt.shownAt} className={arrivedAt.paused ? "arrived paused" : "arrived"} role="status">
           <b>You have arrived</b>
-          {arrivedAt && <span>{arrivedAt}</span>}
+          {arrivedAt.paused ? (
+            <span>Your paused trip ended when you reached {arrivedAt.name || "your destination"}</span>
+          ) : (
+            arrivedAt.name && <span>{arrivedAt.name}</span>
+          )}
         </div>
       )}
 
