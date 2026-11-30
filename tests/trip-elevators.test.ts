@@ -182,3 +182,25 @@ for (const action of ["pause", "end", "unmount"] as const) {
     assert.ok(h.outOnMap.every((out) => out.length === 0));
   });
 }
+
+
+test("elevator checks continue while the banner says to get off at the next stop", async (t) => {
+  const train = { ...s3, stops: [{ ...station("S Ostkreuz", OSTKREUZ), departure: iso("15:37:00") }] };
+  const h = tripScreen(t, {
+    itinerary: { ...itinerary, legs: [itinerary.legs[0], train, itinerary.legs[2]] },
+    destination: { ...station("Musterstraße 1", END), id: "end", kind: "address" },
+    startMs: clock("15:20:00"),
+    settings: withElevatorMode(DEFAULT_SETTINGS, "required"),
+    elevatorStatus: () => Promise.resolve([alight(Date.now() >= clock("15:39:00"))]),
+  });
+  await h.at(clock("15:29:00"));
+  await h.fix(BETWEEN, 15, 12);
+  await h.at(clock("15:34:00"));
+  assert.equal(h.liftChecks.length, 2);
+  await h.at(clock("15:38:00"));
+  await h.fix([13.49, 52.495], 15, 15);
+  assert.match(h.text(), /Get off at the next stop/);
+  await h.at(clock("15:39:00"));
+  assert.equal(h.liftChecks.length, 3, "the five-minute cadence survives the banner change");
+  assert.match(h.text(), /Elevator out of service/);
+});

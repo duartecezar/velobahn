@@ -925,8 +925,8 @@ export function TripPanel({
   // never a new route by itself: a banner, and New route.
   const [liftsOut, setLiftsOut] = useState<{ for: Itinerary; stations: StationCheck[] }>({ for: itinerary, stations: [] });
   const outAhead = liftsOut.for === itinerary ? liftsOut.stations : [];
-  const liftTrain = !paused && settings.elevators !== "any" && (moment.kind === "waiting" || moment.kind === "on-train") ? moment.leg : null;
-  const liftsOnBoard = moment.kind === "on-train";
+  const liftTrain = !paused && settings.elevators !== "any" ? (moment.kind === "waiting" ? moment.leg : sayTrain) : null;
+  const liftsOnBoard = sayTrain !== null;
   useEffect(() => {
     if (!liftTrain || endedRef.current) return;
     const controller = new AbortController();
