@@ -368,3 +368,15 @@ test("FaSta diagnostics never echo arbitrary exception messages or names", async
     assert.ok(!diagnostics.includes(KEYS.apiKey) && !diagnostics.includes(KEYS.clientId));
   }
 });
+
+
+test("matching ties are independent of response order and repeated equipment is never matched twice", () => {
+  const coincident: ElevatorData = { ...data, elevators: [data.elevators[0], data.elevators[0]] };
+  const a = facility(10, W, "ACTIVE");
+  const b = facility(20, W, "INACTIVE");
+  assert.deepEqual(matchFacilities(coincident, [a, b]), matchFacilities(coincident, [b, a]));
+  assert.equal(matchFacilities(coincident, [b, a]).get(0)?.equipment, 10);
+  assert.equal(matchFacilities(coincident, [a, { ...a }]).size, 1);
+  assert.equal(matchFacilities(coincident, [a, { ...a, state: "INACTIVE" }]).size, 0, "conflicting copies cannot establish an outage");
+  assert.deepEqual(parseFacilities([raw(NaN, W, "INACTIVE"), raw(Infinity, W, "INACTIVE")]), []);
+});

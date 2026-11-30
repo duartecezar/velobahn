@@ -52,7 +52,7 @@ export function parseFacilities(raw: unknown): Facility[] {
   for (const f of raw as Record<string, unknown>[]) {
     if (!f || f.type !== "ELEVATOR" || typeof f.state !== "string" || !STATES.has(f.state)) continue;
     const { equipmentnumber: equipment, geocoordX: lon, geocoordY: lat } = f;
-    if (typeof equipment !== "number" || typeof lon !== "number" || typeof lat !== "number") continue;
+    if (!Number.isSafeInteger(equipment) || typeof equipment !== "number" || typeof lon !== "number" || typeof lat !== "number") continue;
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || !inCoverage(lon, lat)) continue;
     const explanation = typeof f.stateExplanation === "string" ? f.stateExplanation.trim().slice(0, MAX_STATUS) : "";
     out.push({
@@ -75,6 +75,16 @@ export function parseFacilities(raw: unknown): Facility[] {
  * than that elevator's own FaSta entry only when FaSta places it badly.
  */
 export function matchFacilities(data: ElevatorData, facilities: Facility[], radiusM = MATCH_M): Map<number, ElevatorState> {
+  // Repeated equipment IDs are not independent elevators. Conflicting copies are unknown.
+  const unique = new Map<number, Facility | null>();
+  for (const f of facilities) {
+    if (!unique.has(f.equipment)) unique.set(f.equipment, f);
+    else {
+      const previous = unique.get(f.equipment);
+      if (!previous || previous.lon !== f.lon || previous.lat !== f.lat || previous.state !== f.state || previous.status !== f.status) unique.set(f.equipment, null);
+    }
+  }
+  facilities = [...unique.values()].filter((f): f is Facility => f !== null);
   const pairs: { e: number; f: number; d: number }[] = [];
   // A degree of latitude is 111 km: a quick box first, then the distance.
   const box = radiusM / 111_000;
@@ -87,7 +97,7 @@ export function matchFacilities(data: ElevatorData, facilities: Facility[], radi
       if (d <= radiusM) pairs.push({ e, f: i, d });
     });
   });
-  pairs.sort((a, b) => a.d - b.d);
+  pairs.sort((a, b) => a.d - b.d || facilities[a.f].equipment - facilities[b.f].equipment || a.e - b.e);
   const states = new Map<number, ElevatorState>();
   const taken = new Set<number>();
   for (const { e, f, d } of pairs) {
