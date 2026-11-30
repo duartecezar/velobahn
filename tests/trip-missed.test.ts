@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 import type { Itinerary, Leg, OtherTrain } from "../lib/contract";
 import { formatClock } from "../lib/format";
 import type { LonLat } from "../lib/geo";
+import { fixTimeMs } from "../lib/trip";
 import { inBoardingStation, leftAtMs, missedInStation, MISSED_IN_STATION_MS } from "../lib/trip-trains";
 import { tripScreen } from "./trip-screen";
 
@@ -217,4 +218,17 @@ test("trip screen: a delayed station fix keeps its capture time when deciding a 
   assert.match(h.text(), /Get off at S Karlshorst/);
   await h.fix(IN_STATION, 180);
   assert.match(h.text(), /You missed/);
+});
+
+test("a fix's capture time: milliseconds as the spec says, WebKit's microseconds, seconds; nothing implausible", () => {
+  const now = clock("15:31:05");
+  const taken = clock("15:30:50");
+  assert.equal(fixTimeMs(taken, now), taken);
+  assert.equal(fixTimeMs(taken * 1000, now), taken, "WebKit: microseconds");
+  assert.equal(fixTimeMs(taken / 1000, now), taken, "seconds");
+  assert.equal(fixTimeMs(undefined, now), now);
+  assert.equal(fixTimeMs(Number.NaN, now), now);
+  // Another clock (a week off), or ahead of the page's: the time it arrived.
+  assert.equal(fixTimeMs(taken - 7 * 86_400_000, now), now);
+  assert.equal(fixTimeMs(now + 5_000, now), now);
 });

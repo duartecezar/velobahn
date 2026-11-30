@@ -49,6 +49,8 @@ const PAST_STOP_M = 50;
 const STANDING_MPS = 2;
 /** A minute of slack before a train counts as missed: trains in Berlin rarely leave early, and the rider can run. */
 export const MISSED_AFTER_MS = 60_000;
+/** A fix's own time further than this from the page's clock is not believed (another clock, a wrong unit). */
+const FIX_TIME_TRUSTED_MS = 10 * 60_000;
 /** Staying there this long ends the trip, so riding past it or one wild fix doesn't. */
 export const ARRIVE_AFTER_MS = 5_000;
 /**
@@ -202,6 +204,18 @@ export function atDestination(
 export function atDestinationSince(since: number | null, at: boolean | null, nowMs: number): number | null {
   if (at === null) return since;
   return at ? (since ?? nowMs) : null;
+}
+
+/**
+ * When a fix was taken, from GeolocationPosition.timestamp: a delayed callback, or a cached position
+ * handed over first, is not a new observation. WebKit gives it in microseconds, not the milliseconds
+ * of the spec (seen in Safari's engine, 2026-11-30); seconds are read too. A time that still isn't
+ * within 10 min of the page's clock is not believed: the time the fix arrived. Never in the future.
+ */
+export function fixTimeMs(timestamp: number | null | undefined, nowMs: number): number {
+  if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0) return nowMs;
+  const ms = timestamp > 1e14 ? timestamp / 1000 : timestamp < 1e11 ? timestamp * 1000 : timestamp;
+  return Math.abs(nowMs - ms) <= FIX_TIME_TRUSTED_MS ? Math.min(ms, nowMs) : nowMs;
 }
 
 export function hasArrived(since: number | null, nowMs: number, afterMs = ARRIVE_AFTER_MS): boolean {
