@@ -22,6 +22,8 @@ export interface Settings {
   elevators: ElevatorMode;
   /** Chosen by hand: then another bike keeps it; otherwise it follows the bike (an e-bike needs elevators). */
   elevatorsByHand?: true;
+  /** Spoken get-off alerts on trains (v0.5.3): on unless switched off, so settings stored before have them. */
+  spokenAlerts?: false;
 }
 
 export const SETTINGS_KEY = "bike-project:settings:v1";
@@ -92,7 +94,17 @@ export function parseSettings(v: unknown): Settings {
     ...(byHand && isElevatorMode(s.elevators)
       ? { elevators: s.elevators, elevatorsByHand: true as const }
       : { elevators: DEFAULT_ELEVATORS[bike] }),
+    ...(s.spokenAlerts === false ? { spokenAlerts: false as const } : {}),
   };
+}
+
+/** Whether the trip says when to get off. */
+export const spokenAlertsOn = (settings: Settings) => settings.spokenAlerts !== false;
+
+/** Spoken alerts switched on or off; on is stored as nothing, as before v0.5.3. */
+export function withSpokenAlerts(settings: Settings, on: boolean): Settings {
+  const { spokenAlerts: _, ...rest } = settings;
+  return on ? rest : { ...rest, spokenAlerts: false };
 }
 
 export function loadSettings(): Settings {

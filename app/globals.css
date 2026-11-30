@@ -2375,6 +2375,22 @@ footer {
   accent-color: var(--accent);
 }
 
+/* Spoken alerts: Test beside what is said when. */
+.settings-test {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.settings-test .pill {
+  flex: none;
+}
+
+.settings-test p {
+  margin: 0;
+}
+
 .settings-note {
   padding: 8px 10px;
   border-radius: 8px;

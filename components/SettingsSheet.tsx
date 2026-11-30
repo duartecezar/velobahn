@@ -9,14 +9,18 @@ import {
   MAX_SPEED_KMH,
   MIN_SPEED_KMH,
   speedText,
+  spokenAlertsOn,
   stepSpeed,
   TRAIN_TYPES,
   withAvoided,
   withBike,
   withElevatorMode,
+  withSpokenAlerts,
   type ElevatorMode,
   type Settings,
 } from "@/lib/settings";
+import { canSpeak, speak } from "@/lib/speech";
+import { nextStationText } from "@/lib/spoken-alerts";
 import { Sheet } from "./Sheet";
 
 /** What each elevator mode does, under its choice (docs/decisions.md P6). */
@@ -26,8 +30,13 @@ const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
   any: "Stations aren't checked for elevators.",
 };
 
-/** The bike and its speed, the elevators, the types of train to leave out and the bike ticket (lib/settings.ts); each change is kept at once. */
+/**
+ * The bike and its speed, the elevators, the types of train to leave out, the bike ticket and the
+ * spoken alerts (lib/settings.ts); each change is kept at once.
+ */
 export function SettingsSheet({ settings, onChange, onClose }: { settings: Settings; onChange: (next: Settings) => void; onClose: () => void }) {
+  // No voice in this browser: no switch either.
+  const [speaks] = useState(canSpeak);
   // Switching off the last type of train: why it stays on.
   const [lastOn, setLastOn] = useState(false);
   const fallback = DEFAULT_SPEED_KMH[settings.bike];
@@ -155,6 +164,28 @@ export function SettingsSheet({ settings, onChange, onClose }: { settings: Setti
             Routes say when your bike ticket isn&apos;t enough for their zones. The Deutschlandticket doesn&apos;t include a bike.
           </p>
         </section>
+
+        {speaks && (
+          <section className="settings-group" aria-labelledby="settings-spoken">
+            <h3 id="settings-spoken">Spoken alerts</h3>
+            <label className="settings-toggle">
+              <span>Say when to get off the train</span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={spokenAlertsOn(settings)}
+                onChange={(e) => onChange(withSpokenAlerts(settings, e.target.checked))}
+              />
+            </label>
+            <div className="settings-test">
+              {/* A tap: the phone lets the page speak; the silent switch and the volume can be checked here. */}
+              <button type="button" className="pill" onClick={() => speak(nextStationText("Ostkreuz"))}>
+                Test
+              </button>
+              <p className="muted small">&quot;Get off at the next station&quot; as the train leaves the stop before, &quot;Get off now&quot; on arriving.</p>
+            </div>
+          </section>
+        )}
       </div>
     </Sheet>
   );
