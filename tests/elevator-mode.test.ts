@@ -229,3 +229,17 @@ test("Required fallback trains cannot restore stairs when the direct ride is acc
   assert.equal(listed[1].bikesUnknown, true);
   assert.equal(listed[1].profiles, undefined);
 });
+
+test("Preferred fallback trains with stairs move down without disappearing or exceeding the cap", () => {
+  const ride = option(40, 0);
+  ride.legs[0].mode = "BIKE";
+  const stairs = option(34, 0, ["stairs"]);
+  const clean = option(42, 0, ["elevator"]);
+  const later = option(45, 0, ["unknown"]);
+  const last = option(47, 0, ["unknown"]);
+  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean] }, false, "fastest", "preferred");
+  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, clean.endTime, stairs.endTime]);
+  assert.ok(listed.slice(1).every((it) => it.bikesUnknown && !it.profiles));
+  const capped = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean, later, last] }, false, "fastest", "preferred");
+  assert.deepEqual(capped.map((it) => it.endTime), [ride.endTime, clean.endTime, later.endTime, last.endTime]);
+});
