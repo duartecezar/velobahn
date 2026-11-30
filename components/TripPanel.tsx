@@ -286,6 +286,7 @@ export function TripPanel({
   const watchRef = useRef<Watch>(WATCH_START);
   const reroutesRef = useRef<Reroutes>({ lastAt: 0, inFlight: false, noneLeft: false });
   const rerouteAbortRef = useRef<AbortController | null>(null);
+  const liftsAbortRef = useRef<AbortController | null>(null);
   const resumeEpochRef = useRef(0);
   const paused = clock.pausedAt !== undefined;
   const pausedRef = useRef(paused);
@@ -452,6 +453,7 @@ export function TripPanel({
     pausedRef.current = true;
     resumeEpochRef.current++;
     rerouteAbortRef.current?.abort();
+    liftsAbortRef.current?.abort();
     rerouteAbortRef.current = null;
     // An old request owns its old state, including its finally and cooldown.
     reroutesRef.current = { lastAt: 0, inFlight: false, noneLeft: reroutesRef.current.noneLeft };
@@ -645,6 +647,7 @@ export function TripPanel({
     endedRef.current = true;
     resumeEpochRef.current++;
     rerouteAbortRef.current?.abort();
+    liftsAbortRef.current?.abort();
     stopSpeaking();
   }
 
@@ -925,20 +928,23 @@ export function TripPanel({
   const liftTrain = !paused && settings.elevators !== "any" && (moment.kind === "waiting" || moment.kind === "on-train") ? moment.leg : null;
   const liftsOnBoard = moment.kind === "on-train";
   useEffect(() => {
-    if (!liftTrain) return;
-    let gone = false;
+    if (!liftTrain || endedRef.current) return;
+    const controller = new AbortController();
+    liftsAbortRef.current = controller;
     const check = async () => {
+      if (controller.signal.aborted || pausedRef.current || endedRef.current) return;
       const route = latest.current.itinerary;
       const from = route.legs.indexOf(liftTrain);
       if (from < 0) return;
-      const stations = await elevatorStatus(stationLegs(route.legs, from));
-      if (gone || !stations || pausedRef.current || latest.current.itinerary !== route) return;
+      const stations = await elevatorStatus(stationLegs(route.legs, from), controller.signal);
+      if (controller.signal.aborted || endedRef.current || !stations || pausedRef.current || latest.current.itinerary !== route) return;
       setLiftsOut({ for: route, stations: newlyOut(route.stations, stations) });
     };
     if (liftsOnBoard) void check();
     const id = setInterval(() => void check(), ELEVATOR_CHECK_MS);
     return () => {
-      gone = true;
+      controller.abort();
+      if (liftsAbortRef.current === controller) liftsAbortRef.current = null;
       clearInterval(id);
     };
   }, [liftTrain, liftsOnBoard]);

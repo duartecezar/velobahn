@@ -89,3 +89,23 @@ test("a trip's elevator check: the stations when FaSta answered; nothing otherwi
   }
   assert.equal(await elevatorStatus([]), null);
 });
+
+
+test("elevator checks forward cancellation, including an already cancelled caller", async (t) => {
+  const legs = [{ mode: "TRANSIT" as const, from: { name: "Musterhausen", lat: 52.5, lon: 13.1 }, to: { name: "Feldhalt", lat: 52.5, lon: 13.2 } }];
+  for (const already of [false, true]) {
+    let requestSignal: AbortSignal | undefined;
+    t.mock.method(globalThis, "fetch", (_url: unknown, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      requestSignal = init.signal as AbortSignal;
+      const abort = () => reject(new DOMException("Cancelled", "AbortError"));
+      if (requestSignal.aborted) abort();
+      else requestSignal.addEventListener("abort", abort, { once: true });
+    }));
+    const controller = new AbortController();
+    if (already) controller.abort();
+    const pending = elevatorStatus(legs, controller.signal);
+    controller.abort();
+    assert.equal(requestSignal?.aborted, true);
+    assert.equal(await pending, null);
+  }
+});

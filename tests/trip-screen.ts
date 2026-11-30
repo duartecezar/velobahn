@@ -52,8 +52,8 @@ export function tripScreen(
       plan: () => new Promise(() => {}),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
       trainStatus: () => Promise.resolve({ status: "running" }),
-      elevatorStatus: (legs: StationLeg[]) => {
-        liftChecks.push({ atMs: Date.now(), legs });
+      elevatorStatus: (legs: StationLeg[], signal?: AbortSignal) => {
+        liftChecks.push({ atMs: Date.now(), legs, signal });
         return o.elevatorStatus ? o.elevatorStatus(legs) : Promise.resolve(null);
       },
     },
@@ -67,7 +67,7 @@ export function tripScreen(
     },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
-  const liftChecks: { atMs: number; legs: StationLeg[] }[] = [];
+  const liftChecks: { atMs: number; legs: StationLeg[]; signal?: AbortSignal }[] = [];
   const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
   const props = {

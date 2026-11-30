@@ -155,3 +155,30 @@ test("out of service already when the route was found: said at Start, not again 
   assert.equal(h.liftChecks.length, 1);
   assert.doesNotMatch(h.text(), /out of service|New route/);
 });
+
+
+for (const action of ["pause", "end", "unmount"] as const) {
+  test(`an elevator request is cancelled on ${action} and its late answer is ignored`, async (t) => {
+    let answer!: (stations: StationCheck[]) => void;
+    const h = tripScreen(t, {
+      itinerary,
+      destination: { ...station("Musterstraße 1", END), id: "end", kind: "address" },
+      startMs: clock("15:20:00"),
+      settings: withElevatorMode(DEFAULT_SETTINGS, "required"),
+      elevatorStatus: () => new Promise((resolve) => { answer = resolve; }),
+    });
+    await h.at(clock("15:29:00"));
+    await h.fix(BETWEEN, 15, 12);
+    assert.equal(h.liftChecks.length, 1);
+    const signal = h.liftChecks[0].signal!;
+    assert.equal(signal.aborted, false);
+    if (action === "pause") await h.click("Pause trip");
+    else if (action === "end") { await h.click("End"); await h.click("End now"); }
+    else h.unmount();
+    assert.equal(signal.aborted, true);
+    answer([alight(true)]);
+    await h.at(clock("15:39:00"));
+    assert.equal(h.liftChecks.length, 1);
+    assert.ok(h.outOnMap.every((out) => out.length === 0));
+  });
+}
