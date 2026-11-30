@@ -181,3 +181,9 @@ test("Transitous: short same-name corners survive until U-turn merging", () => {
   assert.equal(steps[0].distanceM, 300);
   assert.equal(steps[1].distanceM, 310);
 });
+
+test("Transitous: two short corners onto a different street keep the first real turn", () => {
+  const line = [m(0, 0), m(0, 200), m(18, 200), m(18, 400)];
+  const raw = [motis("Musterstraße", line[0], line[1], 200), motis("Querweg", line[1], line[2], 18), motis("Beispielweg", line[2], line[3], 200)];
+  assert.deepEqual(mapSteps(raw, line)!.steps.map((s) => s.direction), ["DEPART", "RIGHT", "LEFT"]);
+});
