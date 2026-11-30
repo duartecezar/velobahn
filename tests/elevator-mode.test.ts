@@ -214,3 +214,18 @@ test("transfer thresholds preserve the Fastest tie-break and work for arrive-by 
   const later = option(40, 1, ["elevator"], 5);
   assert.equal(rankInMode({ itineraries: [direct, later] }, true, "fastest", "preferred")[0].startTime, later.startTime);
 });
+
+test("Required fallback trains cannot restore stairs when the direct ride is accessible", () => {
+  const ride = option(40, 0);
+  ride.legs[0].mode = "BIKE";
+  const stairs = option(30, 0, ["stairs"]);
+  const unknown = option(42, 0, ["unknown"]);
+  assert.deepEqual(
+    rankInMode({ itineraries: [ride], bikesUnknown: [stairs] }, false, "fastest", "required").map((it) => it.endTime),
+    [ride.endTime],
+  );
+  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, unknown] }, false, "fastest", "required");
+  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, unknown.endTime]);
+  assert.equal(listed[1].bikesUnknown, true);
+  assert.equal(listed[1].profiles, undefined);
+});

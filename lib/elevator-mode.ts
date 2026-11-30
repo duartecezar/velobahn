@@ -85,7 +85,10 @@ export function rankInMode(res: PlanResponse, arriveBy: boolean, first: Profile,
   const all = [...res.itineraries, ...(res.leastCycling ?? [])];
   const { allowed, below } = elevatorOrder(all, mode, arriveBy);
   const keep = (list: Itinerary[]) => list.filter((it) => allowed.includes(it));
-  const bikesUnknown = elevatorOrder(res.bikesUnknown ?? [], mode, arriveBy).allowed;
+  // A usable primary route means not every route has stairs, even if all fallbacks do.
+  const bikesUnknown = elevatorOrder(res.bikesUnknown ?? [], mode, arriveBy).allowed.filter(
+    (it) => mode !== "required" || !hasStairs(it) || !allowed.some((o) => !cancelled(o) && !hasStairs(o)),
+  );
   const ranked = rankProfiles(keep(res.itineraries), res.leastCycling ? keep(res.leastCycling) : null, arriveBy, first, bikesUnknown).itineraries;
   // An option both searches found shows once.
   return [...ranked, ...below.filter((it, i) => below.findIndex((o) => sameOption(o, it)) === i)];
