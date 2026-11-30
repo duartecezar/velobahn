@@ -5,7 +5,7 @@
 // it down, Doesn't matter checks nothing. Unknown never drops a route. No network here.
 
 import type { Itinerary, PlanResponse, StationCheck } from "./contract";
-import { rankProfiles, sameOption, type Profile } from "./profiles";
+import { rankProfiles, sameOption, withoutShortHops, type Profile } from "./profiles";
 import type { ElevatorMode } from "./settings";
 
 /** Preferred: a route with stairs stays up only when it arrives this much earlier than the best without. */
@@ -59,6 +59,11 @@ export function elevatorOrder(options: Itinerary[], mode: ElevatorMode, arriveBy
       allowed = options.filter((it) => !below.includes(it));
     }
   }
+  // A short hop that should disappear cannot demote the route replacing it for
+  // having more transfers. Stairs already excluded above cannot suppress a route.
+  const candidates = [...allowed, ...below];
+  allowed = withoutShortHops(allowed, arriveBy);
+  below = withoutShortHops(below, arriveBy, candidates);
   // Each transfer is another elevator to find: one more must be worth 5 minutes.
   const worth = (it: Itinerary) => laterSec(it, allowed[0], arriveBy) + it.transfers * TRANSFER_WORTH_SEC;
   const needless = allowed.filter(

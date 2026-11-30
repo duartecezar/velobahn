@@ -184,3 +184,33 @@ test("real data: S+U Alexanderplatz by elevator, S-Bahn to U8 linked; U Afrikani
   const m4 = route([train(at("S+U Alexanderplatz/Dircksenstr.", 13.4112, 52.5228), at("Spandauer Str./Marienkirche", 13.4048, 52.5199), "TRAM", 0, 3, "M4")]);
   assert.deepEqual(stationChecks(m4, osm), []);
 });
+
+test("short-hop filtering precedes transfer demotion in both planner and reroutes", () => {
+  const hop = option(40, 0, ["unknown"]);
+  hop.legs[0].distanceM = 1500;
+  const solid = option(37, 1, ["elevator"]);
+  for (const mode of ["required", "preferred"] as const) {
+    const listed = rankInMode({ itineraries: [hop, solid] }, false, "fastest", mode);
+    assert.deepEqual(listed.map((it) => it.endTime), [solid.endTime]);
+    assert.deepEqual(listed[0].profiles?.[0], "fastest");
+    assert.equal(rerouteOption(rerouteOptions([hop, solid], mode)), solid);
+  }
+});
+
+test("demoted stairs options cannot reintroduce a short hop suppressed by an allowed route", () => {
+  const hop = option(37, 0, ["stairs"]);
+  hop.legs[0].distanceM = 1500;
+  const solid = option(40, 0, ["elevator"]);
+  const listed = rankInMode({ itineraries: [hop, solid] }, false, "fastest", "preferred");
+  assert.deepEqual(listed.map((it) => it.endTime), [solid.endTime]);
+});
+
+test("transfer thresholds preserve the Fastest tie-break and work for arrive-by searches", () => {
+  const direct = option(40, 0, ["unknown"]);
+  const tie = option(38, 1, ["elevator"]);
+  const enough = option(35, 1, ["elevator"]);
+  assert.equal(rankInMode({ itineraries: [tie, direct] }, false, "fastest", "required")[0].transfers, 0);
+  assert.equal(rankInMode({ itineraries: [enough, direct] }, false, "fastest", "required")[0].transfers, 1);
+  const later = option(40, 1, ["elevator"], 5);
+  assert.equal(rankInMode({ itineraries: [direct, later] }, true, "fastest", "preferred")[0].startTime, later.startTime);
+});
