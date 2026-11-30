@@ -405,3 +405,41 @@ test("a linked transfer cannot override a platform outage; the same platform sti
   }
   assert.equal(stationChecks({ ...itinerary, legs: [incoming, { ...outgoing, from: incoming.to }] }, linked, out)[1].access, "step-free");
 });
+
+test("concurrent failures share one request and the same one-minute back-off", async () => {
+  let now = T;
+  let fail!: (reason: Error) => void;
+  let calls = 0;
+  const source = fastaSource({
+    keys: () => KEYS, data, now: () => now,
+    fetch: (() => { calls++; return new Promise<Response>((_resolve, reject) => { fail = reject; }); }) as typeof fetch,
+  });
+  const batch = Array.from({ length: 20 }, () => source.snapshot());
+  assert.equal(calls, 1);
+  fail(new TypeError("offline"));
+  assert.ok((await Promise.all(batch)).every((result) => result === null));
+  now += 59_999;
+  assert.ok((await Promise.all(Array.from({ length: 20 }, () => source.snapshot()))).every((result) => result === null));
+  assert.equal(calls, 1);
+  now++;
+  const retry = source.snapshot();
+  assert.equal(calls, 2);
+  fail(new TypeError("offline"));
+  assert.equal(await retry, null);
+});
+
+test("concurrent area fallback consumes the same daily budget, reset at UTC midnight", async () => {
+  let now = Date.parse("2026-12-07T22:59:59Z");
+  const net = fakeFetch([() => new Response(null, { status: 400 }), ok([])]);
+  const source = fastaSource({ keys: () => KEYS, data, fetch: net.fn, now: () => now, limit: 1 });
+  assert.ok((await Promise.all(Array.from({ length: 20 }, () => source.snapshot()))).every((result) => result === null));
+  assert.equal(net.sent.length, 1, "area fallback cannot exceed the remaining quota");
+  now = Date.parse("2026-12-07T23:00:00Z");
+  assert.equal(await source.snapshot(), null, "Berlin midnight does not reset a UTC quota");
+  now = Date.parse("2026-12-08T00:00:00Z");
+  const answers = await Promise.all(Array.from({ length: 20 }, () => source.snapshot()));
+  assert.ok(answers[0]);
+  assert.ok(answers.every((result) => result === answers[0]));
+  assert.equal(net.sent.length, 2);
+  assert.equal(net.sent[1].url, `${FASTA_BASE_URL}/facilities?type=ELEVATOR`);
+});
