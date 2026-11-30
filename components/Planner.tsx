@@ -6,7 +6,8 @@ import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, tra
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
-import { loadFirstProfile, PROFILES, rankProfiles, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
+import { rankInMode, stairsStations } from "@/lib/elevator-mode";
+import { loadFirstProfile, PROFILES, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
@@ -282,7 +283,8 @@ export function Planner() {
 
   /** New settings, kept at once. Routes found with another speed or other trains go; the bike ticket only changes what is said. */
   function changeSettings(next: Settings) {
-    const replan = next.speedKmh !== settings.speedKmh || next.avoid.join() !== settings.avoid.join();
+    // The elevator mode decides which routes show: a new search, as for the speed and the trains.
+    const replan = next.speedKmh !== settings.speedKmh || next.avoid.join() !== settings.avoid.join() || next.elevators !== settings.elevators;
     setSettings(next);
     storeSettings(next);
     if (replan) clearResults();
@@ -475,7 +477,7 @@ export function Planner() {
       const res = await plan(req, controller.signal);
       const options = bikeOnly
         ? res.itineraries
-        : rankProfiles(res.itineraries, res.leastCycling ?? null, req.arriveBy === true, firstProfile, res.bikesUnknown).itineraries;
+        : rankInMode(res, req.arriveBy === true, firstProfile, settings.elevators);
       found = withPlaceNames(options, start, end);
       setSelected(0);
       setOpenCard(null);
@@ -819,8 +821,18 @@ export function Planner() {
                   onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
                   ticket={settings.ticket}
                   avoid={settings.avoid}
+                  elevators={settings.elevators}
                   onOpenSettings={() => setSettingsOpen(true)}
                 />
+                {/* Doesn't matter (P6): once, under the list, that stations weren't checked. */}
+                {settings.elevators === "any" && itineraries.some((it) => it.stations) && (
+                  <p className="muted small elevators-off">
+                    Elevators not checked ·{" "}
+                    <button type="button" className="link" onClick={() => setSettingsOpen(true)}>
+                      Settings
+                    </button>
+                  </p>
+                )}
                 <p className="muted small">
                   Start follows you on the map with GPS. Your location is sent only to find a route from where you
                   are (when you search, or when you leave the route). When a ride has a lot of cobblestones, its start and end
@@ -903,6 +915,7 @@ export function Planner() {
         onOpenStation={trip ? undefined : setStation}
         me={whereIAm}
         focusLeg={trip ? null : focusLeg}
+        stairs={stairsStations(trip ? tripItinerary : selectedItinerary, settings.elevators)}
       />
 
       {/* From the start: where the user is if location is already allowed (never asked for here), else central Berlin. */}
