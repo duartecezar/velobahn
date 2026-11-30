@@ -31,7 +31,7 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
-import { momentTrain, phraseOf, rideKey, SpokenAlerts } from "@/lib/spoken-alerts";
+import { momentTrain, phraseOf, rideKey, SpokenAlerts, type PhraseKind } from "@/lib/spoken-alerts";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
@@ -511,7 +511,9 @@ export function TripPanel({
       const nowMs = Date.now();
       if (document.visibilityState === "hidden") {
         hiddenAt = nowMs;
-        stopSpeaking();
+        // A phrase cut off half said is said again on return, if still within its minute.
+        const said = saidRef.current;
+        if (stopSpeaking() && said) alertsRef.current!.again(said.ride, said.kind);
         return;
       }
       visibleSinceRef.current = nowMs;
@@ -895,13 +897,16 @@ export function TripPanel({
   // the next train after a miss being another ride. Never paused, never from a hidden page later.
   const alertsRef = useRef<SpokenAlerts | null>(null);
   alertsRef.current ??= new SpokenAlerts();
+  const saidRef = useRef<{ ride: string; kind: PhraseKind } | null>(null);
   const sayTrain = momentTrain(moment);
   const phrase = sayTrain && spokenAlertsOn(settings) ? phraseOf(moment) : null;
   const ride = sayTrain ? rideKey(trainKey(sayTrain), missedOn.get(trainKey(sayTrain))) : "";
   useEffect(() => {
     if (endedRef.current) return;
     const text = alertsRef.current!.next(ride, phrase, Date.now(), { paused, visible: document.visibilityState === "visible" });
-    if (text) speak(text);
+    if (!text) return;
+    saidRef.current = { ride, kind: phrase!.kind };
+    speak(text);
   }, [ride, phrase?.text, paused, now]);
   useEffect(() => {
     if (!spokenAlertsOn(settings)) stopSpeaking();

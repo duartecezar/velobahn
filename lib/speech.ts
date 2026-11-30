@@ -35,7 +35,10 @@ export function primeSpeech(): void {
   window.speechSynthesis.speak(utterance);
 }
 
-/** Nothing more: paused, or the trip is over. */
-export function stopSpeaking(): void {
-  if (canSpeak()) window.speechSynthesis.cancel();
+/** Nothing more: paused, hidden, or the trip is over. True when it cut off something being said. */
+export function stopSpeaking(): boolean {
+  if (!canSpeak()) return false;
+  const cut = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+  window.speechSynthesis.cancel();
+  return cut;
 }

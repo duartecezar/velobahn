@@ -32,7 +32,8 @@ export function tripScreen(
     removeEventListener(type: string, fn: () => void) { listeners.get(type)?.delete(fn); },
   };
   const event = (type: string) => { for (const fn of listeners.get(type) ?? []) fn(); };
-  const speech = { stops: 0, primes: 0 };
+  // `talking`: a phrase is still being said (speak starts one; set false once it has been said to its end).
+  const speech = { stops: 0, primes: 0, talking: false };
   // What the phone says (lib/speech.ts): kept here, with the trip's time.
   const spoken: { atMs: number; text: string }[] = [];
   const globals: Record<string, unknown> = {
@@ -61,9 +62,17 @@ export function tripScreen(
     "./PlatformBadge": { PlatformBadge: () => null },
     "./ManeuverGlyph": { ManeuverGlyph: () => null },
     "@/lib/speech": {
-      speak: (text: string) => spoken.push({ atMs: Date.now(), text }),
+      speak(text: string) {
+        spoken.push({ atMs: Date.now(), text });
+        speech.talking = true;
+      },
       primeSpeech() { speech.primes++; },
-      stopSpeaking() { speech.stops++; },
+      stopSpeaking() {
+        speech.stops++;
+        const cut = speech.talking;
+        speech.talking = false;
+        return cut;
+      },
     },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];

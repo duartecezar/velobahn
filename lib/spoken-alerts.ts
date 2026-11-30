@@ -71,6 +71,12 @@ export class SpokenAlerts {
     if (phrase.kind === "now") state.done.next = true;
     return phrase.text;
   }
+
+  /** A phrase cut off before its end (the page hidden): due again on return, within its same minute. */
+  again(ride: string, kind: PhraseKind): void {
+    const state = this.rides.get(ride);
+    if (state) delete state.done[kind];
+  }
 }
 
 /** The ride a train leg is: the leg, and the last miss of it (the next train after a miss is another ride). */
