@@ -96,9 +96,16 @@ export function arrivalDirection(geometry: LonLat[]): [number, number] | null {
   let start = geometry[0];
   let walked = 0;
   for (let i = geometry.length - 1; i > 0; i--) {
-    walked += distanceM(geometry[i - 1], geometry[i]);
-    start = geometry[i - 1];
-    if (walked >= APPROACH_M) break;
+    const a = geometry[i - 1];
+    const b = geometry[i];
+    const length = distanceM(a, b);
+    if (walked + length >= APPROACH_M) {
+      const fraction = (APPROACH_M - walked) / length;
+      start = [b[0] + (a[0] - b[0]) * fraction, b[1] + (a[1] - b[1]) * fraction];
+      break;
+    }
+    walked += length;
+    start = a;
   }
   const [x, y] = local(end, start);
   const length = Math.hypot(x, y);
