@@ -1,6 +1,7 @@
-// The rider's settings (docs/decisions.md P5, P7, v0.4): the bike and its average speed, the
-// types of train to leave out, and the bike ticket. Kept in this browser under one key; with none
-// stored the app plans as before, at 13.3 km/h with every type of train, and assumes no bike ticket.
+// The rider's settings (docs/decisions.md P5, P6, P7, v0.4, v0.5): the bike and its average speed,
+// the types of train to leave out, the bike ticket, and how much elevators matter. Kept in this
+// browser under one key; with none stored the app plans as before, at 13.3 km/h with every type of
+// train, assumes no bike ticket, and doesn't check elevators.
 
 /** Normal bike, or an e-bike (Pedelec) assisted up to 25 km/h. S-Pedelecs and cargo bikes are left out: trains exclude them, or it's unclear (§7). */
 export type BikeType = "normal" | "ebike";
@@ -8,6 +9,8 @@ export type BikeType = "normal" | "ebike";
 export type TrainType = "sbahn" | "ubahn" | "regional" | "tram";
 /** "My bike ticket" (P7): its zones, or none. The Deutschlandticket doesn't include a bike. */
 export type BikeTicket = "none" | "AB" | "ABC";
+/** Elevators (P6): routes through a station without one dropped, moved down, or not checked. */
+export type ElevatorMode = "required" | "preferred" | "any";
 
 export interface Settings {
   bike: BikeType;
@@ -16,6 +19,9 @@ export interface Settings {
   /** Train types left out of every search; never all of them (Bike only does that). */
   avoid: TrainType[];
   ticket: BikeTicket;
+  elevators: ElevatorMode;
+  /** Chosen by hand: then another bike keeps it; otherwise it follows the bike (an e-bike needs elevators). */
+  elevatorsByHand?: true;
 }
 
 export const SETTINGS_KEY = "bike-project:settings:v1";
@@ -39,15 +45,31 @@ export const TRAIN_TYPES: { id: TrainType; label: string; modes: string[] }[] = 
   { id: "tram", label: "Tram", modes: ["TRAM"] },
 ];
 
+/** A heavy e-bike can't reasonably be carried up stairs (P6). */
+export const DEFAULT_ELEVATORS: Record<BikeType, ElevatorMode> = { normal: "any", ebike: "required" };
+
+export const ELEVATOR_MODES: { id: ElevatorMode; label: string }[] = [
+  { id: "required", label: "Required" },
+  { id: "preferred", label: "Preferred" },
+  { id: "any", label: "Doesn't matter" },
+];
+
 export const BIKE_TICKETS: { id: BikeTicket; label: string }[] = [
   { id: "AB", label: "AB" },
   { id: "ABC", label: "ABC" },
   { id: "none", label: "None" },
 ];
 
-export const DEFAULT_SETTINGS: Settings = { bike: "normal", speedKmh: DEFAULT_SPEED_KMH.normal, avoid: [], ticket: "none" };
+export const DEFAULT_SETTINGS: Settings = {
+  bike: "normal",
+  speedKmh: DEFAULT_SPEED_KMH.normal,
+  avoid: [],
+  ticket: "none",
+  elevators: DEFAULT_ELEVATORS.normal,
+};
 
 const isTrainType = (v: unknown): v is TrainType => TRAIN_TYPES.some((t) => t.id === v);
+const isElevatorMode = (v: unknown): v is ElevatorMode => ELEVATOR_MODES.some((m) => m.id === v);
 
 /** A speed the app plans with: within 8–25 km/h, to a tenth. */
 export function validSpeed(kmh: unknown): kmh is number {
@@ -59,12 +81,17 @@ export function parseSettings(v: unknown): Settings {
   const s = (v && typeof v === "object" ? v : {}) as Partial<Record<keyof Settings, unknown>>;
   const bike: BikeType = s.bike === "ebike" ? "ebike" : "normal";
   const avoid = Array.isArray(s.avoid) ? [...new Set(s.avoid.filter(isTrainType))] : [];
+  const byHand = s.elevatorsByHand === true;
   return {
     bike,
     speedKmh: validSpeed(s.speedKmh) ? Math.round(s.speedKmh * 10) / 10 : DEFAULT_SPEED_KMH[bike],
     // All of them left out would leave no train: then none is.
     avoid: avoid.length < TRAIN_TYPES.length ? avoid : [],
     ticket: s.ticket === "AB" || s.ticket === "ABC" ? s.ticket : "none",
+    // Settings stored before v0.5 have none: the bike's own.
+    ...(byHand && isElevatorMode(s.elevators)
+      ? { elevators: s.elevators, elevatorsByHand: true as const }
+      : { elevators: DEFAULT_ELEVATORS[bike] }),
   };
 }
 
@@ -87,9 +114,14 @@ export function storeSettings(settings: Settings): boolean {
   }
 }
 
-/** Another bike: its own default speed. */
+/** Another bike: its own default speed, and its own elevator mode unless one was chosen by hand. */
 export function withBike(settings: Settings, bike: BikeType): Settings {
-  return { ...settings, bike, speedKmh: DEFAULT_SPEED_KMH[bike] };
+  return { ...settings, bike, speedKmh: DEFAULT_SPEED_KMH[bike], ...(settings.elevatorsByHand ? {} : { elevators: DEFAULT_ELEVATORS[bike] }) };
+}
+
+/** An elevator mode chosen by hand: kept from then on, whatever the bike. */
+export function withElevatorMode(settings: Settings, elevators: ElevatorMode): Settings {
+  return { ...settings, elevators, elevatorsByHand: true };
 }
 
 /** Half a km/h up or down, onto the half-km/h steps (13.3 goes to 13.5 or 13), within 8–25. */

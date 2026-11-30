@@ -27,6 +27,7 @@ import {
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { FAR_TURN_M, maneuverDistance, maneuverOf, type Glyph } from "@/lib/maneuver";
 import { rerouteOption } from "@/lib/profiles";
+import { elevatorLines, rerouteOptions } from "@/lib/elevator-mode";
 import { nextShown, type Shown } from "@/lib/rider-position";
 import type { Settings } from "@/lib/settings";
 import { ticketNote } from "@/lib/bike-ticket";
@@ -419,8 +420,9 @@ export function TripPanel({
         },
         AbortSignal.any([controller.signal, AbortSignal.timeout(REROUTE_WAIT_MS)]),
       );
-      // Riding there when that is about as fast; never a short train hop another option comes close to.
-      const next = rerouteOption(res.itineraries);
+      // Riding there when that is about as fast; never a short train hop another option comes close to;
+      // in the elevator mode, as the planner would list them (lib/elevator-mode.ts).
+      const next = rerouteOption(rerouteOptions(res.itineraries, settings.elevators));
       if (!next) throw new Error("no route");
       // The trip ended or was paused while searching: a late answer must not bring it back.
       if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return;
@@ -877,6 +879,8 @@ export function TripPanel({
   // Early or late against the arrival planned at Start, whatever new routes came since.
   const delta = !paused && arrival ? arrivalDelta(arrival.atMs, clock.plannedArrivalMs ?? Date.parse(itinerary.endTime)) : null;
   const ticketAtStart = ticketNote(itinerary, ticket);
+  // Stairs on the route, in Required (the best there was) or Preferred: said once at Start, as the ticket.
+  const stairsAtStart = elevatorLines(itinerary, settings.elevators).filter((l) => l.level !== "note");
   const breakReason = breakQuestion({
     clock,
     nowMs: now,
@@ -945,6 +949,12 @@ export function TripPanel({
           {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
           {/* Once, at Start: what the route needs of the bike ticket. */}
           {ticketAtStart && now < clock.startedAt + TICKET_NOTE_MS && <p className="trip-note">{ticketAtStart.text}</p>}
+          {now < clock.startedAt + TICKET_NOTE_MS &&
+            stairsAtStart.map((line) => (
+              <p key={line.text} className="trip-note warn">
+                {line.text}
+              </p>
+            ))}
           {/* Off the route, the banner itself says what is happening. */}
           {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
           {reroute.kind === "found" && <p className="trip-note">New route</p>}

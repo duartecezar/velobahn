@@ -923,6 +923,11 @@ button.link {
   visibility: hidden;
 }
 
+/* Stairs only at a station of the route, in the elevator mode: the same chip, in red. */
+.stairs-marker {
+  color: #b91c1c;
+}
+
 .start-marker {
   width: 16px;
   height: 16px;
@@ -2684,6 +2689,46 @@ footer {
 
 .route-note.good {
   background: rgb(22 163 74 / 0.18);
+}
+
+.route-note.bad {
+  background: rgb(220 38 38 / 0.18);
+}
+
+/* What a route's stations need in the elevator mode (lib/elevator-mode.ts), in the opened card. */
+.elevator-notes {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.elevator-notes li {
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.elevator-notes .error {
+  background: rgb(220 38 38 / 0.16);
+  color: var(--late);
+  font-weight: 700;
+}
+
+.elevator-notes .warn {
+  background: rgb(234 179 8 / 0.15);
+  font-weight: 600;
+}
+
+.elevator-notes .note {
+  color: var(--muted);
+  padding: 0 10px;
+}
+
+/* Doesn't matter: one quiet line under the routes. */
+.elevators-off {
+  margin: 6px 0 0;
 }
 
 .leg-note {

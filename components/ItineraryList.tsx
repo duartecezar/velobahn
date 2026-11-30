@@ -16,7 +16,8 @@ import { PlatformBadge } from "./PlatformBadge";
 import { detourText, stationDetours, type DetourSide } from "@/lib/station-detour";
 import { elevatorText } from "@/lib/elevator-legs";
 import { ticketNote, VBB_BIKE_TICKETS_URL } from "@/lib/bike-ticket";
-import { isAvoided, type BikeTicket, type TrainType } from "@/lib/settings";
+import { isAvoided, type BikeTicket, type ElevatorMode, type TrainType } from "@/lib/settings";
+import { elevatorLines } from "@/lib/elevator-mode";
 import { offeredTrains } from "@/lib/trip-trains";
 
 interface Props {
@@ -39,6 +40,8 @@ interface Props {
   ticket: BikeTicket;
   /** Train types the rider leaves out: never offered in a leg's lists. */
   avoid: readonly TrainType[];
+  /** How much elevators matter (lib/elevator-mode.ts): what each route says about its stations. */
+  elevators: ElevatorMode;
   /** Open Settings, to set the bike ticket. */
   onOpenSettings: () => void;
 }
@@ -396,6 +399,7 @@ export function ItineraryList({
   onFocusLeg,
   ticket,
   avoid,
+  elevators,
   onOpenSettings,
 }: Props) {
   const [openLegs, setOpenLegs] = useState<ReadonlySet<number>>(new Set());
@@ -484,6 +488,8 @@ export function ItineraryList({
         const realTime = it.legs.some((l) => l.realTime);
         const cobbles = itineraryCobblesM(it);
         const detours = stationDetours(it);
+        const stationLines = elevatorLines(it, elevators);
+        const stairs = stationLines.some((l) => l.level !== "note");
         const card = (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
             <button type="button" className="itinerary-head" aria-expanded={isOpen} onClick={() => onOpen(isOpen ? null : i)}>
@@ -503,8 +509,13 @@ export function ItineraryList({
                 {cobbles >= COBBLES_SHOWN_FROM_M && ` · ${cobblesText(cobbles)} cobblestones`}
               </span>
               {it.vsFastest && vsFastestText(it.vsFastest) && <span className="vs-fastest">{vsFastestText(it.vsFastest)}</span>}
-              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0 || it.bikesUnknown || zoneWarning(it, ticket)) && (
+              {(i === fewerCobbles || it.fewerCobbles || detours.size > 0 || it.bikesUnknown || zoneWarning(it, ticket) || stairs) && (
                 <span className="route-notes">
+                  {stairs && (
+                    <span className={elevators === "required" ? "route-note bad" : "route-note"} title={stationLines[0].text}>
+                      ⚠️ {elevators === "required" ? "No elevator" : "Stairs"}
+                    </span>
+                  )}
                   {zoneWarning(it, ticket) && (
                     <span className="route-note" title={ticketNote(it, ticket)?.text}>
                       🎫 {it.fareZone === "beyond" ? "Beyond ABC" : "Zone C"}
@@ -524,6 +535,15 @@ export function ItineraryList({
             </button>
             {isOpen && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
             {isOpen && <TicketLine itinerary={it} ticket={ticket} onOpenSettings={onOpenSettings} />}
+            {isOpen && stationLines.length > 0 && (
+              <ul className="elevator-notes">
+                {stationLines.map((line) => (
+                  <li key={line.text} className={line.level}>
+                    {line.text}
+                  </li>
+                ))}
+              </ul>
+            )}
             {isOpen && (
               <ol className="legs">
                 {it.legs.map((leg, j) => (

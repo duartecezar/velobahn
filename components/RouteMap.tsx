@@ -2,7 +2,7 @@
 
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import type { Itinerary, LatLon, Place } from "@/lib/contract";
+import type { Itinerary, LatLon, Place, StationCheck } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
@@ -42,6 +42,9 @@ const SIGN_LAYERS = [...STATION_LAYERS, "poi_transit"];
 const ELEVATOR_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="7.5" y="2.5" width="6" height="11" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
   '<path d="M2 6.5 4 4.25 6 6.5M2 9.5l2 2.25 2-2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/** Stairs: three steps. */
+const STAIRS_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h4v-3.5h4V6.5h4V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // Per-browser map settings. Flat (2D) with the S/U network shown unless changed.
 const VIEW_3D_KEY = "bike.map.3d";
@@ -156,6 +159,8 @@ interface Props {
   me?: LonLat | null;
   /** A leg of the route to show on its own; a new count shows it again. */
   focusLeg?: { legIndex: number; count: number } | null;
+  /** Stations of the route with stairs only, in the elevator mode (lib/elevator-mode.ts): a stairs chip each. */
+  stairs?: StationCheck[];
 }
 
 function routeGeoJson(itinerary: Itinerary | null): GeoJSON.FeatureCollection {
@@ -221,12 +226,14 @@ export function RouteMap({
   onOpenStation,
   me,
   focusLeg,
+  stairs = [],
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const elevatorMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const stairsMarkersRef = useRef<maplibregl.Marker[]>([]);
   // The route the camera last fitted: one moved to its station elevators is the same route.
   const fittedRef = useRef("");
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -568,11 +575,31 @@ export function RouteMap({
     placeElevators(map, elevatorMarkersRef.current);
   }, [itinerary]);
 
+  // The same chip, with steps, at each station of the route with stairs only (Required or Preferred).
+  const stairsKey = stairs.map((s) => `${s.lat},${s.lon}`).join("|");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    stairsMarkersRef.current.forEach((m) => m.remove());
+    stairsMarkersRef.current = stairs.map((s) => {
+      const el = document.createElement("div");
+      el.className = "elevator-marker stairs-marker";
+      el.innerHTML = STAIRS_SVG;
+      const label = `Stairs only at ${s.station}${s.platform ? `, platform ${s.platform}` : ""}`;
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", label);
+      el.title = label;
+      return new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map);
+    });
+    placeElevators(map, stairsMarkersRef.current);
+    // The stations, not the array: a new array with the same stations keeps its chips.
+  }, [stairsKey]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     let last = 0;
-    const place = () => placeElevators(map, elevatorMarkersRef.current);
+    const place = () => placeElevators(map, [...elevatorMarkersRef.current, ...stairsMarkersRef.current]);
     // While following the rider the map moves every frame: a few times a second is enough.
     const onMove = () => {
       const now = performance.now();

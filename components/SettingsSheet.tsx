@@ -5,6 +5,7 @@ import {
   BIKE_TICKETS,
   BIKE_TYPES,
   DEFAULT_SPEED_KMH,
+  ELEVATOR_MODES,
   MAX_SPEED_KMH,
   MIN_SPEED_KMH,
   speedText,
@@ -12,11 +13,20 @@ import {
   TRAIN_TYPES,
   withAvoided,
   withBike,
+  withElevatorMode,
+  type ElevatorMode,
   type Settings,
 } from "@/lib/settings";
 import { Sheet } from "./Sheet";
 
-/** The bike and its speed, and the types of train to leave out (lib/settings.ts); each change is kept at once. */
+/** What each elevator mode does, under its choice (docs/decisions.md P6). */
+const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
+  required: "Routes through a station with stairs only are left out. If every route has one, the best is shown with a warning.",
+  preferred: "Routes through a station with stairs only go lower in the list, unless they are at least 10 min faster.",
+  any: "Stations aren't checked for elevators.",
+};
+
+/** The bike and its speed, the elevators, the types of train to leave out and the bike ticket (lib/settings.ts); each change is kept at once. */
 export function SettingsSheet({ settings, onChange, onClose }: { settings: Settings; onChange: (next: Settings) => void; onClose: () => void }) {
   // Switching off the last type of train: why it stays on.
   const [lastOn, setLastOn] = useState(false);
@@ -76,6 +86,28 @@ export function SettingsSheet({ settings, onChange, onClose }: { settings: Setti
             </button>
           )}
           <p className="muted small">Times are estimates based on an average speed.</p>
+        </section>
+
+        <section className="settings-group" aria-labelledby="settings-elevators">
+          <h3 id="settings-elevators">Elevators</h3>
+          <div className="segmented" role="radiogroup" aria-labelledby="settings-elevators">
+            {ELEVATOR_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.elevators === m.id}
+                className={settings.elevators === m.id ? "on" : undefined}
+                onClick={() => onChange(withElevatorMode(settings, m.id))}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            {ELEVATOR_TEXT[settings.elevators]} Elevators come from OpenStreetMap; whether one works today isn&apos;t shown yet.
+            {!settings.elevatorsByHand && ` Set for ${settings.bike === "ebike" ? "an e-bike" : "a normal bike"}.`}
+          </p>
         </section>
 
         <section className="settings-group" aria-labelledby="settings-trains">
