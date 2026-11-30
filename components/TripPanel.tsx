@@ -948,7 +948,7 @@ export function TripPanel({
       clearInterval(id);
     };
   }, [liftTrain, liftsOnBoard]);
-  const outKey = outAhead.map((s) => `${s.kind}:${s.station}`).join("|");
+  const outKey = JSON.stringify(outAhead.flatMap((s) => s.outOfService ?? []));
   useEffect(() => {
     onElevatorsOut?.(outAhead.flatMap((s) => s.outOfService ?? []));
   }, [outKey]);

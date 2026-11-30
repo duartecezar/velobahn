@@ -204,3 +204,15 @@ test("elevator checks continue while the banner says to get off at the next stop
   assert.equal(h.liftChecks.length, 3, "the five-minute cadence survives the banner change");
   assert.match(h.text(), /Elevator out of service/);
 });
+
+
+test("the map receives changed elevator details even when the station stays out of service", async (t) => {
+  let status = "Wartungsarbeiten";
+  const h = setup(t, "preferred", () => [{ ...alight(true), outOfService: [{ lat: 52.48117, lon: 13.525776, status }] }]);
+  await h.at("15:29:00");
+  await h.fix(BETWEEN, 15, 12);
+  assert.equal(h.outOnMap.at(-1)?.[0].status, status);
+  status = "Reparatur";
+  await h.at("15:34:00");
+  assert.equal(h.outOnMap.at(-1)?.[0].status, status);
+});
