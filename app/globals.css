@@ -1666,6 +1666,16 @@ footer {
   margin-top: 6px;
 }
 
+/* "Board at the front": beside the platform, as plain text in the same size. */
+.trip-platform .board-at {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.leg-what .board-at {
+  white-space: nowrap;
+}
+
 /* Another train to the same station, leaving earlier: "or S5 in 2 min · Pl. 3 · arr. 10:07". */
 .trip-or {
   margin-top: 6px;

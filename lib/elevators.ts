@@ -53,7 +53,8 @@ export function hasElevators(leg: Leg): boolean {
   return leg.mode === "TRANSIT" && leg.transitMode !== undefined && GROUP[leg.transitMode] !== undefined;
 }
 
-function shapeDistM(p: LonLat, lines: LonLat[][]): number {
+/** Metres from a point to a platform outline (0 inside a closed one). */
+export function shapeDistM(p: LonLat, lines: LonLat[][]): number {
   let best = Infinity;
   for (const line of lines) {
     if (line.length >= 4 && line[0][0] === line.at(-1)![0] && line[0][1] === line.at(-1)![1] && inside(p, line)) return 0;
@@ -87,7 +88,8 @@ export function platformOf(data: ElevatorData, stop: LegPlace, transitMode: stri
   return near[0] && near[0].d <= ON_PLATFORM_M ? near[0].i : null;
 }
 
-const isOut = (states: ElevatorStates | undefined, elevator: number) => states?.get(elevator)?.state === "INACTIVE";
+/** Out of service now, by FaSta. */
+export const isOut = (states: ElevatorStates | undefined, elevator: number) => states?.get(elevator)?.state === "INACTIVE";
 
 /** An elevator this close to a platform's outline, at its level, stands on it (most are inside it). */
 const ELEVATOR_ON_PLATFORM_M = 12;

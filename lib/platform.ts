@@ -2,7 +2,7 @@
 // it for most U-Bahn and some S-Bahn stations; the BVG's departure board, already asked at
 // Start and near each station (lib/train-status.ts), has it for all of them.
 
-import type { Leg, LegPlace } from "./contract";
+import type { BoardAt, Leg, LegPlace } from "./contract";
 
 /** Trains, whose platforms are numbered; a tram or bus stop's "Pos. 2" is left out. */
 export const PLATFORM_MODES = new Set(["SUBURBAN", "SUBWAY", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL"]);
@@ -60,4 +60,9 @@ export function withBoardingPlatform(leg: Leg, bvg: { platform?: string; planned
 /** "Platform 2", or "Platform 3 (was 1)" when the train was moved. */
 export function platformText(platform: Platform, word = "Platform"): string {
   return `${word} ${platform.track}${platform.was ? ` (was ${platform.was})` : ""}`;
+}
+
+/** "Board at the front": the part of the train that stops by the elevator at the get-off station (lib/boarding.ts). */
+export function boardAtText(at: BoardAt): string {
+  return at === "middle" ? "Board in the middle" : `Board at the ${at}`;
 }

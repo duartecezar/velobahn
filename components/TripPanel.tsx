@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus } from "@/lib/api-client";
-import type { ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
+import type { BoardAt, ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
 import { distanceM, type LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
@@ -24,7 +24,7 @@ import {
   type TripClock,
   type Watch,
 } from "@/lib/trip-pause";
-import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
+import { boardAtText, boardingPlatform, platformOf, type Platform } from "@/lib/platform";
 import { FAR_TURN_M, maneuverDistance, maneuverOf, type Glyph } from "@/lib/maneuver";
 import { rerouteOption } from "@/lib/profiles";
 import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOptions, stationLegs } from "@/lib/elevator-mode";
@@ -693,6 +693,8 @@ export function TripPanel({
   let thenStep: { glyph: Glyph; label: string } | null = null;
   // The train's platform, shown big while waiting and on the way to the station; nothing when unknown.
   let platform: Platform | null = null;
+  // Waiting for a train: the part of it to board, to get off by the elevator (lib/boarding.ts).
+  let boardAt: BoardAt | undefined;
   // Another train than planned, under the waiting banner ("or S5 in 2 min · …").
   let orTrain = "";
   // Missed in the station: "You missed the S3 · next: S3 at 15:38".
@@ -778,6 +780,7 @@ export function TripPanel({
 
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
+    boardAt = train.boardAt;
     const trains = offeredFor(train);
     const oursCancelled =
       (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) || trains.some((t) => t.cancelled && isOurTrain(train, t));
@@ -996,9 +999,15 @@ export function TripPanel({
               <div className="trip-big">{big}</div>
               {street && <div className="trip-street">{street}</div>}
               {small && <div className="trip-small">{small}</div>}
-              {platform && (
+              {(platform || boardAt) && (
                 <div className="trip-platform">
-                  <PlatformBadge platform={platform} />
+                  {platform && <PlatformBadge platform={platform} />}
+                  {boardAt && (
+                    <span className="board-at">
+                      {platform && " · "}
+                      {boardAtText(boardAt)}
+                    </span>
+                  )}
                 </div>
               )}
               {orTrain && <div className="trip-small trip-or">{orTrain}</div>}

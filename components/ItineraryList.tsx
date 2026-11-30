@@ -7,7 +7,7 @@ import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortS
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
 import { extraText } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
-import { boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
+import { boardAtText, boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
 import { otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
 import type { TrainCheck } from "@/lib/train-status";
@@ -291,6 +291,12 @@ function LegDetail({
                 {" "}
                 <PlatformBadge platform={boarding} />
               </>
+            )}
+            {leg.boardAt && (
+              <span className="board-at">
+                {boarding ? " · " : " "}
+                {boardAtText(leg.boardAt)}
+              </span>
             )}
             {transit && (
               <span className="leg-chevron" aria-hidden="true">
