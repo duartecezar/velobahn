@@ -31,6 +31,7 @@ function setup(t: TestContext, route = itinerary) {
     "@/lib/api-client": { ApiRequestError, plan: (request: PlanRequest, signal: AbortSignal) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal, request })) },
     "./ItineraryList": { ModeSign: () => null, trainName: () => "Train" },
     "./PlatformBadge": { PlatformBadge: () => null },
+    "./ManeuverGlyph": { ManeuverGlyph: () => null },
   });
   const rerouted: Itinerary[] = [];
   const props = {

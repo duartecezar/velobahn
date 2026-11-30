@@ -25,7 +25,9 @@ import {
   type Watch,
 } from "@/lib/trip-pause";
 import { boardingPlatform, platformOf, type Platform } from "@/lib/platform";
+import { FAR_TURN_M, maneuverDistance, maneuverOf, type Glyph } from "@/lib/maneuver";
 import { rerouteOption } from "@/lib/profiles";
+import { nextShown, type Shown } from "@/lib/rider-position";
 import type { Settings } from "@/lib/settings";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
@@ -70,12 +72,8 @@ import {
   PRECISE_FIX_M,
   remainingDistanceM,
   rerouteDue,
-  SNAP_M,
   STATION_LENGTH_M,
-  stepText,
-  STEP_NOW_M,
   surelyOffM,
-  TRAIN_SNAP_M,
   tripMoment,
   type Countdown,
   type Moment,
@@ -84,12 +82,11 @@ import {
   type Track,
 } from "@/lib/trip";
 import { ModeSign, trainName } from "./ItineraryList";
+import { ManeuverGlyph } from "./ManeuverGlyph";
 import { PlatformBadge } from "./PlatformBadge";
 import type { RiderFix } from "./RouteMap";
 import type { WakeState } from "./use-wake-lock";
 
-/** Below this speed (about 7 km/h) the GPS course is unreliable, so the compass gives the heading. */
-const COURSE_MIN_MPS = 2;
 /** How long the note about a long way round a station stays, from the start of the leg. */
 const DETOUR_NOTE_MS = 20_000;
 /** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
@@ -276,6 +273,7 @@ export function TripPanel({
   const legIndexRef = useRef(0);
   const positionRef = useRef<LonLat | null>(null);
   const shownRef = useRef<LonLat | null>(null);
+  const drawnRef = useRef<Shown | null>(null);
   const movingRef = useRef(false);
   // Leaving the route, arriving and standing still, from fix to fix; nothing while paused.
   const watchRef = useRef<Watch>(WATCH_START);
@@ -538,15 +536,22 @@ export function TripPanel({
         // Paused, the way moved isn't ridden.
         if (!isPaused) latest.current.onFix?.({ at: raw, accuracyM: pos.coords.accuracy, ms: Date.now(), legIndex: p.legIndex, alongM: p.alongM });
 
-        const moving = (pos.coords.speed ?? 0) >= COURSE_MIN_MPS;
-        movingRef.current = moving;
-        const course = pos.coords.heading;
-        const heading = moving && course != null && !Number.isNaN(course) ? course : compass.current;
-        // Close to the route, draw the rider on the line; GPS wanders a few metres either way.
-        const onBikeLeg = current.legs[p.legIndex].leg.mode !== "TRANSIT";
-        const shown = p.offRouteM <= (onBikeLeg ? SNAP_M : TRAIN_SNAP_M) ? p.point : raw;
-        shownRef.current = shown;
-        latest.current.onPosition({ position: shown, heading });
+        // Close to the route, draw the rider on the line; GPS wanders a few metres either way. Steadied
+        // from fix to fix so the arrow doesn't tremble (lib/rider-position.ts).
+        const drawn = nextShown(drawnRef.current, {
+          raw,
+          onRoute: p.point,
+          offRouteM: p.offRouteM,
+          onTrain: current.legs[p.legIndex].leg.mode === "TRANSIT",
+          accuracyM: pos.coords.accuracy,
+          speedMps: pos.coords.speed,
+          course: pos.coords.heading,
+          compass: compass.current,
+        });
+        drawnRef.current = drawn;
+        movingRef.current = drawn.byCourse;
+        shownRef.current = drawn.position;
+        latest.current.onPosition({ position: drawn.position, heading: drawn.heading });
 
         const { lat, lon } = latest.current.destination;
         // Paused, the rider walks wherever: only the distance to the destination counts.
@@ -638,6 +643,7 @@ export function TripPanel({
       if (h == null || !position || movingRef.current) return;
       if (last != null && Math.abs(((h - last + 540) % 360) - 180) < 10) return;
       last = h;
+      if (drawnRef.current) drawnRef.current = { ...drawnRef.current, heading: h };
       latest.current.onPosition({ position, heading: h });
     }, 1000);
     return () => clearInterval(id);
@@ -670,6 +676,9 @@ export function TripPanel({
   let big = "Waiting for your location…";
   let small = "";
   let pulse = false;
+  // Riding: the street to take (or what to do), big under the distance, and the manoeuvre right after.
+  let street = "";
+  let thenStep: { glyph: Glyph; label: string } | null = null;
   // The train's platform, shown big while waiting and on the way to the station; nothing when unknown.
   let platform: Platform | null = null;
   // Another train than planned, under the waiting banner ("or S5 in 2 min · …").
@@ -816,21 +825,24 @@ export function TripPanel({
     big = `${formatDistance(progress.offRouteM)} off the route`;
     small = offRouteText(r, reroute.kind === "failed");
   } else if (progress) {
-    const step = progress.nextStep && progress.distanceToNextStepM != null ? stepText(progress.nextStep) : null;
-    if (step && progress.distanceToNextStepM != null) {
-      icon = step.arrow;
-      big = progress.distanceToNextStepM <= STEP_NOW_M ? "Now" : formatDistance(progress.distanceToNextStepM);
-      small = step.text;
+    // Apple Maps style (lib/maneuver.ts): the junction drawn, the distance big, the street to take.
+    const maneuver = maneuverOf(track, progress);
+    if (maneuver) {
+      icon = <ManeuverGlyph glyph={maneuver.glyph} label={maneuver.label} />;
+      big = maneuver.distance;
+      street = maneuver.text;
+      thenStep = maneuver.then ?? null;
       // The station's elevator (lib/elevator-legs.ts): up to the train's platform, or down to the street.
-      if (progress.nextStep?.direction === "ELEVATOR" && leg.elevator) {
+      if (progress.nextStep?.direction === "ELEVATOR" && progress.distanceToNextStepM! <= FAR_TURN_M && leg.elevator) {
         const ends = nextLeg?.mode === "TRANSIT";
         const where = ends ? leg.elevator.platform && `Platform ${leg.elevator.platform}` : `down to ${leg.elevator.street ?? "the street"}`;
-        if (where) small = `${step.text} · ${where}`;
+        if (where) street = `${maneuver.text} · ${where}`;
       }
     } else {
-      icon = nextLeg ? "↑" : "◎";
-      big = formatDistance(progress.remainingLegM);
-      small = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
+      const text = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}` : `Arrive at ${leg.to.name}`;
+      big = maneuverDistance(progress.remainingLegM);
+      icon = <ManeuverGlyph glyph={{ kind: nextLeg ? "straight" : "arrive" }} label={`${text}, ${big}`} />;
+      street = text;
       if (nextLeg?.mode === "TRANSIT") platform = platformFor(nextLeg);
     }
   }
@@ -913,6 +925,7 @@ export function TripPanel({
             )}
             <div>
               <div className="trip-big">{big}</div>
+              {street && <div className="trip-street">{street}</div>}
               {small && <div className="trip-small">{small}</div>}
               {platform && (
                 <div className="trip-platform">
@@ -922,6 +935,12 @@ export function TripPanel({
               {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
             </div>
           </div>
+          {thenStep && (
+            <div className="trip-then" aria-label={thenStep.label}>
+              <span aria-hidden="true">Then</span>
+              <ManeuverGlyph glyph={thenStep.glyph} small />
+            </div>
+          )}
           {shown && moment.kind === "riding" && <CountdownLine countdown={nextCountdown(track, shown, now, gps)} />}
           {detourNote && now < detourNote.untilMs && moment.kind === "riding" && <p className="trip-note">{detourNote.text}</p>}
           {/* Once, at Start: what the route needs of the bike ticket. */}

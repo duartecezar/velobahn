@@ -902,17 +902,25 @@ button.link {
 }
 
 /* A station's street elevator on the route (lib/elevators.ts): the way in with a bike. */
+/* A station elevator: a small round white chip, close in only, giving way to station signs (RouteMap). */
 .elevator-marker {
-  width: 26px;
-  height: 26px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 50%;
   background: #ffffff;
-  border: 1.5px solid #1a73e8;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
-  font-size: 16px;
-  line-height: 1;
+  color: #3c4043;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+.elevator-marker svg {
+  width: 12px;
+  height: 12px;
+}
+
+.elevator-marker.hidden {
+  visibility: hidden;
 }
 
 .start-marker {
@@ -1573,6 +1581,48 @@ footer {
   font-size: 28px;
   font-weight: 800;
   line-height: 1.15;
+}
+
+/* The street to take, under the distance (lib/maneuver.ts). */
+.trip-street {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.maneuver-glyph {
+  width: 56px;
+  height: 56px;
+  color: #ffffff;
+  justify-self: center;
+}
+
+.maneuver-glyph.sign {
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.maneuver-glyph.small {
+  width: 22px;
+  height: 22px;
+}
+
+/* The manoeuvre right after the next one: a slim strip under the banner's instruction. */
+.trip-then {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.18);
+  font-size: 15px;
+  font-weight: 700;
+  width: fit-content;
 }
 
 .trip-small {
