@@ -165,7 +165,15 @@ export interface Leg {
   elevator?: Elevator;
   /** Added by the app: the leg's line was moved to the elevator (lib/elevator-legs.ts). */
   viaElevator?: true;
+  /**
+   * A train: the part of it to board so as to get off by the elevator the route takes (lib/boarding.ts,
+   * v0.5.4); absent when that isn't clear.
+   */
+  boardAt?: BoardAt;
 }
+
+/** The part of a train: the front is the end it travels towards. */
+export type BoardAt = "front" | "middle" | "back";
 
 /** A street elevator at a station, by OpenStreetMap. */
 export interface Elevator extends LatLon {
