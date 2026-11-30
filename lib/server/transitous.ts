@@ -20,7 +20,7 @@ import type {
 import { cleanTrack } from "@/lib/platform";
 import { STATION_DEPARTURES, STATION_MODES, STATION_RADIUS_M, stationBoard, toDepartures } from "@/lib/departures";
 import { formatAddress } from "@/lib/address";
-import { distanceM, withoutBacktracks, type LonLat } from "@/lib/geo";
+import { distanceM, withoutBacktracks, withoutStopJogs, type LonLat } from "@/lib/geo";
 import { USER_AGENT } from "@/lib/server/app";
 import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
@@ -402,9 +402,12 @@ function mapLeg(value: unknown): Leg {
   const alerts = mode === "TRANSIT" ? mapAlerts(leg.alerts) : [];
   const cobbles = mode === "BIKE" ? legCobblesM(leg.steps) : 0;
   const decoded = decodePolyline(geometry.points, geometry.precision);
-  // Train shapes can run back over their own tracks; bike routes are kept as they are.
-  const legGeometry =
-    mode === "TRANSIT" ? withoutBacktracks(decoded, (stops ?? []).map((s): LonLat => [s.lon, s.lat])) : decoded;
+  // Train shapes can run back over their own tracks, and step out to each stop's point; bike routes are kept as they are.
+  const passed = (stops ?? []).map((s): LonLat => [s.lon, s.lat]);
+  const ends = [leg.from, leg.to]
+    .map((p) => p as MotisPlace | undefined)
+    .flatMap((p): LonLat[] => (typeof p?.lon === "number" && typeof p.lat === "number" ? [[p.lon, p.lat]] : []));
+  const legGeometry = mode === "TRANSIT" ? withoutStopJogs(withoutBacktracks(decoded, passed), [...ends, ...passed]) : decoded;
   const street = mode === "TRANSIT" ? undefined : mapSteps(leg.steps, legGeometry);
   const lineName =
     typeof leg.routeShortName === "string" && leg.routeShortName

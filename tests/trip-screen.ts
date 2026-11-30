@@ -33,6 +33,7 @@ export function tripScreen(
     },
     "./ItineraryList": { ModeSign: () => null, trainName: () => "Train" },
     "./PlatformBadge": { PlatformBadge: () => null },
+    "./ManeuverGlyph": { ManeuverGlyph: () => null },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
   let ended = 0;

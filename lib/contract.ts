@@ -106,6 +106,8 @@ export interface Step {
   at: [number, number];
   /** The router doesn't name streets (BRouter): the instruction says only which way to turn. */
   unnamed?: true;
+  /** At a roundabout, the exit to take (1 = the first), when the router says. */
+  exit?: number;
 }
 
 /** A stop a train or bus passes between boarding and getting off. */

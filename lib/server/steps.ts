@@ -3,6 +3,7 @@
 
 import type { Step } from "../contract";
 import { nearestIndex, turnAt, type LonLat } from "../geo";
+import { withoutJogs, withUTurns } from "../turns";
 import { decodePolyline } from "./polyline";
 
 interface MotisStep {
@@ -20,6 +21,8 @@ interface MotisPolyline {
 }
 
 const MIN_STEP_M = 20;
+/** Turns that make a piece of the same street an instruction of its own. */
+const TURNING = new Set(["LEFT", "RIGHT", "HARD_LEFT", "HARD_RIGHT", "UTURN_LEFT", "UTURN_RIGHT"]);
 
 interface StreetDetails {
   steps: Step[];
@@ -44,21 +47,24 @@ export function mapSteps(value: unknown, legGeometry: LonLat[]): StreetDetails |
 
     const streetName = typeof raw.streetName === "string" ? raw.streetName : "";
     const previous = steps[steps.length - 1];
+    const polyline = raw.polyline as MotisPolyline | undefined;
+    const [at] =
+      typeof polyline?.points === "string" && typeof polyline.precision === "number" ? decodePolyline(polyline.points, polyline.precision) : [];
+    // A street that keeps its name round a corner, or its other carriageway (a U-turn), still turns:
+    // only a piece the line runs straight on from is the same instruction (owner, 2026-11-30).
+    const straightOn = !at || !TURNING.has(turnAt(legGeometry, nearestIndex(legGeometry, at)));
     const sameWay = previous && (streetName === "" || streetName === previous.streetName);
-    if (previous && raw.relativeDirection === "CONTINUE" && sameWay) {
+    if (previous && raw.relativeDirection === "CONTINUE" && sameWay && straightOn) {
       previous.distanceM += raw.distance;
       continue;
     }
     // An unnamed first piece (e.g. leaving a courtyard) takes the name of the street that follows.
-    if (previous && previous.streetName === "" && raw.relativeDirection === "CONTINUE") {
+    if (previous && previous.streetName === "" && raw.relativeDirection === "CONTINUE" && straightOn) {
       previous.streetName = streetName;
       previous.distanceM += raw.distance;
       continue;
     }
 
-    const polyline = raw.polyline as MotisPolyline | undefined;
-    if (typeof polyline?.points !== "string" || typeof polyline.precision !== "number") continue;
-    const [at] = decodePolyline(polyline.points, polyline.precision);
     if (!at) continue;
     steps.push({ direction: raw.relativeDirection, streetName, distanceM: raw.distance, at });
   }
@@ -78,5 +84,6 @@ export function mapSteps(value: unknown, legGeometry: LonLat[]): StreetDetails |
     step.direction = i === 0 ? "DEPART" : turnAt(legGeometry, nearestIndex(legGeometry, step.at));
   });
 
-  return { steps, elevationUpM, elevationDownM };
+  // Two turns across a dual carriageway are one U-turn; a step onto the cycle track beside the road is none.
+  return { steps: withoutJogs(withUTurns(steps, legGeometry), legGeometry), elevationUpM, elevationDownM };
 }

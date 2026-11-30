@@ -124,6 +124,54 @@ export function withoutBacktracks(line: LonLat[], stops: LonLat[] = []): LonLat[
   return kept ? out : line;
 }
 
+/** A stop's point further than this from the track: a jog out to it and back is drawn. */
+const STOP_JOG_MIN_M = 4;
+/** Only a jog of up to this much sideways, within this much of line on either side of the stop, is cut. */
+const STOP_JOG_MAX_M = 45;
+const STOP_JOG_WINDOW_M = 60;
+/** The way out to the stop and back adds at least this much to the straight way past it. */
+const STOP_JOG_EXTRA_M = 8;
+
+/**
+ * A train line without its jogs out to the stops. Transitous joins a trip's shape from one piece per
+ * pair of stops, each ending at the stop's own point, often a few metres beside the tracks, so the
+ * line steps sideways at every stop and back (owner, 2026-11-30, S3 at S+U Alexanderplatz). Near each
+ * stop, the points that step out and back are dropped for the straight way along the track; at the
+ * ends, a short sideways stub to the stop is dropped. The stop markers are projected onto the line.
+ */
+export function withoutStopJogs(line: LonLat[], stops: LonLat[]): LonLat[] {
+  if (line.length < 3 || stops.length === 0) return line;
+  const drop = new Set<number>();
+  const cumulative = cumulativeDistances(line);
+  for (const stop of stops) {
+    const j = nearestIndex(line, stop);
+    if (distanceM(line[j], stop) > STOP_JOG_MIN_M) continue;
+    if (j === 0 || j === line.length - 1) {
+      // The line starts or ends at the stop with a short step sideways onto the track.
+      const [k, l] = j === 0 ? [1, 2] : [j - 1, j - 2];
+      if (l < 0 || l >= line.length || distanceM(line[j], line[k]) > STOP_JOG_MAX_M) continue;
+      const turn = Math.abs(((bearingDeg(line[l], line[k]) - bearingDeg(line[k], line[j]) + 540) % 360) - 180);
+      if (turn >= 60) drop.add(j);
+      continue;
+    }
+    let a = j;
+    let b = j;
+    while (a > 0 && cumulative[j] - cumulative[a - 1] <= STOP_JOG_WINDOW_M) a--;
+    while (b < line.length - 1 && cumulative[b + 1] - cumulative[j] <= STOP_JOG_WINDOW_M) b++;
+    if (a === j || b === j) continue;
+    const chord = distanceM(line[a], line[b]);
+    const chordLine = [line[a], line[b]];
+    const chordCumulative = [0, chord];
+    const offsets = line.slice(a + 1, b).map((p) => projectOnLine(chordLine, chordCumulative, p).offsetM);
+    if (cumulative[b] - cumulative[a] - chord < STOP_JOG_EXTRA_M || Math.max(...offsets) > STOP_JOG_MAX_M) continue;
+    if (offsets[j - a - 1] < STOP_JOG_MIN_M) continue;
+    for (let i = a + 1; i < b; i++) drop.add(i);
+  }
+  if (drop.size === 0) return line;
+  const out = line.filter((_, i) => !drop.has(i));
+  return out.length >= 2 ? out : line;
+}
+
 /** The point `distance` metres before (negative) or after (positive) index i along the line. */
 export function pointAway(line: LonLat[], i: number, distance: number): LonLat {
   const dir = Math.sign(distance);
@@ -152,7 +200,9 @@ export function turnAt(line: LonLat[], i: number): string {
   if (a < 30) return "CONTINUE";
   if (a < 60) return `SLIGHTLY_${side}`;
   if (a < 135) return side;
-  return `HARD_${side}`;
+  if (a < 160) return `HARD_${side}`;
+  // Back the way it came, or along the other side of the street.
+  return `UTURN_${side}`;
 }
 
 /**

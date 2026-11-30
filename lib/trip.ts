@@ -99,8 +99,9 @@ export interface Progress {
   offRouteM: number;
   /** The closest point on the route. */
   point: LonLat;
-  /** The next manoeuvre on a BIKE/WALK leg, if any is left. */
+  /** The next manoeuvre on a BIKE/WALK leg, if any is left, and its index among the leg's steps. */
   nextStep?: Step;
+  nextStepIndex?: number;
   distanceToNextStepM?: number;
 }
 
@@ -162,6 +163,7 @@ export function locate(
   const next = t.stepAlongM.findIndex((along, i) => i > 0 && along > best.alongM - STEP_NOW_M / 2);
   if (next !== -1) {
     progress.nextStep = steps[next];
+    progress.nextStepIndex = next;
     progress.distanceToNextStepM = Math.max(0, t.stepAlongM[next] - best.alongM);
   }
   return progress;
@@ -572,6 +574,8 @@ const TURN: Record<string, { verb: string; arrow: string }> = {
   HARD_RIGHT: { verb: "Turn sharp right onto", arrow: "↘" },
   UTURN_LEFT: { verb: "Make a U-turn onto", arrow: "↶" },
   UTURN_RIGHT: { verb: "Make a U-turn onto", arrow: "↷" },
+  KEEP_LEFT: { verb: "Keep left onto", arrow: "↖" },
+  KEEP_RIGHT: { verb: "Keep right onto", arrow: "↗" },
   CIRCLE_CLOCKWISE: { verb: "At the roundabout, take", arrow: "↻" },
   CIRCLE_COUNTERCLOCKWISE: { verb: "At the roundabout, take", arrow: "↺" },
 };
@@ -580,6 +584,10 @@ export function stepText(step: Step): { arrow: string; text: string } {
   if (step.direction === "STAIRS") return { arrow: "⚠", text: "Stairs ahead: push or carry your bike" };
   if (step.direction === "ELEVATOR") return { arrow: "🛗", text: "Elevator ahead" };
   const turn = TURN[step.direction] ?? TURN.CONTINUE;
+  if (step.exit && step.direction.startsWith("CIRCLE_")) {
+    const exit = `At the roundabout, take exit ${step.exit}`;
+    return { arrow: turn.arrow, text: step.unnamed || !step.streetName ? exit : `${exit} onto ${step.streetName}` };
+  }
   if (step.unnamed) return { arrow: turn.arrow, text: step.direction === "DEPART" ? "Head off" : turn.verb.replace(/ onto$/, "") };
   return { arrow: turn.arrow, text: `${turn.verb} ${step.streetName || "the path"}` };
 }

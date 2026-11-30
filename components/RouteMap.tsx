@@ -8,7 +8,7 @@ import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
 import { addStationCards, type StationTap } from "./station-card";
-import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible } from "./transit-network";
+import { addTransitNetwork, setBaseMapRailVisible, setTransitNetworkVisible, STATION_LAYERS } from "./transit-network";
 
 // OpenFreeMap: free, no key, no cookies (docs/decisions.md T2). Its TileJSON
 // supplies the OpenFreeMap / OpenMapTiles / OpenStreetMap attribution.
@@ -32,6 +32,16 @@ const AFTER_TRIP_ZOOM = 15;
 const PITCH_3D = 45;
 /** The base map's extruded buildings, shown only in 3D. */
 const BUILDINGS_3D = "building-3d";
+/** Station elevators show close in only (owner, 2026-11-30: one covered the S sign at S Karlshorst). */
+const ELEVATOR_MIN_ZOOM = 16;
+/** An S or U sign drawn within this many pixels of an elevator's chip hides the chip: the sign always wins. */
+const ELEVATOR_CLEAR_PX = 16;
+/** Where the map draws station signs: ours, and the base map's own rail stations when ours are off. */
+const SIGN_LAYERS = [...STATION_LAYERS, "poi_transit"];
+/** A small lift: a car between up and down arrows. */
+const ELEVATOR_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="7.5" y="2.5" width="6" height="11" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+  '<path d="M2 6.5 4 4.25 6 6.5M2 9.5l2 2.25 2-2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // Per-browser map settings. Flat (2D) with the S/U network shown unless changed.
 const VIEW_3D_KEY = "bike.map.3d";
@@ -536,7 +546,10 @@ export function RouteMap({
     }
   }, [from, to, itinerary, trip]);
 
-  // 🛗 at the street elevator where each bike leg meets a train (lib/elevators.ts).
+  // A small chip at the street elevator where each bike leg meets a train (lib/elevators.ts): from
+  // zoom 16, and never over a station sign. A chip is drawn above the map, so instead of being drawn
+  // under the sign it gives way to it: hidden while a sign is drawn there (MapLibre's own collisions
+  // decide which signs are), and back when there is room.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -545,14 +558,35 @@ export function RouteMap({
       if (!leg.elevator) return [];
       const el = document.createElement("div");
       el.className = "elevator-marker";
-      el.textContent = "🛗";
+      el.innerHTML = ELEVATOR_SVG;
       const label = leg.elevator.platform ? `Elevator, platform ${leg.elevator.platform}` : "Elevator";
       el.setAttribute("role", "img");
       el.setAttribute("aria-label", label);
       el.title = label;
       return [new maplibregl.Marker({ element: el }).setLngLat([leg.elevator.lon, leg.elevator.lat]).addTo(map)];
     });
+    placeElevators(map, elevatorMarkersRef.current);
   }, [itinerary]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let last = 0;
+    const place = () => placeElevators(map, elevatorMarkersRef.current);
+    // While following the rider the map moves every frame: a few times a second is enough.
+    const onMove = () => {
+      const now = performance.now();
+      if (now - last < 250) return;
+      last = now;
+      place();
+    };
+    map.on("idle", place);
+    map.on("move", onMove);
+    return () => {
+      map.off("idle", place);
+      map.off("move", onMove);
+    };
+  }, []);
 
   // Trip camera: room for the banner at the top and the bar at the bottom, and back
   // to a north-up map when the trip ends.
@@ -683,6 +717,29 @@ export function RouteMap({
   }, [rider]);
 
   return <div ref={containerRef} className="map" />;
+}
+
+/** Each elevator chip shown from zoom 16, unless a station sign is drawn where it would be. */
+function placeElevators(map: maplibregl.Map, markers: maplibregl.Marker[]) {
+  if (markers.length === 0) return;
+  const close = map.getZoom() >= ELEVATOR_MIN_ZOOM;
+  const layers = close ? SIGN_LAYERS.filter((id) => map.getLayer(id)) : [];
+  for (const marker of markers) {
+    let shown = close;
+    if (shown && layers.length > 0) {
+      const { x, y } = map.project(marker.getLngLat());
+      const r = ELEVATOR_CLEAR_PX;
+      const signs = map.queryRenderedFeatures(
+        [
+          [x - r, y - r],
+          [x + r, y + r],
+        ],
+        { layers },
+      );
+      shown = !signs.some((f) => f.layer.id !== "poi_transit" || f.properties?.class === "rail");
+    }
+    marker.getElement().classList.toggle("hidden", !shown);
+  }
 }
 
 /** The same route, whatever its bike legs' ends at station elevators: its trains and when they leave, its legs, and whether it goes round cobblestones. */
