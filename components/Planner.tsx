@@ -726,7 +726,7 @@ export function Planner() {
         <aside className="panel">
           <header className="panel-head">
             <div>
-              <h1>Bike Project</h1>
+              <h1>Velobahn</h1>
               <p className="muted">Ride, take the train with your bike, ride again.</p>
             </div>
             <div className="panel-head-actions">
