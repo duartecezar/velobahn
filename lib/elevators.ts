@@ -5,13 +5,20 @@
 // platform its stop lies on: Transitous puts a stop within a few metres of its platform. This file
 // is the part without the data file, so the tests can give it their own.
 
-import type { Elevator, Itinerary, Leg, LegPlace } from "./contract";
+import type { Elevator, Itinerary, Leg, LegPlace, PlatformAccess, StationCheck } from "./contract";
 import { cumulativeDistances, distanceM, projectOnLine, type LonLat } from "./geo";
 
 /** [lon, lat, level, ref, wheelchair, street, station]; null when unknown. */
 export type ElevatorRow = [number, number, string | null, string | null, string | null, string | null, string | null];
-/** [mode (S, U or R), tracks ("3;5", "" when none is tagged), level, outline, the elevators serving it]. */
-export type PlatformRow = ["S" | "U" | "R", string, number | null, LonLat[][], number[]];
+/**
+ * [mode (S, U or R), tracks ("3;5", "" when none is tagged), level, outline, the street elevators
+ * serving it, how a bike gets there (E elevator, F step-free, N stairs only, ? unknown), the levels
+ * reached from it by elevator]. The last two came with v0.5.0; a platform without them has an
+ * elevator when one serves it.
+ */
+export type PlatformRow =
+  | ["S" | "U" | "R", string, number | null, LonLat[][], number[]]
+  | ["S" | "U" | "R", string, number | null, LonLat[][], number[], "E" | "F" | "N" | "?", number[]];
 export interface ElevatorData {
   elevators: ElevatorRow[];
   platforms: PlatformRow[];
@@ -30,6 +37,7 @@ const GROUP: Record<string, "rail" | "subway"> = {
   SUBWAY: "subway",
 };
 const groupOf = (mode: "S" | "U" | "R") => (mode === "U" ? "subway" : "rail");
+const ACCESS: Record<string, PlatformAccess> = { E: "elevator", F: "step-free", N: "stairs", "?": "unknown" };
 /** Platforms of the station: this close to its stop. */
 const STATION_M = 300;
 /** A stop lies on its platform: this close, when the track doesn't say which. */
@@ -131,4 +139,93 @@ export function withElevators(itinerary: Itinerary, data: ElevatorData): Itinera
     return { ...leg, elevator };
   });
   return changed ? { ...itinerary, legs } : itinerary;
+}
+
+/** How a bike gets to a platform: by elevator, step-free, by stairs only, or unknown (not in our data). */
+export function accessOf(data: ElevatorData, platform: number | null): PlatformAccess {
+  if (platform === null) return "unknown";
+  const row = data.platforms[platform];
+  if (row.length > 5) return ACCESS[row[5]!] ?? "unknown";
+  return row[4].length > 0 ? "elevator" : "unknown";
+}
+
+/** The worse of two platforms' ways in: stairs, then unknown, then by elevator or step-free. */
+const WORSE: PlatformAccess[] = ["stairs", "unknown", "elevator", "step-free"];
+const worse = (a: PlatformAccess, b: PlatformAccess) => (WORSE.indexOf(a) <= WORSE.indexOf(b) ? a : b);
+
+/** The platform's track as a rider reads it: the train's own, else the platform's ("3/4"). */
+function trackOf(data: ElevatorData, platform: number | null, stop: LegPlace): string | undefined {
+  const own = stop.track ?? stop.scheduledTrack;
+  if (own) return own;
+  const tracks = platform !== null ? data.platforms[platform][1].split(";").filter(Boolean) : [];
+  return tracks.length > 0 ? tracks.join("/") : undefined;
+}
+
+/**
+ * Whether an elevator links two platforms of a station on different levels: one is at a level the
+ * other reaches by elevator. A platform no elevator serves reaches only its own level: not a link.
+ */
+function linked(data: ElevatorData, a: number, b: number): boolean {
+  const [ra, rb] = [data.platforms[a], data.platforms[b]];
+  const reach = (row: PlatformRow) => (row.length > 6 && (row[6] as number[]).length > 1 ? (row[6] as number[]) : []);
+  // Two platforms on one level are linked by the way between them (often stairs), not by an elevator.
+  if (ra[2] === null || rb[2] === null || ra[2] === rb[2]) return false;
+  return reach(ra).includes(rb[2]) || reach(rb).includes(ra[2]);
+}
+
+/**
+ * The stations of a route where a bike needs a way to or from the platform (docs/decisions.md P6, T3):
+ * boarding and getting off each S-Bahn, U-Bahn and regional train, and each change between two of
+ * them in one station, counted once. A change needs both platforms reachable from the street, or an
+ * elevator linking them; on the same platform (across it) nothing. Trams, buses and ferries are at
+ * street level and not counted; neither are their stops at a change.
+ */
+export function stationChecks(itinerary: Itinerary, data: ElevatorData): StationCheck[] {
+  const checks: StationCheck[] = [];
+  const legs = itinerary.legs;
+  const check = (kind: StationCheck["kind"], stop: LegPlace, train: Leg): Found => {
+    const index = platformOf(data, stop, train.transitMode!);
+    const platform = trackOf(data, index, stop);
+    return { kind, station: stop.name, lat: stop.lat, lon: stop.lon, ...(platform ? { platform } : {}), access: accessOf(data, index), index };
+  };
+  type Found = StationCheck & { index: number | null; leg?: Leg };
+  const strip = ({ index: _index, leg: _leg, ...c }: Found): StationCheck => c;
+  let pending: (Found & { leg: Leg }) | null = null;
+  legs.forEach((leg, i) => {
+    if (leg.mode !== "TRANSIT") return;
+    const counted = hasElevators(leg);
+    // A change in one station: the last train got off within its platforms' reach, only walking between.
+    const between = pending ? legs.slice(legs.indexOf(pending.leg) + 1, i) : [];
+    const change = pending && counted && between.every((l) => l.mode === "WALK") && distanceM([pending.lon, pending.lat], [leg.from.lon, leg.from.lat]) <= STATION_M;
+    if (pending && change) {
+      const on = check("transfer", leg.from, leg);
+      const off = pending;
+      let access: PlatformAccess;
+      if (off.index !== null && off.index === on.index) access = "step-free";
+      else if (off.index !== null && on.index !== null && linked(data, off.index, on.index)) access = "elevator";
+      else access = worse(off.access, on.access);
+      // The platform named is the one with stairs or unknown, the new train's otherwise.
+      const decides = (access === "stairs" || access === "unknown") && on.access !== access ? off : on;
+      checks.push({
+        kind: "transfer",
+        station: leg.from.name,
+        lat: leg.from.lat,
+        lon: leg.from.lon,
+        ...(decides.platform ? { platform: decides.platform } : {}),
+        access,
+      });
+    } else {
+      if (pending) checks.push(strip(pending));
+      if (counted) checks.push(strip(check("board", leg.from, leg)));
+    }
+    pending = counted ? { ...check("alight", leg.to, leg), leg } : null;
+  });
+  if (pending) checks.push(strip(pending));
+  return checks;
+}
+
+/** The route with its station checks, when it has a train that needs one. */
+export function withStationChecks(itinerary: Itinerary, data: ElevatorData): Itinerary {
+  const stations = stationChecks(itinerary, data);
+  return stations.length > 0 ? { ...itinerary, stations } : itinerary;
 }

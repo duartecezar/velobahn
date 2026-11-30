@@ -194,6 +194,25 @@ export interface Itinerary {
   bikesUnknown?: true;
   /** The farthest VBB fare zone its trains reach, for the bike ticket (lib/fare-zones.ts); absent without trains or when unknown. */
   fareZone?: "AB" | "C" | "beyond";
+  /**
+   * How a bike gets to each S-Bahn, U-Bahn and regional platform where the rider boards, gets off or
+   * changes trains (lib/elevators.ts, stationChecks); absent without such trains. Trams, buses and
+   * ferries are at street level.
+   */
+  stations?: StationCheck[];
+}
+
+/** How a bike gets to a train platform, from OpenStreetMap (docs/decisions.md P6, v0.5.0). */
+export type PlatformAccess = "elevator" | "step-free" | "stairs" | "unknown";
+
+/** One station of a route where an elevator may be needed. */
+export interface StationCheck extends LatLon {
+  kind: "board" | "alight" | "transfer";
+  /** The stop's name, as the route gives it. */
+  station: string;
+  /** The platform (track) that decides, when known. */
+  platform?: string;
+  access: PlatformAccess;
 }
 
 export interface PlanResponse {

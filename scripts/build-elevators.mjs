@@ -11,6 +11,15 @@
 // An elevator serves a platform at one of its own levels within 40 m of it (one elevator can serve
 // two lines on two levels). Only elevators that reach the street (level 0, or no level tagged)
 // with a way a bike can be pushed on within 25 m are kept, and only near a train platform.
+//
+// v0.5.0: every S-Bahn, U-Bahn and regional platform is written, with how a bike gets there
+// (lib/elevators.ts, PlatformAccess): by elevator from the street, step-free (street level, or
+// wheelchair=yes with no elevator: a ramp), stairs only (wheelchair=no, or a level other than the
+// street's with nothing serving it), or unknown (neither level nor wheelchair tagged). Two kinds of
+// obvious misses are counted as served: an elevator from the street within 40 m whose level tag is
+// off by the station's own convention (tagged -1;0 at a platform tagged -2) and that serves no
+// platform at its own levels; and elevators chained through a mezzanine within the station. The
+// levels each platform reaches by elevator are kept, for changes of train (cross-level transfers).
 
 import { readFile, writeFile } from "node:fs/promises";
 
@@ -43,6 +52,8 @@ const REACH_M = 25;
 const STREET_M = 40;
 /** Elevators further than this from every train platform (shops, offices) are left out. */
 const NEAR_PLATFORM_M = 150;
+/** One station's elevators, for chains through a mezzanine: this close to the platform. */
+const STATION_POOL_M = 150;
 const NO_BIKE = new Set(["steps", "elevator", "corridor", "platform", "escalator", "bus_stop", "proposed", "construction", "motorway", "motorway_link", "trunk", "trunk_link"]);
 const STREETS = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian", "primary_link", "secondary_link", "tertiary_link"]);
 
@@ -171,12 +182,16 @@ const pushable = (w) => {
   const level = Number((w.t.level ?? "0").split(";")[0]);
   return !NO_BIKE.has(w.t.highway) && w.t.access !== "private" && w.t.access !== "no" && (!Number.isFinite(level) || level === 0);
 };
+// Every elevator near a platform, with its levels (null: none tagged, taken as the street and the platform's).
+const all = elevators.map((e) => ({ ...e, levels: levelsOf(e.t.level) }));
+const reachesStreet = (e) => !e.levels || e.levels.has(0);
+const atLevel = (e, level) => !e.levels || level === null || e.levels.has(level);
+
 const kept = [];
-for (const e of elevators) {
-  const levels = levelsOf(e.t.level);
-  if (levels && !levels.has(0)) continue;
+const keptIndex = new Map();
+for (const e of all) {
+  if (!reachesStreet(e)) continue;
   const near = platforms.filter((p) => dist(p.centre, e.at) < 600);
-  const serves = near.filter((p) => shapeDist(e.at, p.lines) <= SERVES_M && (!levels || p.level === null || levels.has(p.level)));
   if (!near.some((p) => shapeDist(e.at, p.lines) <= NEAR_PLATFORM_M)) continue;
   const around = ways.filter((w) => shapeDist(e.at, w.lines) <= STREET_M);
   if (!around.some((w) => pushable(w) && shapeDist(e.at, w.lines) <= REACH_M)) continue;
@@ -185,25 +200,55 @@ for (const e of elevators) {
     .map((w) => ({ name: w.t.name, d: shapeDist(e.at, w.lines) }))
     .sort((a, b) => a.d - b.d)[0]?.name;
   const station = stations.map((s) => ({ ...s, d: dist(s.at, e.at) })).filter((s) => s.d < 400).sort((a, b) => a.d - b.d)[0]?.name;
-  kept.push({ e, serves, street, station });
+  keptIndex.set(e, kept.length);
+  kept.push({ e, street, station });
 }
 
-// Platforms kept: those with an elevator serving them, numbered in the order written.
-const platformIndex = new Map();
-const outPlatforms = [];
-for (const { serves } of kept) {
-  for (const p of serves) {
-    if (platformIndex.has(p.id)) continue;
-    platformIndex.set(p.id, outPlatforms.length);
-    outPlatforms.push(p);
+/** Whether an elevator serves some platform at one of its own levels within SERVES_M. */
+const servesByLevel = (e) => platforms.some((p) => dist(p.centre, e.at) < 600 && shapeDist(e.at, p.lines) <= SERVES_M && atLevel(e, p.level));
+
+for (const p of platforms) {
+  const pool = all.filter((e) => dist(p.centre, e.at) < 600 && shapeDist(e.at, p.lines) <= STATION_POOL_M);
+  const close = pool.filter((e) => shapeDist(e.at, p.lines) <= SERVES_M);
+  // At the platform's level; or from the street, its level tag off, serving no platform at its own levels.
+  const direct = close.filter((e) => atLevel(e, p.level) || (reachesStreet(e) && !servesByLevel(e)));
+  // Served only thanks to the obvious-miss rules: a level tag off, or a chain.
+  const byLevel = close.filter((e) => atLevel(e, p.level) && reachesStreet(e));
+  // The levels reached from the platform by elevator, chained through the station.
+  const reach = new Set(p.level === null ? [] : [p.level]);
+  const used = new Set();
+  const take = (e) => {
+    used.add(e);
+    if (e.levels) e.levels.forEach((l) => reach.add(l));
+    else reach.add(0);
+  };
+  direct.forEach(take);
+  for (let grew = direct.length > 0; grew; ) {
+    grew = false;
+    for (const e of pool) {
+      if (used.has(e) || !e.levels || ![...e.levels].some((l) => reach.has(l))) continue;
+      take(e);
+      grew = true;
+    }
   }
+  p.reach = [...reach].sort((a, b) => a - b);
+  p.gained = byLevel.length === 0 && used.size > 0 && reach.has(0);
+  // The street elevators that take a bike there: those used, reaching the street.
+  p.servedBy = [...used].filter((e) => keptIndex.has(e) && reachesStreet(e)).map((e) => keptIndex.get(e));
+  const wheelchair = p.t.wheelchair;
+  p.access =
+    used.size > 0 && reach.has(0)
+      ? "E"
+      : p.level === 0 || wheelchair === "yes"
+        ? "F"
+        : wheelchair === "no" || (p.level !== null && p.level !== 0)
+          ? "N"
+          : "?";
 }
-const servedBy = outPlatforms.map(() => []);
-kept.forEach(({ serves }, i) => serves.forEach((p) => servedBy[platformIndex.get(p.id)].push(i)));
 
 const out = {
   about:
-    "Elevators from the street at S-Bahn, U-Bahn and regional stations in the VBB Berlin area, and the train platforms each serves. © OpenStreetMap contributors, ODbL. Built by scripts/build-elevators.mjs.",
+    "Elevators from the street at S-Bahn, U-Bahn and regional stations in the VBB Berlin area, and every train platform with how a bike gets there. © OpenStreetMap contributors, ODbL. Built by scripts/build-elevators.mjs.",
   builtAt: data.osm3s?.timestamp_osm_base ?? new Date().toISOString(),
   // [lon, lat, level, ref, wheelchair, street, station]; null when unknown.
   elevators: kept.map(({ e, street, station }) => [
@@ -214,20 +259,14 @@ const out = {
     street ?? null,
     station ?? null,
   ]),
-  // [mode (S, U or R), tracks ("3;5", "" when none is tagged), level, outline, elevators serving it].
-  platforms: outPlatforms.map((p, i) => [
-    p.mode,
-    p.tracks.join(";"),
-    p.level,
-    p.lines.map((l) => simplify(l).map(round)),
-    servedBy[i],
-  ]),
+  // [mode (S, U or R), tracks ("3;5", "" when none is tagged), level, outline, street elevators serving it,
+  //  access (E elevator, F step-free, N stairs only, ? unknown), levels reached by elevator].
+  platforms: platforms.map((p) => [p.mode, p.tracks.join(";"), p.level, p.lines.map((l) => simplify(l).map(round)), p.servedBy, p.access, p.reach]),
 };
 await writeFile(new URL("../lib/server/data/elevators.json", import.meta.url), `${JSON.stringify(out)}\n`);
-const byMode = Object.groupBy(outPlatforms, (p) => p.mode);
-console.log(
-  `${kept.length} elevators from the street (of ${elevators.length}), serving ${outPlatforms.length} platforms:`,
-  Object.entries(byMode)
-    .map(([m, ps]) => `${m} ${ps.length}`)
-    .join(", "),
-);
+console.log(`${kept.length} elevators from the street (of ${elevators.length}); ${platforms.length} platforms:`);
+for (const mode of ["S", "U", "R"]) {
+  const ps = platforms.filter((p) => p.mode === mode);
+  const count = (a) => ps.filter((p) => p.access === a).length;
+  console.log(`  ${mode} ${ps.length}: elevator ${count("E")} (of them by a level tag off or a chain: ${ps.filter((p) => p.gained).length}), step-free ${count("F")}, stairs ${count("N")}, unknown ${count("?")}`);
+}
