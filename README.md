@@ -1,6 +1,6 @@
-# Bike Project
+# Velobahn
 
-> Working title. A route planner for Berlin–Brandenburg that takes your own bike with you the whole way (ride → train → ride). Scope, stack and goals were defined in a structured design interview: see [`docs/decisions.md`](docs/decisions.md).
+> Velobahn (named on 2026-11-30; the repository keeps `bike-project`). A route planner for Berlin–Brandenburg that takes your own bike with you the whole way (ride → train → ride). Scope, stack and goals were defined in a structured design interview: see [`docs/decisions.md`](docs/decisions.md).
 
 ## Status
 
@@ -51,6 +51,7 @@ v0.4.5 (2026-11-30): a turn banner like Apple Maps' (a drawn junction, the dista
 v0.5.0 (2026-11-30): Elevators in Settings (Required, Preferred, Doesn't matter; Required for an e-bike): routes through a station with stairs only are left out or moved down, with "⚠️ No elevator at …" or "⚠️ Stairs at …" on the card, a stairs chip on the map and a line at Start; from OpenStreetMap, live status to come.
 v0.5.1 (2026-11-30): review fixes for delayed GPS observations, short turns and U-turn crossings, nearby corners and fork hints, train bends at stops, heading without speed, and elevator ranking across short hops and fallback trains; existing profile rules and limits preserved.
 v0.5.2 (2026-11-30): live elevator status from DB FaSta at S-Bahn and regional stations: an elevator out of service counts as stairs in Required and Preferred, says "⚠️ Elevator out of service at …" on the card and at Start, shows crossed out on the map, and is checked again on the way (at boarding and every 5 min), with New route offered.
+v0.5.3 (2026-11-30): the app is now called Velobahn; on a train it says "Get off at the next station, …" and "Get off now, …" (Settings: Spoken alerts, with a Test button).
 
 ## Running locally
 
