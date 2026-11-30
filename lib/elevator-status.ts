@@ -42,6 +42,8 @@ const inCoverage = (lon: number, lat: number) =>
 const STATES = new Set<string>(["ACTIVE", "INACTIVE", "UNKNOWN"]);
 /** DB's texts are short; anything longer is cut, never shown whole. */
 const MAX_STATUS = 120;
+/** DB's text for most elevators out of service says only that (production, 2026-11-30): nothing to add to "Out of service". */
+const SAYS_NOTHING = new Set(["not available", "nicht verfügbar"]);
 
 /** The elevators of a FaSta /facilities answer in our area; anything malformed is left out. */
 export function parseFacilities(raw: unknown): Facility[] {
@@ -58,7 +60,7 @@ export function parseFacilities(raw: unknown): Facility[] {
       state: f.state as FacilityState,
       lon,
       lat,
-      ...(f.state === "INACTIVE" && explanation ? { status: explanation } : {}),
+      ...(f.state === "INACTIVE" && explanation && !SAYS_NOTHING.has(explanation.toLowerCase()) ? { status: explanation } : {}),
       ...(typeof f.stationnumber === "number" ? { station: f.stationnumber } : {}),
     });
   }
