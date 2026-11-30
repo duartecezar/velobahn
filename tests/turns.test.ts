@@ -172,3 +172,12 @@ test("a train line without its jogs out to each stop, the stops still on it", ()
   const curve = Array.from({ length: 13 }, (_, i) => m(400 * Math.sin((i * Math.PI) / 24), 400 * Math.cos((i * Math.PI) / 24)));
   assert.deepEqual(withoutStopJogs(curve, [curve[6]]), curve);
 });
+
+test("Transitous: short same-name corners survive until U-turn merging", () => {
+  const line = [m(0, 300), m(0, 0), m(10, 0), m(10, 300)];
+  const raw = line.slice(0, -1).map((from, i) => motis("Musterstraße", from, line[i + 1], i === 1 ? 10 : 300));
+  const steps = mapSteps(raw, line)!.steps;
+  assert.deepEqual(steps.map((s) => s.direction), ["DEPART", "UTURN_LEFT"]);
+  assert.equal(steps[0].distanceM, 300);
+  assert.equal(steps[1].distanceM, 310);
+});

@@ -180,7 +180,12 @@ export function pointAway(line: LonLat[], i: number, distance: number): LonLat {
   while (left > 0) {
     const k = j + dir;
     if (k < 0 || k >= line.length) break;
-    left -= distanceM(line[j], line[k]);
+    const span = distanceM(line[j], line[k]);
+    if (span >= left) {
+      const t = left / span;
+      return [line[j][0] + (line[k][0] - line[j][0]) * t, line[j][1] + (line[k][1] - line[j][1]) * t];
+    }
+    left -= span;
     j = k;
   }
   return line[j];

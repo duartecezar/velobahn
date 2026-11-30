@@ -69,20 +69,20 @@ export function mapSteps(value: unknown, legGeometry: LonLat[]): StreetDetails |
     steps.push({ direction: raw.relativeDirection, streetName, distanceM: raw.distance, at });
   }
 
-  // Fold very short pieces (e.g. 10 m of a side street at a junction) into the
-  // previous instruction, so the rider doesn't get two prompts in a row.
-  for (let i = steps.length - 2; i > 0; i--) {
-    if (steps[i].distanceM < MIN_STEP_M) {
-      steps[i - 1].distanceM += steps[i].distanceM;
-      steps.splice(i, 1);
-    }
-  }
-
-  // Transitous answers "CONTINUE" for every step, so work out the turns from the leg's shape.
+  // Transitous answers "CONTINUE" for every step, so work out the turns before
+  // folding short pieces: a short crossing can still contain a real turn.
   steps.forEach((step, i) => {
     if (step.direction !== "CONTINUE") return;
     step.direction = i === 0 ? "DEPART" : turnAt(legGeometry, nearestIndex(legGeometry, step.at));
   });
+
+  // Only a short piece that continues straight can join the previous instruction.
+  for (let i = steps.length - 2; i > 0; i--) {
+    if (steps[i].distanceM < MIN_STEP_M && steps[i].direction === "CONTINUE") {
+      steps[i - 1].distanceM += steps[i].distanceM;
+      steps.splice(i, 1);
+    }
+  }
 
   // Two turns across a dual carriageway are one U-turn; a step onto the cycle track beside the road is none.
   return { steps: withoutJogs(withUTurns(steps, legGeometry), legGeometry), elevationUpM, elevationDownM };
