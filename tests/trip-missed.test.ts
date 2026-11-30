@@ -204,3 +204,17 @@ test("paused, nothing changes; Resume on the line between stations means on a tr
   await h.fix(BETWEEN, 15, 0);
   assert.match(h.text(), /Get off at S Karlshorst/);
 });
+
+
+test("trip screen: a delayed station fix keeps its capture time when deciding a miss", async (t) => {
+  const h = setup(t, "15:20:00");
+  await h.fix([13.4, 52.5212], 10, 4);
+  await h.at("15:27:40");
+  await h.fix(IN_STATION, 180);
+  await h.at("15:31:05");
+  await h.fix(IN_STATION, 180, 0, clock("15:28:40"));
+  assert.doesNotMatch(h.text(), /Waiting for the next train|Train in/);
+  assert.match(h.text(), /Get off at S Karlshorst/);
+  await h.fix(IN_STATION, 180);
+  assert.match(h.text(), /You missed/);
+});

@@ -531,7 +531,8 @@ export function TripPanel({
         }
         progressRef.current = p;
         positionRef.current = raw;
-        lastFixRef.current = { atMs: Date.now(), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
+        // A delayed GPS callback is not a new observation at the boarding station.
+        lastFixRef.current = { atMs: pos.timestamp ?? Date.now(), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p, position: raw });
         setNow(Date.now());
         setGpsError(null);
