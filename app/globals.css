@@ -7,6 +7,9 @@
   --accent: #1a73e8;
   --accent-fg: #ffffff;
   --error: #b91c1c;
+  /* The trip's arrival against the plan: early, late. Readable on --bg in both schemes. */
+  --early: #137333;
+  --late: #b91c1c;
   --focus: #2563eb;
   /* A train moved to another platform. */
   --moved: #b45309;
@@ -20,6 +23,8 @@
     --border: #374151;
     --surface: #1f2937;
     --error: #f87171;
+    --early: #4ade80;
+    --late: #f87171;
     --focus: #60a5fa;
     --moved: #fbbf24;
   }
@@ -1415,6 +1420,10 @@ footer {
   pointer-events: none;
 }
 
+.arrived.paused {
+  animation-duration: 10000ms;
+}
+
 .arrived b {
   font-size: 22px;
 }
@@ -1720,8 +1729,16 @@ footer {
   line-height: 1.1;
 }
 
-.trip-stats b.late {
-  color: #c5221f;
+.trip-stats .early {
+  color: var(--early);
+}
+
+.trip-stats .late {
+  color: var(--late);
+}
+
+.trip-delta {
+  font-weight: 700;
 }
 
 .trip-stats span {

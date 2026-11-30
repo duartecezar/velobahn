@@ -3,7 +3,7 @@
 // estimate, no route or train checks, no distance. The app never ends a trip by itself because
 // of time: it asks. No network here.
 
-import type { Leg, OtherTrain } from "./contract";
+import type { Itinerary, Leg, OtherTrain } from "./contract";
 import { distanceM, type LonLat } from "./geo";
 import { pausedSoFar } from "./history";
 import {
@@ -35,9 +35,20 @@ export const LONG_HIDDEN_MS = 10 * 60_000;
 export interface TripClock {
   startedAt: number;
   plannedMs: number;
+  /** The arrival planned at Start, for "−2 min" or "+3 min" (lib/trip.ts, arrivalDelta); absent means the route's own. */
+  plannedArrivalMs?: number;
   pausedMs?: number;
   /** The pause under way; absent while the trip runs. */
   pausedAt?: number;
+}
+
+/**
+ * The arrival planned at Start: the route's own; a ride without trains started later than its search
+ * planned arrives as much later (a train waits for no one, so a route with one keeps its time).
+ */
+export function plannedArrivalMs(itinerary: Itinerary, startedAt: number): number {
+  const end = Date.parse(itinerary.endTime);
+  return itinerary.legs.some((l) => l.mode === "TRANSIT") ? end : Math.max(end, startedAt + itinerary.durationSec * 1000);
 }
 
 /** Time the trip has been running, its pauses left out. */
@@ -107,17 +118,21 @@ export interface Watch {
   offRoute: OffRoute;
   atDestinationSince: number | null;
   stopped: Stopped | null;
+  /** Paused, since when the rider has been at the destination (lib/trip.ts, atDestinationPaused). */
+  pausedThereSince: number | null;
 }
 
 export const WATCH_START: Watch = {
   offRoute: ON_ROUTE,
   atDestinationSince: null,
   stopped: null,
+  pausedThereSince: null,
 };
 
 /**
- * One more fix. While paused nothing is watched, and on Resume it starts again: the route is left
- * by the usual rule only from then on, and standing still counts only from then.
+ * One more fix. While paused only arriving is watched, by its own rule (lib/trip.ts,
+ * atDestinationPaused); on Resume it all starts again: the route is left by the usual rule only from
+ * then on, and standing still counts only from then.
  */
 export function watchFix(
   watch: Watch,
@@ -128,16 +143,17 @@ export function watchFix(
     at: LonLat;
     accuracyM: number;
     speedMps: number | null;
-    /** At the destination by this fix (lib/trip.ts, atDestination). */
+    /** At the destination by this fix (lib/trip.ts, atDestination); paused, by atDestinationPaused. */
     there: boolean | null;
     nowMs: number;
   },
 ): Watch {
-  if (fix.paused) return WATCH_START;
+  if (fix.paused) return { ...WATCH_START, pausedThereSince: atDestinationSince(watch.pausedThereSince, fix.there, fix.nowMs) };
   return {
     offRoute: offRouteAfter(watch.offRoute, fix.track, fix.progress, fix.nowMs, { accuracyM: fix.accuracyM, speedMps: fix.speedMps }),
     atDestinationSince: atDestinationSince(watch.atDestinationSince, fix.there, fix.nowMs),
     stopped: stoppedAfter(watch.stopped, fix.at, fix.accuracyM, fix.nowMs),
+    pausedThereSince: null,
   };
 }
 

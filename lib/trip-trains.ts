@@ -5,9 +5,11 @@
 
 import type { Leg, OtherTrain } from "./contract";
 import { formatClock } from "./format";
+import { distanceM, type LonLat } from "./geo";
 import { compareOtherTrains, otherTrainKey } from "./other-trains";
 import { isAvoided, type TrainType } from "./settings";
 import { lineKey } from "./train-status";
+import { AT_STOP_M, BOARDING_M } from "./trip";
 
 /** Our planned departure and the BVG's must be this close to be the same train (as in train-status.ts). */
 const SAME_TRAIN_MS = 90_000;
@@ -68,6 +70,51 @@ const ASK_AGAIN_EMPTY_MS = 30_000;
 const ASK_AGAIN_MS = 2 * 60_000;
 const EMPTY_ASKS = 3;
 const MAX_ASKS = 6;
+
+/**
+ * Still in the boarding station this long after the train the trip has the rider on really left:
+ * they missed it (owner, 2026-11-30). By then a train is a kilometre or more down the line.
+ */
+export const MISSED_IN_STATION_MS = 3 * 60_000;
+/** Only a fix taken this long after the train left counts: just after it, the train itself is still in the station. */
+const STILL_THERE_AFTER_MS = 2 * 60_000;
+/**
+ * Fixes in a station hall are often poor. One this imprecise, centred in the station, still can't
+ * be a train that left minutes ago.
+ */
+const IN_STATION_FIX_M = 200;
+
+/** A position from the phone, with when it was taken. */
+export interface StationFix {
+  at: LonLat;
+  accuracyM: number;
+  atMs: number;
+}
+
+/**
+ * Whether this fix is in the train's boarding station: within AT_STOP_M of its stop, or at the
+ * elevator the bike leg before it ends at (lib/elevator-legs.ts). Never between stations.
+ */
+export function inBoardingStation(leg: Leg, fix: StationFix, elevator?: { lat: number; lon: number }): boolean {
+  if (fix.accuracyM > IN_STATION_FIX_M) return false;
+  if (distanceM(fix.at, [leg.from.lon, leg.from.lat]) <= AT_STOP_M) return true;
+  return !!elevator && distanceM(fix.at, [elevator.lon, elevator.lat]) <= BOARDING_M;
+}
+
+/**
+ * Whether the rider missed the train the trip has them on: the latest fix, taken at least 2 min after
+ * it really left (`leftMs`: the BVG's live time, else the timetable), still puts them in its boarding
+ * station, and it left 3 min ago or more. A train held at the platform with a delay hasn't left yet.
+ */
+export function missedInStation(leg: Leg, leftMs: number, fix: StationFix | null, nowMs: number, elevator?: { lat: number; lon: number }): boolean {
+  if (!fix || nowMs - leftMs < MISSED_IN_STATION_MS || fix.atMs - leftMs < STILL_THERE_AFTER_MS) return false;
+  return inBoardingStation(leg, fix, elevator);
+}
+
+/** When the train the trip has the rider on left: another one boarded, else ours, live from the list when it is there. */
+export function leftAtMs(leg: Leg, trains: OtherTrain[], boarded?: OtherTrain | null): number {
+  return boarded ? departs(boarded) : ourDepartureMs(leg, trains);
+}
 
 /** Whether ours has gone without the rider: left by the BVG's live time, cancelled, or a minute past the timetable when the BVG doesn't list it. */
 export function ourTrainGone(leg: Leg, trains: OtherTrain[], nowMs: number): boolean {

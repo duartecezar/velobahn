@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, askOtherTrains, plan, trainStatus } from "@/lib/api-client";
 import type { Itinerary, Leg, OtherTrain, Place } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
-import type { LonLat } from "@/lib/geo";
+import { distanceM, type LonLat } from "@/lib/geo";
 import type { LogFix } from "@/lib/history";
 import { lineStyle } from "@/lib/line-colors";
 import { detourText, stationDetours } from "@/lib/station-detour";
@@ -34,7 +34,9 @@ import {
   cancelledWarning,
   earlierTrain,
   isOurTrain,
+  leftAtMs,
   mergeTrains,
+  missedInStation,
   missedText,
   nextTrain,
   offeredTrains,
@@ -47,8 +49,11 @@ import {
   type TrainsAsked,
 } from "@/lib/trip-trains";
 import {
+  arrivalDelta,
   atDestination,
+  atDestinationPaused,
   buildTrack,
+  endNeedsConfirm,
   estimateArrival,
   hasArrived,
   locate,
@@ -58,6 +63,7 @@ import {
   nextCountdown,
   OFF_ROUTE_M,
   offRouteProgress,
+  PAUSED_ARRIVE_AFTER_MS,
   ON_TRAIN_MPS,
   offRouteText,
   ON_ROUTE,
@@ -106,8 +112,8 @@ interface Props {
   following: boolean;
   onRecenter: () => void;
   wake: WakeState;
-  /** The rider reached the destination. */
-  onArrive: () => void;
+  /** The rider reached the destination; while paused, at the time given (lib/trip.ts, atDestinationPaused). */
+  onArrive: (whilePaused?: { atMs: number }) => void;
   onEnd: () => void;
   /** When the trip started, its planned duration and its pauses (lib/trip-pause.ts). */
   clock: TripClock;
@@ -281,6 +287,8 @@ export function TripPanel({
   pausedRef.current = paused;
   // "Taking a break?" stays away until then, after Keep going; and when the page last came back.
   const [quietUntil, setQuietUntil] = useState(0);
+  // End tapped away from the destination: "End the trip here?" until answered.
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const visibleSinceRef = useRef(0);
   const lastFixRef = useRef<{ atMs: number; accuracyM: number; speedMps: number | null } | null>(null);
   const endedRef = useRef(false);
@@ -297,6 +305,8 @@ export function TripPanel({
   const [movedAt, setMovedAt] = useState<ReadonlyMap<string, number>>(new Map());
   // Another train than planned, once known to be the one boarded: kept, so it doesn't flip back.
   const [boardedOn, setBoardedOn] = useState<ReadonlyMap<string, OtherTrain>>(new Map());
+  // When the rider was found still in each train's boarding station after it left: missed, until they move off.
+  const [missedOn, setMissedOn] = useState<ReadonlyMap<string, number>>(new Map());
   const progressRef = useRef<Progress | null>(null);
   // The train types the rider leaves out, and their bike ticket, as when the trip began.
   const { avoid, ticket } = settings;
@@ -539,7 +549,10 @@ export function TripPanel({
         latest.current.onPosition({ position: shown, heading });
 
         const { lat, lon } = latest.current.destination;
-        const there = atDestination(current, p, [lon, lat], raw, pos.coords.accuracy, pos.coords.speed);
+        // Paused, the rider walks wherever: only the distance to the destination counts.
+        const there = isPaused
+          ? atDestinationPaused([lon, lat], raw, pos.coords.accuracy, pos.coords.speed)
+          : atDestination(current, p, [lon, lat], raw, pos.coords.accuracy, pos.coords.speed);
         // Off the route on a bike or push leg for a while, or far off for a moment: fetch a new route from here.
         watchRef.current = watchFix(watchRef.current, {
           paused: isPaused,
@@ -590,13 +603,30 @@ export function TripPanel({
     };
   }, []);
 
-  // Checked by the clock too: a phone lying still may stop sending positions.
+  // Checked by the clock too: a phone lying still may stop sending positions. Paused, the trip ends
+  // when the rider got there, the pause until then left out.
   useEffect(() => {
+    let arrived = false;
     const id = setInterval(() => {
-      if (!pausedRef.current && hasArrived(watchRef.current.atDestinationSince, Date.now())) latest.current.onArrive();
+      const { atDestinationSince, pausedThereSince } = watchRef.current;
+      if (arrived) return;
+      if (!pausedRef.current) {
+        arrived = hasArrived(atDestinationSince, Date.now());
+        if (arrived) latest.current.onArrive();
+      } else if (pausedThereSince !== null && hasArrived(pausedThereSince, Date.now(), PAUSED_ARRIVE_AFTER_MS)) {
+        arrived = true;
+        latest.current.onArrive({ atMs: pausedThereSince });
+      }
     }, 1000);
     return () => clearInterval(id);
   }, []);
+
+  /** End: at once near the destination, else asked first (a tap by mistake on the way loses the trip). */
+  function askEnd() {
+    const { lat, lon } = latest.current.destination;
+    if (endNeedsConfirm(positionRef.current, [lon, lat])) setConfirmEnd(true);
+    else onEnd();
+  }
 
   // Standing still, the compass keeps turning the arrow. While riding, the GPS
   // course that comes with each fix is steadier, so this stays out of the way.
@@ -644,6 +674,8 @@ export function TripPanel({
   let platform: Platform | null = null;
   // Another train than planned, under the waiting banner ("or S5 in 2 min · …").
   let orTrain = "";
+  // Missed in the station: "You missed the S3 · next: S3 at 15:38".
+  let missedNote = "";
   // The arrival of another train than planned, boarded or awaited: the trip's arrival follows it.
   let trainEndMs: number | undefined;
   // Another train than planned, boarded: from when the rider moved off, or from where they are.
@@ -682,6 +714,47 @@ export function TripPanel({
       }
     }
   }
+  // Still in the boarding station 3 min after the train the trip has them on left: the rider missed it
+  // (lib/trip-trains.ts), however the trip got there (a poor fix in the station hall, the clock, a
+  // jump of the GPS). Back to waiting, rolling on to the next train, until they move off again;
+  // the train whose departure explains that move then wins, ours included. Never on the line.
+  const aboard = moment.kind === "on-train" || moment.kind === "get-off" ? moment.leg : null;
+  const aboardKey = aboard ? trainKey(aboard) : "";
+  // A miss clears the move-off before it, so one seen since means the rider left on a train after all.
+  const stillMissed = aboard !== null && missedOn.has(aboardKey) && !movedAt.has(aboardKey);
+  const stationFix = positionRef.current && fix ? { at: positionRef.current, accuracyM: fix.accuracyM, atMs: fix.atMs } : null;
+  const missesNow =
+    !paused &&
+    aboard !== null &&
+    !stillMissed &&
+    missedInStation(
+      aboard,
+      leftAtMs(aboard, trainsFor(aboard), boarded?.key === aboardKey ? boarded.train : null),
+      stationFix,
+      now,
+      itinerary.legs[itinerary.legs.indexOf(aboard) - 1]?.elevator,
+    );
+  const onTheLine =
+    progress !== null && itinerary.legs[progress.legIndex] === aboard && gps.fresh && progress.alongM > STATION_LENGTH_M;
+  const missedTrain = aboard && (stillMissed || missesNow) && !onTheLine ? aboard : null;
+  useEffect(() => {
+    if (!missesNow) return;
+    const without = <T,>(map: ReadonlyMap<string, T>) => {
+      if (!map.has(aboardKey)) return map;
+      const next = new Map(map);
+      next.delete(aboardKey);
+      return next;
+    };
+    setMissedOn((map) => new Map(map).set(aboardKey, Date.now()));
+    setMovedAt(without);
+    setBoardedOn(without);
+  }, [missesNow, aboardKey]);
+  if (missedTrain) {
+    moment = { kind: "waiting", leg: missedTrain, startMs: Date.parse(missedTrain.startTime) };
+    boarded = null;
+    trainEndMs = undefined;
+  }
+
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
     const trains = offeredFor(train);
@@ -702,6 +775,13 @@ export function TripPanel({
       platform = next.track ? platformOf(next.track, next.scheduledTrack) : null;
       pulse = minutes <= 1;
       if (next.arrival) trainEndMs = Date.parse(next.arrival);
+      if (missedTrain) missedNote = missedText(missedTrain, next);
+    } else if (missedTrain) {
+      // Missed, and no other train to the same station known (yet): not ours again.
+      icon = <LineBadge line={train} />;
+      big = "Waiting for the next train";
+      small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
+      missedNote = `You missed the ${train.lineName ?? "train"} at ${formatClock(train.startTime)}`;
     } else {
       // Ours, late by the BVG: its live time and arrival.
       const ours = trains.find((t) => isOurTrain(train, t));
@@ -782,6 +862,8 @@ export function TripPanel({
   const minutesLeft = Math.max(0, Math.round(((arrival?.atMs ?? Date.parse(itinerary.endTime)) - tripNow) / 60_000));
   const kmLeft = (shown ? remainingDistanceM(track, shown) : track.legs.reduce((sum, l) => sum + l.lengthM, 0)) / 1000;
   const canReroute = reroute.kind !== "searching" && !r.noneLeft;
+  // Early or late against the arrival planned at Start, whatever new routes came since.
+  const delta = !paused && arrival ? arrivalDelta(arrival.atMs, clock.plannedArrivalMs ?? Date.parse(itinerary.endTime)) : null;
   const ticketAtStart = ticketNote(itinerary, ticket);
   const breakReason = breakQuestion({
     clock,
@@ -806,7 +888,7 @@ export function TripPanel({
             <button type="button" className="resume" onClick={resume}>
               Resume
             </button>
-            <button type="button" className="exit" onClick={onEnd}>
+            <button type="button" className="exit" onClick={askEnd}>
               End
             </button>
           </div>
@@ -861,29 +943,57 @@ export function TripPanel({
               )}
             </p>
           )}
+          {missedNote && <p className="trip-note warn">{missedNote}</p>}
           {gpsError && <p className="trip-note warn">{gpsError}</p>}
           {wake === "needs-tap" && <p className="trip-note warn">Tap the screen once to keep it on</p>}
           {wake === "refused" && <p className="trip-note warn">Your phone won&apos;t keep the screen on. Is Low Power Mode on?</p>}
         </section>
       )}
 
-      {breakReason && (
-        <section className="trip-question" role="alertdialog" aria-labelledby="trip-question-title">
+      {confirmEnd ? (
+        <section className="trip-question" role="alertdialog" aria-labelledby="trip-end-title">
           <p>
-            <b id="trip-question-title">Taking a break?</b> Pause or end this trip
+            <b id="trip-end-title">End the trip here?</b>
+            {positionRef.current
+              ? `${formatDistance(distanceM(positionRef.current, [destination.lon, destination.lat]))} from ${destination.name}`
+              : `Your position isn't known yet`}
           </p>
           <div className="trip-question-actions">
-            <button type="button" className="pill" onClick={pause}>
-              Pause
-            </button>
             <button type="button" className="pill end" onClick={onEnd}>
-              End
+              End now
             </button>
-            <button type="button" className="pill" onClick={() => setQuietUntil(Date.now() + KEEP_GOING_MS)}>
+            <button
+              type="button"
+              className="pill"
+              onClick={() => {
+                // Going on: not asked about a break right after either.
+                setConfirmEnd(false);
+                setQuietUntil(Date.now() + KEEP_GOING_MS);
+              }}
+            >
               Keep going
             </button>
           </div>
         </section>
+      ) : (
+        breakReason && (
+          <section className="trip-question" role="alertdialog" aria-labelledby="trip-question-title">
+            <p>
+              <b id="trip-question-title">Taking a break?</b> Pause or end this trip
+            </p>
+            <div className="trip-question-actions">
+              <button type="button" className="pill" onClick={pause}>
+                Pause
+              </button>
+              <button type="button" className="pill end" onClick={askEnd}>
+                End
+              </button>
+              <button type="button" className="pill" onClick={() => setQuietUntil(Date.now() + KEEP_GOING_MS)}>
+                Keep going
+              </button>
+            </div>
+          </section>
+        )
       )}
 
       <section className="trip-bar" ref={barRef}>
@@ -895,8 +1005,16 @@ export function TripPanel({
         <div className={paused ? "trip-stats paused" : "trip-stats"}>
           <div>
             {/* Paused, the arrival moves on with the pause: unknown until Resume. */}
-            <b className={!paused && arrival && arrival.delayMin > 0 ? "late" : undefined}>{paused ? "–" : formatClock(arriveAt)}</b>
-            <span>{!paused && arrival && arrival.delayMin > 0 ? `arrival · +${arrival.delayMin} min` : "arrival"}</span>
+            <b className={delta?.kind}>{paused ? "–" : formatClock(arriveAt)}</b>
+            <span>
+              arrival
+              {delta && (
+                <>
+                  {" · "}
+                  <span className={`trip-delta ${delta.kind}`}>{delta.text}</span>
+                </>
+              )}
+            </span>
           </div>
           <div>
             <b>{paused ? "–" : minutesLeft}</b>
@@ -925,7 +1043,7 @@ export function TripPanel({
             </button>
           )}
           {!paused && (
-            <button type="button" className="exit" onClick={onEnd}>
+            <button type="button" className="exit" onClick={askEnd}>
               End
             </button>
           )}

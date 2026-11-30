@@ -51,6 +51,14 @@ const STANDING_MPS = 2;
 export const MISSED_AFTER_MS = 60_000;
 /** Staying there this long ends the trip, so riding past it or one wild fix doesn't. */
 export const ARRIVE_AFTER_MS = 5_000;
+/**
+ * Paused, the rider walks: this close to the destination with a good fix, for this long, ends the
+ * trip all the same (owner, 2026-11-30). Walking is less precise than riding the route, hence the radius.
+ */
+export const PAUSED_ARRIVE_RADIUS_M = 50;
+export const PAUSED_ARRIVE_AFTER_MS = 10_000;
+/** Ending the trip further than this from the destination asks first. */
+export const END_CONFIRM_M = 100;
 
 interface TrackLeg {
   leg: Leg;
@@ -194,8 +202,23 @@ export function atDestinationSince(since: number | null, at: boolean | null, now
   return at ? (since ?? nowMs) : null;
 }
 
-export function hasArrived(since: number | null, nowMs: number): boolean {
-  return since !== null && nowMs - since >= ARRIVE_AFTER_MS;
+export function hasArrived(since: number | null, nowMs: number, afterMs = ARRIVE_AFTER_MS): boolean {
+  return since !== null && nowMs - since >= afterMs;
+}
+
+/**
+ * Paused, whether this fix puts the rider at the destination: within 50 m of it, whatever the route,
+ * or null when the fix is too imprecise to tell.
+ */
+export function atDestinationPaused(destination: LonLat, position: LonLat, accuracyM: number, speedMps?: number | null): boolean | null {
+  if (accuracyM > ARRIVE_MAX_ACCURACY_M) return null;
+  if ((speedMps ?? 0) > ON_TRAIN_MPS) return false;
+  return distanceM(position, destination) <= PAUSED_ARRIVE_RADIUS_M;
+}
+
+/** Whether End asks first: further than 100 m from the destination, or nowhere known. */
+export function endNeedsConfirm(position: LonLat | null, destination: LonLat): boolean {
+  return position === null || distanceM(position, destination) > END_CONFIRM_M;
 }
 
 /** On the platform: before departure and not yet moving along the line (a late train has left once it has). */
@@ -467,6 +490,17 @@ export function offRouteProgress(track: Track, progress: Progress, position: Lon
     offRouteM: progress.offRouteM,
     point: progress.point,
   };
+}
+
+/**
+ * The live arrival against the one planned at Start: "−2 min" a minute or more early, "+3 min" a
+ * minute or more late, in whole minutes; null on time.
+ */
+export function arrivalDelta(atMs: number, plannedMs: number): { kind: "early" | "late"; text: string } | null {
+  const min = Math.trunc((atMs - plannedMs) / 60_000);
+  if (min >= 1) return { kind: "late", text: `+${min} min` };
+  if (min <= -1) return { kind: "early", text: `−${-min} min` };
+  return null;
 }
 
 export interface Arrival {
