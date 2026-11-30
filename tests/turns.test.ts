@@ -194,3 +194,16 @@ test("explicit fork instructions survive even when the shape looks like a cycle-
     assert.deepEqual(withoutJogs(steps, JOG), steps);
   }
 });
+
+test("stop-jog cutting keeps a real bend and the order of nearby stops", () => {
+  const bend = [m(0, 200), m(0, 40), m(0, 0), m(40, 0), m(200, 0)];
+  assert.deepEqual(withoutStopJogs(bend, [bend[2]]), bend);
+  const first = m(20, 0);
+  const second = m(-20, -100);
+  const line = [m(0, 300), m(0, 10), first, m(0, -10), m(0, -90), second, m(0, -110), m(0, -300)];
+  const clean = withoutStopJogs(line, [first, second]);
+  assert.ok(clean.length < line.length);
+  const distances = [first, second].map((stop) => projectOnLine(clean, cumulativeDistances(clean), stop).alongM);
+  assert.ok(distances[0] < distances[1]);
+  assert.ok(Math.abs(distances[1] - distances[0] - 100) < 1);
+});
