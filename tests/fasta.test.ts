@@ -380,3 +380,28 @@ test("matching ties are independent of response order and repeated equipment is 
   assert.equal(matchFacilities(coincident, [a, { ...a, state: "INACTIVE" }]).size, 0, "conflicting copies cannot establish an outage");
   assert.deepEqual(parseFacilities([raw(NaN, W, "INACTIVE"), raw(Infinity, W, "INACTIVE")]), []);
 });
+
+
+test("a linked transfer cannot override a platform outage; the same platform still needs no elevator", () => {
+  const upper = at(0, 0);
+  const lower = at(0, 20);
+  const linked: ElevatorData = {
+    elevators: [[...upper, "0;1", null, "yes", null, "Musterhausen"]],
+    platforms: [
+      ["S", "1", 1, [ [at(-60, 0), at(60, 0)] ], [0], "E", [0, 1]],
+      ["S", "2", 0, [ [at(-60, 20), at(60, 20)] ], [], "F", [0]],
+    ],
+  };
+  const incoming = leg("TRANSIT", stop("Bergdorf", BERG), stop("Musterhausen", upper, "1"), 0, 10, "SUBURBAN");
+  const outgoing = leg("TRANSIT", stop("Musterhausen", lower, "2"), stop("Bergdorf", BERG), 12, 22, "SUBURBAN");
+  const itinerary = { ...route, legs: [incoming, outgoing] };
+  const out: ElevatorStates = new Map([[0, { state: "INACTIVE", equipment: 1, distanceM: 0 }]]);
+  assert.equal(stationChecks(itinerary, linked)[1].access, "elevator");
+  const transfer = stationChecks(itinerary, linked, out)[1];
+  assert.equal(transfer.access, "stairs");
+  assert.equal(transfer.outOfService?.length, 1);
+  for (const state of ["UNKNOWN", "ACTIVE"] as const) {
+    assert.equal(stationChecks(itinerary, linked, new Map([[0, { state, equipment: 1, distanceM: 0 }]]))[1].access, "elevator");
+  }
+  assert.equal(stationChecks({ ...itinerary, legs: [incoming, { ...outgoing, from: incoming.to }] }, linked, out)[1].access, "step-free");
+});

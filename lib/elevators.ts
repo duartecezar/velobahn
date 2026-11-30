@@ -273,7 +273,7 @@ export function stationChecks(itinerary: Itinerary, data: ElevatorData, states?:
       const off = pending;
       let access: PlatformAccess;
       if (off.index !== null && off.index === on.index) access = "step-free";
-      else if (off.index !== null && on.index !== null && linked(data, off.index, on.index)) access = "elevator";
+      else if (!off.outOfService && !on.outOfService && off.index !== null && on.index !== null && linked(data, off.index, on.index)) access = "elevator";
       else access = worse(off.access, on.access);
       // The platform named is the one with stairs or unknown, the new train's otherwise.
       const decides = (access === "stairs" || access === "unknown") && on.access !== access ? off : on;
