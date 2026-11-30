@@ -1,4 +1,4 @@
-// The owner's ride of 2026-11-28 replayed on public stations: the plan was the S9 from
+// A real ride replayed on public stations: the plan was the S9 from
 // S Baumschulenweg to S Adlershof; the rider took the S8 to Grünau three minutes earlier, which
 // stops there too, and the banner kept the S9. The trains are the BVG's real answer for the same
 // stations on Friday 2026-12-04 (the same timetable pattern); the bike legs are made up.
@@ -124,7 +124,7 @@ test("the S8 boarded from the far end of the platform: moving off is seen past t
   const boarded = boardedTrain(s9, trains, movedAt);
   assert.equal(boarded?.line, "S8");
 
-  // At 10:02, between S Schöneweide and S Johannisthal, as in the owner's screenshot.
+  // At 10:02, between S Schöneweide and S Johannisthal, as on the ride.
   const now = clock("10:02:00");
   const moment = tripMoment(track, last, now, { fresh: true, speedMps: 16 });
   assert.equal(moment.kind, "on-train");

@@ -4,7 +4,7 @@
 import type { GeocodeResponse, Itinerary, Leg, Place, PlanRequest, PlanResponse } from "./contract";
 
 const PLACES: Place[] = [
-  { id: "mock-1", kind: "address", name: "Invalidenstraße 50", detail: "10557 Berlin, Mitte", lat: 52.5276, lon: 13.3694 },
+  { id: "mock-1", kind: "address", name: "Platz der Republik 1", detail: "11011 Berlin, Tiergarten", lat: 52.5186, lon: 13.3762 },
   { id: "mock-2", kind: "stop", name: "S+U Alexanderplatz", detail: "Berlin", lat: 52.5219, lon: 13.4133 },
   { id: "mock-3", kind: "stop", name: "Potsdam Hauptbahnhof", detail: "Potsdam", lat: 52.3917, lon: 13.0669 },
   { id: "mock-4", kind: "place", name: "Park Sanssouci", detail: "Potsdam", lat: 52.4045, lon: 13.0385 },

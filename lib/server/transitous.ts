@@ -174,7 +174,7 @@ function mapMatch(match: MotisMatch): Place | null {
   const addressName = [match.street, match.houseNumber]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join(" ");
-  // e.g. "Moabit, 10557 Berlin": the most local area, then zip + the area MOTIS marks as default (the city).
+  // e.g. "Mitte, 10178 Berlin": the most local area, then zip + the area MOTIS marks as default (the city).
   const areas = (Array.isArray(match.areas) ? (match.areas as MotisArea[]) : []).filter(
     (area): area is { name: string; adminLevel: number; default?: unknown } =>
       typeof area.name === "string" && area.name.length > 0 && typeof area.adminLevel === "number",
