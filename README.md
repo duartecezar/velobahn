@@ -49,6 +49,8 @@ v0.4.3 (2026-11-29): a route card's other trains and next departures leave out t
 v0.4.4 (2026-11-30): still in the station 3 min after your train left, the trip knows you missed it and rolls on to the next one; a paused trip ends when you walk to the destination; End away from the destination asks first; and the arrival shows "−2 min" in green or "+3 min" in red against the plan at Start.
 v0.4.5 (2026-11-30): a turn banner like Apple Maps' (a drawn junction, the distance, the street to take, "Then" for the turn right after), no "turn left/right" where the route only moves onto the cycle track, U-turns across a street's two carriageways said, train lines without zigzags at the stops, a small elevator chip that gives way to station signs, and a steadier position arrow.
 v0.5.0 (2026-11-30): Elevators in Settings (Required, Preferred, Doesn't matter; Required for an e-bike): routes through a station with stairs only are left out or moved down, with "⚠️ No elevator at …" or "⚠️ Stairs at …" on the card, a stairs chip on the map and a line at Start; from OpenStreetMap, live status to come.
+v0.5.1 (2026-11-30): review fixes for delayed GPS observations, short turns and U-turn crossings, nearby corners and fork hints, train bends at stops, heading without speed, and elevator ranking across short hops and fallback trains; existing profile rules and limits preserved.
+v0.5.2 (planned): live elevator status from DB FaSta for S-Bahn and regional stations; waiting for the owner's account and keys.
 
 ## Running locally
 

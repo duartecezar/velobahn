@@ -159,6 +159,12 @@ export function withoutStopJogs(line: LonLat[], stops: LonLat[]): LonLat[] {
     while (a > 0 && cumulative[j] - cumulative[a - 1] <= STOP_JOG_WINDOW_M) a--;
     while (b < line.length - 1 && cumulative[b + 1] - cumulative[j] <= STOP_JOG_WINDOW_M) b++;
     if (a === j || b === j) continue;
+    // Cutting a jog must leave the train heading the same way. A tight bend at a
+    // stop can meet the distance limits too; without both approaches, keep it.
+    if (a === 0 || b === line.length - 1) continue;
+    const headingIn = bearingDeg(line[a - 1], line[a]);
+    const headingOut = bearingDeg(line[b], line[b + 1]);
+    if (Math.abs(((headingOut - headingIn + 540) % 360) - 180) > 20) continue;
     const chord = distanceM(line[a], line[b]);
     const chordLine = [line[a], line[b]];
     const chordCumulative = [0, chord];
@@ -180,7 +186,12 @@ export function pointAway(line: LonLat[], i: number, distance: number): LonLat {
   while (left > 0) {
     const k = j + dir;
     if (k < 0 || k >= line.length) break;
-    left -= distanceM(line[j], line[k]);
+    const span = distanceM(line[j], line[k]);
+    if (span >= left) {
+      const t = left / span;
+      return [line[j][0] + (line[k][0] - line[j][0]) * t, line[j][1] + (line[k][1] - line[j][1]) * t];
+    }
+    left -= span;
     j = k;
   }
   return line[j];

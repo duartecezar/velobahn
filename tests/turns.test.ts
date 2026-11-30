@@ -172,3 +172,38 @@ test("a train line without its jogs out to each stop, the stops still on it", ()
   const curve = Array.from({ length: 13 }, (_, i) => m(400 * Math.sin((i * Math.PI) / 24), 400 * Math.cos((i * Math.PI) / 24)));
   assert.deepEqual(withoutStopJogs(curve, [curve[6]]), curve);
 });
+
+test("Transitous: short same-name corners survive until U-turn merging", () => {
+  const line = [m(0, 300), m(0, 0), m(10, 0), m(10, 300)];
+  const raw = line.slice(0, -1).map((from, i) => motis("Musterstraße", from, line[i + 1], i === 1 ? 10 : 300));
+  const steps = mapSteps(raw, line)!.steps;
+  assert.deepEqual(steps.map((s) => s.direction), ["DEPART", "UTURN_LEFT"]);
+  assert.equal(steps[0].distanceM, 300);
+  assert.equal(steps[1].distanceM, 310);
+});
+
+test("Transitous: two short corners onto a different street keep the first real turn", () => {
+  const line = [m(0, 0), m(0, 200), m(18, 200), m(18, 400)];
+  const raw = [motis("Musterstraße", line[0], line[1], 200), motis("Querweg", line[1], line[2], 18), motis("Beispielweg", line[2], line[3], 200)];
+  assert.deepEqual(mapSteps(raw, line)!.steps.map((s) => s.direction), ["DEPART", "RIGHT", "LEFT"]);
+});
+
+test("explicit fork instructions survive even when the shape looks like a cycle-track jog", () => {
+  for (const direction of ["KEEP_LEFT", "KEEP_RIGHT"]) {
+    const steps = [step("DEPART", JOG[0], 200), step(direction, JOG[1], 200)];
+    assert.deepEqual(withoutJogs(steps, JOG), steps);
+  }
+});
+
+test("stop-jog cutting keeps a real bend and the order of nearby stops", () => {
+  const bend = [m(0, 200), m(0, 40), m(0, 0), m(40, 0), m(200, 0)];
+  assert.deepEqual(withoutStopJogs(bend, [bend[2]]), bend);
+  const first = m(20, 0);
+  const second = m(-20, -100);
+  const line = [m(0, 300), m(0, 10), first, m(0, -10), m(0, -90), second, m(0, -110), m(0, -300)];
+  const clean = withoutStopJogs(line, [first, second]);
+  assert.ok(clean.length < line.length);
+  const distances = [first, second].map((stop) => projectOnLine(clean, cumulativeDistances(clean), stop).alongM);
+  assert.ok(distances[0] < distances[1]);
+  assert.ok(Math.abs(distances[1] - distances[0] - 100) < 1);
+});

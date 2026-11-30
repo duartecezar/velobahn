@@ -128,3 +128,16 @@ test("standing or walking: moves within the fix's accuracy are its error; the he
   assert.ok(distanceM(moved.position, m(0, 60)) < 25);
   assert.equal(moved.heading, 0);
 });
+
+test("missing speed keeps an available GPS heading and lets the arrow move", () => {
+  const fix: ShownFix = { raw: m(0, 0), onRoute: m(0, 0), offRouteM: 0, onTrain: false, accuracyM: 80, speedMps: null, course: 90, compass: null };
+  const first = nextShown(null, fix);
+  assert.equal(first.heading, 90);
+  assert.equal(first.byCourse, true);
+  const moved = nextShown(first, { ...fix, raw: m(20, 0), onRoute: m(20, 0), course: 180 });
+  assert.equal(moved.heading, 180);
+  assert.ok(distanceM(first.position, moved.position) > 10);
+  const walking = nextShown(moved, { ...fix, speedMps: 1, compass: 45 });
+  assert.equal(walking.heading, 45);
+  assert.equal(walking.byCourse, false);
+});

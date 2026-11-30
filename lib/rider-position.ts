@@ -51,8 +51,9 @@ export function nextShown(before: Shown | null, fix: ShownFix): Shown {
   const snapOut = snapIn + (fix.onTrain ? TRAIN_UNSNAP_EXTRA_M : UNSNAP_EXTRA_M);
   const snapped = fix.offRouteM <= (before?.snapped ? snapOut : snapIn);
   const target = snapped ? fix.onRoute : fix.raw;
-  const speed = fix.speedMps ?? 0;
-  const byCourse = fix.course != null && !Number.isNaN(fix.course) && speed >= (before?.byCourse ? SLOW_MPS : COURSE_AGAIN_MPS);
+  // Missing speed does not mean standing still: keep a valid course usable.
+  const byCourse = fix.course != null && Number.isFinite(fix.course) &&
+    (fix.speedMps == null || fix.speedMps >= (before?.byCourse ? SLOW_MPS : COURSE_AGAIN_MPS));
   let heading = byCourse ? fix.course : fix.compass;
   if (heading != null && before?.heading != null && Math.abs(turn(before.heading, heading)) < HEADING_STEP_DEG) heading = before.heading;
   heading ??= before?.heading ?? null;

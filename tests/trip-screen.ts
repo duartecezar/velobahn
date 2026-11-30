@@ -79,8 +79,8 @@ export function tripScreen(
   return {
     arrived,
     ended: () => ended,
-    async fix([lon, lat]: LonLat, accuracy = 15, speed: number | null = 0) {
-      gps({ coords: { longitude: lon, latitude: lat, accuracy, speed, heading: null } } as unknown as GeolocationPosition);
+    async fix([lon, lat]: LonLat, accuracy = 15, speed: number | null = 0, takenAt = Date.now()) {
+      gps({ timestamp: takenAt, coords: { longitude: lon, latitude: lat, accuracy, speed, heading: null } } as unknown as GeolocationPosition);
       await settle();
     },
     async at(ms: number) {

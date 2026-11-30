@@ -14,7 +14,7 @@ const SAME_HEADING_DEG = 20;
 /** Headings are read over this length of line. */
 const HEADING_OVER_M = 20;
 
-const TURNS = new Set(["SLIGHTLY_LEFT", "LEFT", "HARD_LEFT", "SLIGHTLY_RIGHT", "RIGHT", "HARD_RIGHT", "KEEP_LEFT", "KEEP_RIGHT"]);
+const TURNS = new Set(["SLIGHTLY_LEFT", "LEFT", "HARD_LEFT", "SLIGHTLY_RIGHT", "RIGHT", "HARD_RIGHT"]);
 
 /** The point `m` metres along the line, clamped to its ends. */
 function pointAt(line: LonLat[], cumulative: number[], m: number): LonLat {
@@ -45,6 +45,9 @@ export function isJog(line: LonLat[], alongM: number, cumulative = cumulativeDis
   const d = pointAt(line, cumulative, after + HEADING_OVER_M);
   const headingIn = bearingDeg(a, b);
   if (angleBetween(headingIn, bearingDeg(c, d)) > SAME_HEADING_DEG) return false;
+  // A nearby preceding corner can skew the sampled heading into looking straight.
+  // The approach to this turn must agree too, or its instruction stays.
+  if (angleBetween(headingIn, bearingDeg(a, pointAt(line, cumulative, alongM))) > SAME_HEADING_DEG) return false;
   // How far to the side of the way it was heading the line is once back on its heading.
   const sideways = projectOnLine(ahead(a, b, 400), [0, 400], c).offsetM;
   return sideways < JOG_SIDEWAYS_M;
