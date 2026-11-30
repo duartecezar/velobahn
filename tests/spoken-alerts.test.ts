@@ -223,3 +223,84 @@ test("trip screen: one stop, said as it leaves; missed in the station, said agai
   assert.match(h.text(), /Get off at S Karlshorst/);
   assert.deepEqual(said(h), ["Get off at the next station, Karlshorst.", "Get off at the next station, Karlshorst."]);
 });
+
+
+test("speech is cancelled immediately on hide, setting off, and End, even before unmount", async (t) => {
+  const h = setup(t, { stops: false });
+  await h.at("15:28:20");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
+  assert.equal(h.spoken.length, 1);
+  h.speech.talking = false; // said to its end
+  const stops = h.speech.stops;
+  h.visible(false);
+  assert.equal(h.speech.stops, stops + 1);
+  h.visible(true);
+  h.settings(withSpokenAlerts(DEFAULT_SETTINGS, false));
+  await h.at("15:28:21");
+  assert.equal(h.speech.stops, stops + 2);
+  h.settings(DEFAULT_SETTINGS);
+  await h.click("End");
+  await h.click("End now");
+  assert.equal(h.ended(), 1);
+  assert.equal(h.speech.stops, stops + 3);
+  h.event("touchend");
+  assert.equal(h.speech.primes, 0, "no priming after End");
+  await h.at("15:44:50");
+  await h.fix(KARLSHORST, 10, 2);
+  assert.equal(h.spoken.length, 1, "no arrival phrase after End");
+});
+
+test("the first trip touch cannot queue even a silent phrase while paused", async (t) => {
+  const h = setup(t);
+  await h.click("Pause trip");
+  h.event("touchend");
+  assert.equal(h.speech.primes, 0);
+  await h.click("Resume");
+  assert.equal(h.speech.primes, 1);
+  const stops = h.speech.stops;
+  h.unmount();
+  assert.ok(h.speech.stops > stops);
+});
+
+test("a phrase cut off by hiding the page is said again on return within its minute, once", async (t) => {
+  const h = setup(t, { stops: false });
+  await h.at("15:28:20");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
+  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst."]);
+  // The phone locked half way through the phrase.
+  h.visible(false);
+  await h.at("15:28:47");
+  h.visible(true);
+  await h.at("15:28:53");
+  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst.", "Get off at the next station, Karlshorst."]);
+  // Said to its end this time: hiding and coming back says nothing more.
+  h.speech.talking = false;
+  h.visible(false);
+  await h.at("15:28:57");
+  h.visible(true);
+  await h.at("15:29:03");
+  assert.equal(h.spoken.length, 2);
+});
+
+test("a phrase cut off by hiding the page is let go when the page comes back after its minute", async (t) => {
+  const h = setup(t, { stops: false });
+  await h.at("15:28:20");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
+  h.visible(false);
+  await h.at("15:29:27");
+  h.visible(true);
+  await h.at("15:29:33");
+  assert.equal(h.spoken.length, 1);
+});
+
+test("again: a cut-off phrase is due again within the minute it first came, never after", () => {
+  const alerts = new SpokenAlerts();
+  const phrase = { kind: "next" as const, text: nextStationText("S Karlshorst (Berlin)") };
+  const shown = { paused: false, visible: true };
+  assert.equal(alerts.next("r", phrase, 0, shown), phrase.text);
+  assert.equal(alerts.next("r", phrase, 1000, shown), null);
+  alerts.again("r", "next");
+  assert.equal(alerts.next("r", phrase, 30_000, shown), phrase.text);
+  alerts.again("r", "next");
+  assert.equal(alerts.next("r", phrase, SPEAK_WITHIN_MS + 1, shown), null);
+});

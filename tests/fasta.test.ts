@@ -355,3 +355,91 @@ test("public stations: at Ostkreuz, Südkreuz and Gesundbrunnen a platform hangs
   assert.ok(report.stations.Ostkreuz.metres.every((m) => m !== null && m < 10));
   assert.equal(report.outOfService.length, own.size);
 });
+
+
+test("FaSta diagnostics never echo arbitrary exception messages or names", async () => {
+  for (const failure of [new Error(`status ${KEYS.apiKey}`), Object.assign(new Error("request failed"), { name: KEYS.clientId })]) {
+    const lines: string[] = [];
+    const net = fakeFetch([() => Promise.reject(failure)]);
+    const source = fastaSource({ keys: () => KEYS, data, fetch: net.fn, log: (line) => lines.push(line) });
+    assert.equal(await source.snapshot(), null);
+    assert.equal(source.info().lastError?.reason, "failed");
+    const diagnostics = JSON.stringify([source.info(), lines]);
+    assert.ok(!diagnostics.includes(KEYS.apiKey) && !diagnostics.includes(KEYS.clientId));
+  }
+});
+
+
+test("matching ties are independent of response order and repeated equipment is never matched twice", () => {
+  const coincident: ElevatorData = { ...data, elevators: [data.elevators[0], data.elevators[0]] };
+  const a = facility(10, W, "ACTIVE");
+  const b = facility(20, W, "INACTIVE");
+  assert.deepEqual(matchFacilities(coincident, [a, b]), matchFacilities(coincident, [b, a]));
+  assert.equal(matchFacilities(coincident, [b, a]).get(0)?.equipment, 10);
+  assert.equal(matchFacilities(coincident, [a, { ...a }]).size, 1);
+  assert.equal(matchFacilities(coincident, [a, { ...a, state: "INACTIVE" }]).size, 0, "conflicting copies cannot establish an outage");
+  assert.deepEqual(parseFacilities([raw(NaN, W, "INACTIVE"), raw(Infinity, W, "INACTIVE")]), []);
+});
+
+
+test("a linked transfer cannot override a platform outage; the same platform still needs no elevator", () => {
+  const upper = at(0, 0);
+  const lower = at(0, 20);
+  const linked: ElevatorData = {
+    elevators: [[...upper, "0;1", null, "yes", null, "Musterhausen"]],
+    platforms: [
+      ["S", "1", 1, [ [at(-60, 0), at(60, 0)] ], [0], "E", [0, 1]],
+      ["S", "2", 0, [ [at(-60, 20), at(60, 20)] ], [], "F", [0]],
+    ],
+  };
+  const incoming = leg("TRANSIT", stop("Bergdorf", BERG), stop("Musterhausen", upper, "1"), 0, 10, "SUBURBAN");
+  const outgoing = leg("TRANSIT", stop("Musterhausen", lower, "2"), stop("Bergdorf", BERG), 12, 22, "SUBURBAN");
+  const itinerary = { ...route, legs: [incoming, outgoing] };
+  const out: ElevatorStates = new Map([[0, { state: "INACTIVE", equipment: 1, distanceM: 0 }]]);
+  assert.equal(stationChecks(itinerary, linked)[1].access, "elevator");
+  const transfer = stationChecks(itinerary, linked, out)[1];
+  assert.equal(transfer.access, "stairs");
+  assert.equal(transfer.outOfService?.length, 1);
+  for (const state of ["UNKNOWN", "ACTIVE"] as const) {
+    assert.equal(stationChecks(itinerary, linked, new Map([[0, { state, equipment: 1, distanceM: 0 }]]))[1].access, "elevator");
+  }
+  assert.equal(stationChecks({ ...itinerary, legs: [incoming, { ...outgoing, from: incoming.to }] }, linked, out)[1].access, "step-free");
+});
+
+test("concurrent failures share one request and the same one-minute back-off", async () => {
+  let now = T;
+  let fail!: (reason: Error) => void;
+  let calls = 0;
+  const source = fastaSource({
+    keys: () => KEYS, data, now: () => now,
+    fetch: (() => { calls++; return new Promise<Response>((_resolve, reject) => { fail = reject; }); }) as typeof fetch,
+  });
+  const batch = Array.from({ length: 20 }, () => source.snapshot());
+  assert.equal(calls, 1);
+  fail(new TypeError("offline"));
+  assert.ok((await Promise.all(batch)).every((result) => result === null));
+  now += 59_999;
+  assert.ok((await Promise.all(Array.from({ length: 20 }, () => source.snapshot()))).every((result) => result === null));
+  assert.equal(calls, 1);
+  now++;
+  const retry = source.snapshot();
+  assert.equal(calls, 2);
+  fail(new TypeError("offline"));
+  assert.equal(await retry, null);
+});
+
+test("concurrent area fallback consumes the same daily budget, reset at UTC midnight", async () => {
+  let now = Date.parse("2026-12-07T22:59:59Z");
+  const net = fakeFetch([() => new Response(null, { status: 400 }), ok([])]);
+  const source = fastaSource({ keys: () => KEYS, data, fetch: net.fn, now: () => now, limit: 1 });
+  assert.ok((await Promise.all(Array.from({ length: 20 }, () => source.snapshot()))).every((result) => result === null));
+  assert.equal(net.sent.length, 1, "area fallback cannot exceed the remaining quota");
+  now = Date.parse("2026-12-07T23:00:00Z");
+  assert.equal(await source.snapshot(), null, "Berlin midnight does not reset a UTC quota");
+  now = Date.parse("2026-12-08T00:00:00Z");
+  const answers = await Promise.all(Array.from({ length: 20 }, () => source.snapshot()));
+  assert.ok(answers[0]);
+  assert.ok(answers.every((result) => result === answers[0]));
+  assert.equal(net.sent.length, 2);
+  assert.equal(net.sent[1].url, `${FASTA_BASE_URL}/facilities?type=ELEVATOR`);
+});

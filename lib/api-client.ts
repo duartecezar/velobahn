@@ -64,13 +64,14 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
 }
 
 /** A request with its own deadline, also cancelled when its view closes. */
-async function timedJson<T>(url: string, waitMs: number, signal?: AbortSignal): Promise<T> {
+async function timedJson<T>(url: string, waitMs: number, signal?: AbortSignal, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), waitMs);
   const stop = () => controller.abort();
   signal?.addEventListener("abort", stop);
+  if (signal?.aborted) controller.abort();
   try {
-    return await requestJson<T>(url, { signal: controller.signal });
+    return await requestJson<T>(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
@@ -260,16 +261,13 @@ const ELEVATOR_STATUS_WAIT_MS = 8000;
  * our server). Never throws: null when FaSta isn't there (no keys, its daily limit, any trouble), a
  * slow answer or a failure, and the trip changes nothing.
  */
-export async function elevatorStatus(legs: StationLeg[]): Promise<StationCheck[] | null> {
+export async function elevatorStatus(legs: StationLeg[], signal?: AbortSignal): Promise<StationCheck[] | null> {
   if (USE_MOCK || legs.length === 0) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ELEVATOR_STATUS_WAIT_MS);
   try {
-    const res = await requestJson<Partial<ElevatorStatusResponse>>("/api/elevator-status", {
+    const res = await timedJson<Partial<ElevatorStatusResponse>>("/api/elevator-status", ELEVATOR_STATUS_WAIT_MS, signal, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ legs }),
-      signal: controller.signal,
     });
     if (res?.live !== true || !Array.isArray(res.stations)) return null;
     const point = (p: unknown) => !!p && Number.isFinite((p as StationCheck).lat) && Number.isFinite((p as StationCheck).lon);
@@ -283,7 +281,5 @@ export async function elevatorStatus(legs: StationLeg[]): Promise<StationCheck[]
     );
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }

@@ -53,6 +53,7 @@ v0.5.1 (2026-11-30): review fixes for delayed GPS observations, short turns and 
 v0.5.2 (2026-11-30): live elevator status from DB FaSta at S-Bahn and regional stations: an elevator out of service counts as stairs in Required and Preferred, says "⚠️ Elevator out of service at …" on the card and at Start, shows crossed out on the map, and is checked again on the way (at boarding and every 5 min), with New route offered.
 v0.5.3 (2026-11-30): the app is now called Velobahn; on a train it says "Get off at the next station, …" and "Get off now, …" (Settings: Spoken alerts, with a Test button).
 v0.5.4 (2026-11-30): each S-Bahn and U-Bahn train says where to board it ("Platform 2 · Board at the front") so you get off next to the elevator, on the route card and while waiting.
+v0.5.5 (2026-11-30): review of v0.5.2–v0.5.4: safe FaSta diagnostics, deterministic equipment matching, outage-aware transfers and boarding advice, accurate final-approach direction, speech cancellation on hide and End (a phrase cut off half said is said again on return within its minute), and cancellable elevator checks that continue through the get-off banner and refresh the map. Shared request timeout handling; regression tests pass in the default timezone and UTC. Speech history remains in memory, so a reload can repeat an alert; storage stays unchanged.
 
 ## Running locally
 

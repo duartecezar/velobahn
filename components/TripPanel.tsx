@@ -31,7 +31,7 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
-import { momentTrain, phraseOf, rideKey, SpokenAlerts } from "@/lib/spoken-alerts";
+import { momentTrain, phraseOf, rideKey, SpokenAlerts, type PhraseKind } from "@/lib/spoken-alerts";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
@@ -286,6 +286,7 @@ export function TripPanel({
   const watchRef = useRef<Watch>(WATCH_START);
   const reroutesRef = useRef<Reroutes>({ lastAt: 0, inFlight: false, noneLeft: false });
   const rerouteAbortRef = useRef<AbortController | null>(null);
+  const liftsAbortRef = useRef<AbortController | null>(null);
   const resumeEpochRef = useRef(0);
   const paused = clock.pausedAt !== undefined;
   const pausedRef = useRef(paused);
@@ -452,6 +453,7 @@ export function TripPanel({
     pausedRef.current = true;
     resumeEpochRef.current++;
     rerouteAbortRef.current?.abort();
+    liftsAbortRef.current?.abort();
     rerouteAbortRef.current = null;
     // An old request owns its old state, including its finally and cooldown.
     reroutesRef.current = { lastAt: 0, inFlight: false, noneLeft: reroutesRef.current.noneLeft };
@@ -509,6 +511,9 @@ export function TripPanel({
       const nowMs = Date.now();
       if (document.visibilityState === "hidden") {
         hiddenAt = nowMs;
+        // A phrase cut off half said is said again on return, if still within its minute.
+        const said = saidRef.current;
+        if (stopSpeaking() && said) alertsRef.current!.again(said.ride, said.kind);
         return;
       }
       visibleSinceRef.current = nowMs;
@@ -614,9 +619,7 @@ export function TripPanel({
   useEffect(() => {
     endedRef.current = false;
     return () => {
-      endedRef.current = true;
-      resumeEpochRef.current++;
-      rerouteAbortRef.current?.abort();
+      stopTrip();
     };
   }, []);
 
@@ -626,23 +629,40 @@ export function TripPanel({
     let arrived = false;
     const id = setInterval(() => {
       const { atDestinationSince, pausedThereSince } = watchRef.current;
-      if (arrived) return;
+      if (arrived || endedRef.current) return;
       if (!pausedRef.current) {
         arrived = hasArrived(atDestinationSince, Date.now());
-        if (arrived) latest.current.onArrive();
+        if (arrived) {
+          stopTrip();
+          latest.current.onArrive();
+        }
       } else if (pausedThereSince !== null && hasArrived(pausedThereSince, Date.now(), PAUSED_ARRIVE_AFTER_MS)) {
         arrived = true;
+        stopTrip();
         latest.current.onArrive({ atMs: pausedThereSince });
       }
     }, 1000);
     return () => clearInterval(id);
   }, []);
 
+  function stopTrip() {
+    endedRef.current = true;
+    resumeEpochRef.current++;
+    rerouteAbortRef.current?.abort();
+    liftsAbortRef.current?.abort();
+    stopSpeaking();
+  }
+
+  function endTrip() {
+    stopTrip();
+    onEnd();
+  }
+
   /** End: at once near the destination, else asked first (a tap by mistake on the way loses the trip). */
   function askEnd() {
     const { lat, lon } = latest.current.destination;
     if (endNeedsConfirm(positionRef.current, [lon, lat])) setConfirmEnd(true);
-    else onEnd();
+    else endTrip();
   }
 
   // Standing still, the compass keeps turning the arrow. While riding, the GPS
@@ -877,18 +897,25 @@ export function TripPanel({
   // the next train after a miss being another ride. Never paused, never from a hidden page later.
   const alertsRef = useRef<SpokenAlerts | null>(null);
   alertsRef.current ??= new SpokenAlerts();
+  const saidRef = useRef<{ ride: string; kind: PhraseKind } | null>(null);
   const sayTrain = momentTrain(moment);
   const phrase = sayTrain && spokenAlertsOn(settings) ? phraseOf(moment) : null;
   const ride = sayTrain ? rideKey(trainKey(sayTrain), missedOn.get(trainKey(sayTrain))) : "";
   useEffect(() => {
+    if (endedRef.current) return;
     const text = alertsRef.current!.next(ride, phrase, Date.now(), { paused, visible: document.visibilityState === "visible" });
-    if (text) speak(text);
+    if (!text) return;
+    saidRef.current = { ride, kind: phrase!.kind };
+    speak(text);
   }, [ride, phrase?.text, paused, now]);
+  useEffect(() => {
+    if (!spokenAlertsOn(settings)) stopSpeaking();
+  }, [settings.spokenAlerts]);
   // An iPhone speaks only once the page has spoken in a tap: the first touch of the trip screen
   // (after Start reloaded the page, or a trip reopened) does it, silently.
   useEffect(() => {
     const prime = () => {
-      if (spokenAlertsOn(latest.current.settings)) primeSpeech();
+      if (!pausedRef.current && !endedRef.current && document.visibilityState === "visible" && spokenAlertsOn(latest.current.settings)) primeSpeech();
       for (const type of ["touchend", "click"] as const) document.removeEventListener(type, prime, { capture: true });
     };
     for (const type of ["touchend", "click"] as const) document.addEventListener(type, prime, { capture: true, passive: true });
@@ -903,27 +930,30 @@ export function TripPanel({
   // never a new route by itself: a banner, and New route.
   const [liftsOut, setLiftsOut] = useState<{ for: Itinerary; stations: StationCheck[] }>({ for: itinerary, stations: [] });
   const outAhead = liftsOut.for === itinerary ? liftsOut.stations : [];
-  const liftTrain = !paused && settings.elevators !== "any" && (moment.kind === "waiting" || moment.kind === "on-train") ? moment.leg : null;
-  const liftsOnBoard = moment.kind === "on-train";
+  const liftTrain = !paused && settings.elevators !== "any" ? (moment.kind === "waiting" ? moment.leg : sayTrain) : null;
+  const liftsOnBoard = sayTrain !== null;
   useEffect(() => {
-    if (!liftTrain) return;
-    let gone = false;
+    if (!liftTrain || endedRef.current) return;
+    const controller = new AbortController();
+    liftsAbortRef.current = controller;
     const check = async () => {
+      if (controller.signal.aborted || pausedRef.current || endedRef.current) return;
       const route = latest.current.itinerary;
       const from = route.legs.indexOf(liftTrain);
       if (from < 0) return;
-      const stations = await elevatorStatus(stationLegs(route.legs, from));
-      if (gone || !stations || pausedRef.current || latest.current.itinerary !== route) return;
+      const stations = await elevatorStatus(stationLegs(route.legs, from), controller.signal);
+      if (controller.signal.aborted || endedRef.current || !stations || pausedRef.current || latest.current.itinerary !== route) return;
       setLiftsOut({ for: route, stations: newlyOut(route.stations, stations) });
     };
     if (liftsOnBoard) void check();
     const id = setInterval(() => void check(), ELEVATOR_CHECK_MS);
     return () => {
-      gone = true;
+      controller.abort();
+      if (liftsAbortRef.current === controller) liftsAbortRef.current = null;
       clearInterval(id);
     };
   }, [liftTrain, liftsOnBoard]);
-  const outKey = outAhead.map((s) => `${s.kind}:${s.station}`).join("|");
+  const outKey = JSON.stringify(outAhead.flatMap((s) => s.outOfService ?? []));
   useEffect(() => {
     onElevatorsOut?.(outAhead.flatMap((s) => s.outOfService ?? []));
   }, [outKey]);
@@ -1067,7 +1097,7 @@ export function TripPanel({
               : `Your position isn't known yet`}
           </p>
           <div className="trip-question-actions">
-            <button type="button" className="pill end" onClick={onEnd}>
+            <button type="button" className="pill end" onClick={endTrip}>
               End now
             </button>
             <button

@@ -22,7 +22,18 @@ export function tripScreen(
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
   let gps: PositionCallback = () => {};
-  const page = { visibilityState: "visible" as DocumentVisibilityState, addEventListener() {}, removeEventListener() {} };
+  const listeners = new Map<string, Set<() => void>>();
+  const page = {
+    visibilityState: "visible" as DocumentVisibilityState,
+    addEventListener(type: string, fn: () => void) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: () => void) { listeners.get(type)?.delete(fn); },
+  };
+  const event = (type: string) => { for (const fn of listeners.get(type) ?? []) fn(); };
+  // `talking`: a phrase is still being said (speak starts one; set false once it has been said to its end).
+  const speech = { stops: 0, primes: 0, talking: false };
   // What the phone says (lib/speech.ts): kept here, with the trip's time.
   const spoken: { atMs: number; text: string }[] = [];
   const globals: Record<string, unknown> = {
@@ -42,8 +53,8 @@ export function tripScreen(
       plan: () => new Promise(() => {}),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
       trainStatus: () => Promise.resolve({ status: "running" }),
-      elevatorStatus: (legs: StationLeg[]) => {
-        liftChecks.push({ atMs: Date.now(), legs });
+      elevatorStatus: (legs: StationLeg[], signal?: AbortSignal) => {
+        liftChecks.push({ atMs: Date.now(), legs, signal });
         return o.elevatorStatus ? o.elevatorStatus(legs) : Promise.resolve(null);
       },
     },
@@ -51,13 +62,21 @@ export function tripScreen(
     "./PlatformBadge": { PlatformBadge: () => null },
     "./ManeuverGlyph": { ManeuverGlyph: () => null },
     "@/lib/speech": {
-      speak: (text: string) => spoken.push({ atMs: Date.now(), text }),
-      primeSpeech() {},
-      stopSpeaking() {},
+      speak(text: string) {
+        spoken.push({ atMs: Date.now(), text });
+        speech.talking = true;
+      },
+      primeSpeech() { speech.primes++; },
+      stopSpeaking() {
+        speech.stops++;
+        const cut = speech.talking;
+        speech.talking = false;
+        return cut;
+      },
     },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
-  const liftChecks: { atMs: number; legs: StationLeg[] }[] = [];
+  const liftChecks: { atMs: number; legs: StationLeg[]; signal?: AbortSignal }[] = [];
   const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
   const props = {
@@ -105,9 +124,13 @@ export function tripScreen(
   return {
     arrived,
     spoken,
+    speech,
+    event,
+    unmount: () => host.unmount(),
     /** The page shown or hidden (another app, the phone locked). */
     visible(shown: boolean) {
       page.visibilityState = shown ? "visible" : "hidden";
+      event("visibilitychange");
     },
     /** The trip's settings changed, as in Settings. */
     settings(next: Settings) {
