@@ -106,8 +106,8 @@ export function rankInMode(res: PlanResponse, arriveBy: boolean, first: Profile,
 
 /** The options a new route during a trip is chosen from: those allowed first, in the mode. */
 export function rerouteOptions(options: Itinerary[], mode: ElevatorMode): Itinerary[] {
-  const { allowed, below } = elevatorOrder(options, mode);
-  return allowed.length > 0 ? allowed : below;
+  // Every nonempty input retains an allowed option; Required supplies its own fallback.
+  return elevatorOrder(options, mode).allowed;
 }
 
 /** "S+U Alexanderplatz (Platform 2)". */
