@@ -459,9 +459,9 @@ test("a short hop is under 2 km of train, or 3 stops or fewer; what the feed doe
   assert.equal(isShortHop(option(0, 10, null)), false);
 });
 
-test("a new route 1.3 km from the end: the ride, not a push to S Schöneweide and two stops of tram 67", () => {
-  // As on 2026-11-28 at 16:19: push 1 min, tram 67 for 3 min (two stops, 1.1 km), ride 2 min.
-  const tram = hop(on(option(0, 1, "67", 3, 2), "TRAM"), 1.1, 1);
+test("a new route 1.3 km from the end: the ride, not a push to a station and two stops of a tram", () => {
+  // Push 1 min, a tram for 3 min (two stops, 1.1 km), ride 2 min.
+  const tram = hop(on(option(0, 1, "M10", 3, 2), "TRAM"), 1.1, 1);
   // Riding all the way arrives a minute later, or even at the same time.
   assert.equal(rerouteOption([tram, option(0, 7, null)])?.legs.length, 1);
   assert.equal(rerouteOption([tram, option(0, 6, null)])?.legs.length, 1);
@@ -470,8 +470,8 @@ test("a new route 1.3 km from the end: the ride, not a push to S Schöneweide an
   assert.equal(rerouteOption([s9, option(0, 22, null)])?.legs.length, 1);
   assert.equal(rerouteOption([s9, option(0, 23, null)])?.legs[1].lineName, "S9");
   // A short hop that saves more than 5 min stays, as the last choice of the trains.
-  const fastHop = hop(on(option(0, 1, "67", 3, 2), "TRAM"), 1.1, 1);
-  assert.equal(rerouteOption([fastHop, option(0, 14, null)])?.legs[1].lineName, "67");
+  const fastHop = hop(on(option(0, 1, "M10", 3, 2), "TRAM"), 1.1, 1);
+  assert.equal(rerouteOption([fastHop, option(0, 14, null)])?.legs[1].lineName, "M10");
   assert.equal(rerouteOption([fastHop, s9, option(0, 30, null)])?.legs[1].lineName, "S9");
   // Nothing usable: no new route.
   assert.equal(rerouteOption([{ ...s9, legs: s9.legs.map((l) => ({ ...l, cancelled: true })) }]), null);

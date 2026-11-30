@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 
-// The name people see (owner, 2026-11-30: "Velobahn"). The repository, the Vercel project, the
-// storage keys and the User-Agent (lib/server/app.ts) keep "bike-project".
+// The name people see (owner, 2026-11-30: "Velobahn"). The Vercel project, the storage keys and
+// the User-Agent (lib/server/app.ts) keep "bike-project".
 export const metadata: Metadata = {
   title: "Velobahn",
   description: "Bike + transit route planner for Berlin–Brandenburg",

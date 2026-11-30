@@ -56,13 +56,13 @@ const DUAL = [m(0, 300), m(0, 0), m(25, 0), m(25, 300), m(25, 900)];
 
 test("two turns across a street's carriageways are one U-turn; the shape says U-turn too", () => {
   assert.equal(turnAt([m(0, 100), m(0, 0), m(1, 100)], 1), "UTURN_LEFT");
-  const steps = [step("DEPART", DUAL[0], 300, "Edisonstraße"), step("LEFT", DUAL[1], 25), step("LEFT", DUAL[2], 900, "Edisonstraße")];
+  const steps = [step("DEPART", DUAL[0], 300, "Karl-Marx-Allee"), step("LEFT", DUAL[1], 25), step("LEFT", DUAL[2], 900, "Karl-Marx-Allee")];
   const merged = withUTurns(steps, DUAL);
   assert.deepEqual(
     merged.map((s) => [s.direction, s.streetName, s.distanceM]),
     [
-      ["DEPART", "Edisonstraße", 300],
-      ["UTURN_LEFT", "Edisonstraße", 925],
+      ["DEPART", "Karl-Marx-Allee", 300],
+      ["UTURN_LEFT", "Karl-Marx-Allee", 925],
     ],
   );
   // Two lefts round a block, 100 m apart, stay two lefts.
@@ -102,17 +102,17 @@ const motis = (streetName: string, from: LonLat, to: LonLat, distance: number) =
 test("Transitous: a U-turn onto the other carriageway of the same street is said, not merged away (print 02)", () => {
   // Transitous says CONTINUE for every piece; the same name on both carriageways merged them into one.
   const raw = [
-    motis("Edisonstraße", DUAL[0], DUAL[1], 300),
+    motis("Karl-Marx-Allee", DUAL[0], DUAL[1], 300),
     motis("", DUAL[1], DUAL[2], 25),
-    motis("Edisonstraße", DUAL[2], DUAL[3], 300),
-    motis("Edisonstraße", DUAL[3], DUAL[4], 600),
+    motis("Karl-Marx-Allee", DUAL[2], DUAL[3], 300),
+    motis("Karl-Marx-Allee", DUAL[3], DUAL[4], 600),
   ];
   const { steps } = mapSteps(raw, DUAL)!;
   assert.deepEqual(
     steps.map((s) => [s.direction, s.streetName]),
     [
-      ["DEPART", "Edisonstraße"],
-      ["UTURN_LEFT", "Edisonstraße"],
+      ["DEPART", "Karl-Marx-Allee"],
+      ["UTURN_LEFT", "Karl-Marx-Allee"],
     ],
   );
   assert.ok(Math.abs(steps[1].distanceM - 925) <= 1);

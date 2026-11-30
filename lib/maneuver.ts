@@ -54,7 +54,7 @@ export interface Maneuver {
   distance: string;
   /** The street to turn onto; the action in words when there is no name. */
   text: string;
-  /** The whole instruction, for screen readers: "Turn right onto Edisonstraße". */
+  /** The whole instruction, for screen readers: "Turn right onto Karl-Marx-Allee". */
   label: string;
   /** The manoeuvre right after it. */
   then?: { glyph: Glyph; label: string };
