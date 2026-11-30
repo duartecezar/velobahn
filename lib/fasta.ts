@@ -47,6 +47,8 @@ export function fastaSource({ keys, data, fetch: get = fetch, userAgent, now = D
   // The `area` filter, until FaSta says it doesn't take it.
   let byArea = true;
   let calls = 0;
+  // Why the last request failed ("status 401", "TimeoutError"), for the status check: never the keys.
+  let lastError: { reason: string; at: string } | null = null;
 
   async function request(clientId: string, apiKey: string): Promise<Response | null> {
     const number = counter.take("fasta", today());
@@ -78,7 +80,9 @@ export function fastaSource({ keys, data, fetch: get = fetch, userAgent, now = D
       return snapshot;
     } catch (caught) {
       failedAt = now();
-      log(`[fasta] no status: ${caught instanceof Error ? caught.message : "failed"}`);
+      const reason = caught instanceof Error ? (caught.message.startsWith("status ") ? caught.message : caught.name) : "failed";
+      lastError = { reason, at: new Date(failedAt).toISOString() };
+      log(`[fasta] no status: ${reason}`);
       return null;
     }
   }
@@ -96,7 +100,7 @@ export function fastaSource({ keys, data, fetch: get = fetch, userAgent, now = D
       });
       return inFlight;
     },
-    /** Whether keys are set, and the requests made today: for the status check, never the keys. */
-    info: () => ({ keys: Boolean(keys().clientId && keys().apiKey), callsToday: calls }),
+    /** Whether keys are set, the requests made today and the last failure: for the status check, never the keys. */
+    info: () => ({ keys: Boolean(keys().clientId && keys().apiKey), callsToday: calls, ...(lastError ? { lastError } : {}) }),
   };
 }

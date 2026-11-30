@@ -72,6 +72,8 @@ test("FaSta's answer: elevators in our area only, malformed ones left out, DB's 
     raw(1, at(-31, 2), "INACTIVE", { stateExplanation: "Wartungsarbeiten" }),
     raw(2, at(33, -1), "ACTIVE"),
     raw(3, at(0, 0, 13.2), "UNKNOWN"),
+    // DB's usual text says nothing more than the state: left out, the map says "Out of service".
+    raw(8, at(0, 0, 13.3), "INACTIVE"),
     { ...raw(4, at(0, 0), "ACTIVE"), type: "ESCALATOR" },
     raw(5, [11.58, 48.14], "INACTIVE"),
     raw(6, at(0, 0), "BROKEN"),
@@ -84,6 +86,7 @@ test("FaSta's answer: elevators in our area only, malformed ones left out, DB's 
       [1, "INACTIVE", "Wartungsarbeiten"],
       [2, "ACTIVE", null],
       [3, "UNKNOWN", null],
+      [8, "INACTIVE", null],
     ],
   );
   assert.deepEqual(parseFacilities({ error: "nope" }), []);
@@ -296,11 +299,14 @@ test("FaSta failing or slow: no status, no error, and no new try for a minute", 
   ]);
   const source = fastaSource({ keys: () => KEYS, data, fetch: net.fn, now: () => now });
   assert.equal(await source.snapshot(), null);
+  // The status check says why, never the keys.
+  assert.deepEqual(source.info().lastError, { reason: "status 500", at: new Date(T).toISOString() });
   now += 30_000;
   assert.equal(await source.snapshot(), null);
   assert.equal(net.sent.length, 1, "within the minute, nothing asked");
   now += 30_000;
   assert.equal(await source.snapshot(), null);
+  assert.equal(source.info().lastError?.reason, "TimeoutError");
   now += 60_000;
   const answer = await source.snapshot();
   assert.equal(answer?.facilities.length, 0, "an answer that isn't a list: no elevators, so nothing out");
