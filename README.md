@@ -8,18 +8,24 @@
 
 **Live:** [bike-project-lovat.vercel.app](https://bike-project-lovat.vercel.app) (made for a phone; trip mode needs location access)
 
-<p>
-  <img src="docs/images/planner.webp" width="180" alt="The planner: three route profiles side by side, Fastest, Least cycling and Most cycling">
-  <img src="docs/images/route.webp" width="180" alt="An opened route: the elevator to the platform, and where to board each train">
-  <img src="docs/images/trip-turn.webp" width="180" alt="Trip mode: a turn banner with the distance and the street">
-  <img src="docs/images/trip-waiting.webp" width="180" alt="Trip mode at the station: the train arriving, board at the back">
-</p>
-<p>
-  <img src="docs/images/station.webp" width="180" alt="A station tapped on the map: its next departures, with bikes allowed">
-  <img src="docs/images/settings.webp" width="180" alt="Settings: the bike and its speed, the elevator mode, the trains to use and the bike ticket">
+<p align="center">
+  <a href="docs/media/demo.mp4"><img src="docs/media/demo.webp" width="320" alt="Demo: search Brandenburger Tor to Schloss Charlottenburg, open the fastest route, ride to the elevator at Friedrichstraße, wait for the S7 with 'Board at the back', and hear 'Get off at the next station, Charlottenburg' and 'Get off now'"></a>
+  <br>
+  <sub>A 20-second loop. The full 40-second demo, from search to arrival: <a href="docs/media/demo.mp4">docs/media/demo.mp4</a>.</sub>
 </p>
 
-<sub>Screenshots: a real search from Brandenburger Tor to Schloss Charlottenburg, in WebKit at an iPhone's 440 px width.</sub>
+<p align="center">
+  <img src="docs/images/hero.webp" width="820" alt="Three phones: the planner with the Fastest, Least cycling and Most cycling cards; an opened route with the elevator to platform 5/6 and 'Board at the back'; trip mode with a turn banner, 60 m to Schadowstraße">
+</p>
+<p align="center">
+  <img src="docs/images/waiting.webp" width="150" alt="Waiting at Friedrichstraße: Train in 2 min, S7 towards Potsdam Hauptbahnhof, Board at the back">
+  <img src="docs/images/get-off.webp" width="150" alt="On the train: Get off at the next stop, S Charlottenburg">
+  <img src="docs/images/elevator-out.webp" width="150" alt="An elevator out of service at S Charlottenburg, platform 8, with a New route button">
+  <img src="docs/images/settings.webp" width="150" alt="Settings: the bike and its speed, the elevator mode, the trains to use and the bike ticket">
+  <img src="docs/images/history.webp" width="150" alt="History: this week's and month's km by bike and by train, and the trip with a drawing of its way">
+</p>
+
+<sub>A real Transitous answer for Brandenburger Tor → Schloss Charlottenburg on a weekday morning, replayed in the production build in WebKit at an iPhone's 440 px width, in dark mode, with the GPS moved along the route's own geometry. The map keeps OpenFreeMap's light style in both modes. The elevator outage is a mocked DB FaSta answer; everything else is what the app shows.</sub>
 
 ## Why
 
