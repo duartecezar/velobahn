@@ -2,6 +2,10 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## Unreleased
+
+- `docs/media/social-preview.png` (1280×640): the image to upload as the repository's social preview (Settings → General → Social preview); not used in the app or the README.
+
 ## v0.5.7 (2026-12-01)
 
 The README shows the app as it looks on a phone in dark mode: a 40-second demo of a whole trip (with a 20-second loop that plays on the page), and new screenshots in a phone frame, among them waiting with "Board at the back", the get-off alerts and an elevator out of service. No change to what the app does.
