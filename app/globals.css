@@ -2408,6 +2408,88 @@ footer {
   font-size: 14px;
 }
 
+/* Moving to velobahn.app (components/MoveData.tsx): copy on the old address, paste on the new one. */
+.settings-move p {
+  margin: 0;
+}
+
+.settings-move .pill {
+  justify-self: start;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: 15px;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+
+.settings-move .pill.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* 16px, or an iPhone zooms the page into the box. */
+.move-code {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+  resize: vertical;
+}
+
+.move-found {
+  display: grid;
+  gap: 6px;
+}
+
+.move-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.move-open {
+  justify-self: start;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The old address's line under the header, once the data is copied to velobahn.app. */
+.moved-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.moved-note a {
+  color: var(--accent);
+}
+
+.moved-note button {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
 /* Export CSV: the period, which trips, then the file (components/HistorySheet.tsx). */
 .history-export-open {
   align-self: flex-start;

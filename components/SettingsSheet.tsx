@@ -21,6 +21,7 @@ import {
 } from "@/lib/settings";
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
+import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
 
 /** What each elevator mode does, under its choice (docs/decisions.md P6). */
@@ -32,9 +33,22 @@ const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
 
 /**
  * The bike and its speed, the elevators, the types of train to leave out, the bike ticket and the
- * spoken alerts (lib/settings.ts); each change is kept at once.
+ * spoken alerts (lib/settings.ts); each change is kept at once. On the app's two addresses, moving
+ * the data from the old one to the new one (components/MoveData.tsx).
  */
-export function SettingsSheet({ settings, onChange, onClose }: { settings: Settings; onChange: (next: Settings) => void; onClose: () => void }) {
+export function SettingsSheet({
+  settings,
+  onChange,
+  onClose,
+  onCopied,
+  onAdded,
+}: {
+  settings: Settings;
+  onChange: (next: Settings) => void;
+  onClose: () => void;
+  onCopied: () => void;
+  onAdded: () => void;
+}) {
   // No voice in this browser: no switch either.
   const [speaks] = useState(canSpeak);
   // Switching off the last type of train: why it stays on.
@@ -186,6 +200,8 @@ export function SettingsSheet({ settings, onChange, onClose }: { settings: Setti
             </div>
           </section>
         )}
+
+        <MoveData onCopied={onCopied} onAdded={onAdded} />
       </div>
     </Sheet>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { placeAddress } from "@/lib/address";
 import { RIDE_MODE_KEY } from "@/lib/device-prefs";
+import { hereSide, movedNoticeShown, NEW_URL, setMovedNotice } from "@/lib/move-data";
 import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
@@ -216,6 +217,10 @@ export function Planner() {
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** On the old address, once its data is copied: where the app lives now, until closed (lib/move-data.ts). */
+  const [movedNote, setMovedNote] = useState(false);
+  /** Data from the old address added here: the page loads again on leaving Settings, so every part reads it. */
+  const movedInRef = useRef(false);
   // A station tapped on the map, with its departures; never during a trip.
   const [station, setStation] = useState<StationTap | null>(null);
   const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
@@ -280,6 +285,7 @@ export function Planner() {
   }, []);
 
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
+  useEffect(() => setMovedNote(hereSide() === "old" && movedNoticeShown(localStorage)), []);
   useEffect(() => setSettings(loadSettings()), []);
 
   /** New settings, kept at once. Routes found with another speed or other trains go; the bike ticket only changes what is said. */
@@ -740,6 +746,28 @@ export function Planner() {
             </div>
           </header>
 
+          {movedNote && (
+            <p className="moved-note" role="status">
+              <span>
+                Velobahn now lives at{" "}
+                <a href={NEW_URL} target="_blank" rel="noopener">
+                  velobahn.app
+                </a>
+                . Your data was copied there.
+              </span>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => {
+                  setMovedNotice(localStorage, "dismissed");
+                  setMovedNote(false);
+                }}
+              >
+                ×
+              </button>
+            </p>
+          )}
+
           <form onSubmit={search} className="form">
             <AddressInput
               label="From"
@@ -906,7 +934,23 @@ export function Planner() {
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
           {historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)} />}
-          {settingsOpen && <SettingsSheet settings={settings} onChange={changeSettings} onClose={() => setSettingsOpen(false)} />}
+          {settingsOpen && (
+            <SettingsSheet
+              settings={settings}
+              onChange={changeSettings}
+              onClose={() => {
+                setSettingsOpen(false);
+                if (movedInRef.current) window.location.reload();
+              }}
+              onCopied={() => {
+                setMovedNotice(localStorage, "copied");
+                setMovedNote(true);
+              }}
+              onAdded={() => {
+                movedInRef.current = true;
+              }}
+            />
+          )}
         </aside>
       )}
 

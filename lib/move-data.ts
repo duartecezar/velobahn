@@ -4,11 +4,11 @@
 // goes by the clipboard only: never in a URL, never to a server. Keys and stored shapes are the
 // app's own, written as the app writes them.
 
-import { DEVICE_PREFS } from "./device-prefs";
+import { DEVICE_PREFS, PREF_DEFAULTS } from "./device-prefs";
 import { HISTORY_KEY, mergeHistory, parseHistory, storeHistory, type TripRecord } from "./history";
 import { PROFILES } from "./profiles";
 import { mergeSavedPlaces, migrateV1, migrateV2, NO_SAVED_PLACES, parseSavedPlaces, SAVED_PLACES_KEY, V1_STORAGE_KEY, V2_STORAGE_KEY, type SavedPlaces } from "./saved-places";
-import { parseSettings, SETTINGS_KEY, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, parseSettings, SETTINGS_KEY, type Settings } from "./settings";
 
 export const OLD_HOST = "bike-project-lovat.vercel.app";
 export const NEW_URL = "https://velobahn.app";
@@ -19,6 +19,9 @@ export function moveSide(hostname: string): "old" | "new" | null {
   if (hostname === "velobahn.app" || hostname === "www.velobahn.app") return "new";
   return null;
 }
+
+/** This page's side of the move. */
+export const hereSide = () => moveSide(globalThis.location?.hostname ?? "");
 
 /** The format inside the code, so a later one can be told apart. */
 export const CODE_VERSION = 1;
@@ -183,7 +186,10 @@ export function describe(moved: Moved): string {
 export interface MovePlan {
   places: { added: number; same: number };
   trips: { added: number; same: number };
-  /** Settings come only where this address has none of its own; "kept" when it has. */
+  /**
+   * Settings and the small choices come over where this address still has the default, stored or
+   * not; one changed here stays ("kept").
+   */
   settings: "added" | "kept" | null;
   writes: { key: string; value: string }[];
   history: TripRecord[] | null;
@@ -191,12 +197,20 @@ export interface MovePlan {
 
 export function planMove(storage: Get, moved: Moved): MovePlan {
   const writes: MovePlan["writes"] = [];
-  const has = (key: string) => {
+  const stored = (key: string): string | null => {
     try {
-      return storage.getItem(key) !== null;
+      return storage.getItem(key);
     } catch {
-      return false;
+      return null;
     }
+  };
+  /** What this address has for a setting: its own choice, or null while it has the default. */
+  const chosen = (key: string): string | null => {
+    const value = stored(key);
+    if (value === null) return null;
+    if (key !== SETTINGS_KEY) return value === PREF_DEFAULTS[key] ? null : value;
+    const settings = JSON.stringify(parseSettings(readJson(storage, key)));
+    return settings === JSON.stringify(DEFAULT_SETTINGS) ? null : settings;
   };
   let places = { added: 0, same: 0 };
   if (moved.places) {
@@ -217,9 +231,11 @@ export function planMove(storage: Get, moved: Moved): MovePlan {
   if (moved.settings) own.push({ key: SETTINGS_KEY, value: JSON.stringify(moved.settings) });
   for (const [key, value] of Object.entries(moved.prefs)) own.push({ key, value });
   if (own.length > 0) {
-    const fresh = own.filter((w) => !has(w.key));
+    const fresh = own.filter((w) => chosen(w.key) === null && stored(w.key) !== w.value);
     writes.push(...fresh);
-    settings = fresh.length > 0 ? "added" : "kept";
+    // The settings themselves decide what is said; a map switch alone doesn't make them "added".
+    const settingsKept = moved.settings !== undefined && !fresh.some((w) => w.key === SETTINGS_KEY);
+    settings = !settingsKept && fresh.length > 0 ? "added" : "kept";
   }
   return { places, trips, settings, writes, history };
 }
@@ -232,6 +248,15 @@ export function planNote(plan: MovePlan): string {
   if (already.length > 0) notes.push(`${already.join(" and ")} ${one ? "is already here and stays as it is." : "are already here and stay as they are."}`);
   if (plan.settings === "kept") notes.push("Your settings here stay as they are.");
   return notes.join(" ");
+}
+
+/** "3 saved places · 30 trips · settings": what adding wrote; empty when everything was here already. */
+export function describeAdded(plan: MovePlan): string {
+  const parts: string[] = [];
+  if (plan.places.added > 0) parts.push(plural(plan.places.added, "saved place", "saved places"));
+  if (plan.trips.added > 0) parts.push(plural(plan.trips.added, "trip", "trips"));
+  if (plan.settings === "added") parts.push("settings");
+  return parts.join(" · ");
 }
 
 /** Writes the plan. False when the browser wouldn't keep something (storage blocked or full). */

@@ -3,13 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Place } from "../lib/contract";
-import { MAP_3D_KEY, RIDE_MODE_KEY } from "../lib/device-prefs";
+import { MAP_3D_KEY, MAP_NETWORK_KEY, RIDE_MODE_KEY } from "../lib/device-prefs";
 import { HISTORY_KEY, parseHistory, type TripRecord } from "../lib/history";
 import {
   applyMove,
   collect,
   decode,
   describe,
+  describeAdded,
   encode,
   isEmpty,
   MOVED_KEY,
@@ -21,7 +22,7 @@ import {
 } from "../lib/move-data";
 import { FIRST_PROFILE_KEY } from "../lib/profiles";
 import { parseSavedPlaces, SAVED_PLACES_KEY, V1_STORAGE_KEY, type SavedPlaces } from "../lib/saved-places";
-import { DEFAULT_SETTINGS, SETTINGS_KEY } from "../lib/settings";
+import { DEFAULT_SETTINGS, SETTINGS_KEY, type Settings } from "../lib/settings";
 
 class Store {
   map = new Map<string, string>();
@@ -73,7 +74,7 @@ function trip(id: string, day: number): TripRecord {
   };
 }
 
-const SETTINGS = { ...DEFAULT_SETTINGS, ticket: "AB", speedKmh: 15 };
+const SETTINGS: Settings = { ...DEFAULT_SETTINGS, ticket: "AB", speedKmh: 15 };
 
 function oldPhone() {
   return new Store({
@@ -207,15 +208,37 @@ test("merge: trips by id, places by id or by name nearby, lists by name; nothing
   const plan = planMove(here, moved);
   assert.deepEqual([plan.places, plan.trips, plan.settings], [{ added: 1, same: 3 }, { added: 1, same: 1 }, "added"]);
   assert.equal(planNote(plan), "3 places and 1 trip are already here and stay as they are.");
+  assert.equal(describeAdded(plan), "1 saved place · 1 trip · settings");
   assert.ok(applyMove(here, plan));
   const saved = parseSavedPlaces(here.json(SAVED_PLACES_KEY))!;
   assert.equal(saved.home?.place.name, "Schloss Charlottenburg");
   assert.deepEqual(saved.places.map((p) => [p.id, p.name, p.listId]), [["a1", "Brandenburg Gate", undefined], ["x9", "feld ", undefined], ["a3", "Feld", "mine"]]);
   assert.deepEqual(saved.lists.map((l) => l.id), ["mine"]);
   assert.deepEqual(parseHistory(here.json(HISTORY_KEY)).map((r) => r.id), ["t3", "t2", "t1"]);
-  // Settings here stay; the small choices this address hasn't made come over.
-  assert.deepEqual(here.json(SETTINGS_KEY), DEFAULT_SETTINGS);
-  assert.equal(here.getItem(RIDE_MODE_KEY), "any");
+  // Settings here were the defaults: the old address's come over, and so do its small choices.
+  assert.deepEqual(here.json(SETTINGS_KEY), SETTINGS);
+  assert.equal(here.getItem(FIRST_PROFILE_KEY), "least");
+});
+
+test("settings: a default here, stored or not, takes the old address's; a choice made here stays", () => {
+  const moved = { settings: SETTINGS, prefs: { [MAP_NETWORK_KEY]: "0", [MAP_3D_KEY]: "1", [RIDE_MODE_KEY]: "bike" } };
+  // The map stores its two switches on its first load: defaults, not choices.
+  const fresh = new Store({ [MAP_NETWORK_KEY]: "1", [MAP_3D_KEY]: "0", [SETTINGS_KEY]: DEFAULT_SETTINGS });
+  const plan = planMove(fresh, moved);
+  assert.equal(plan.settings, "added");
+  assert.deepEqual(plan.writes.map((w) => w.key).sort(), [SETTINGS_KEY, MAP_NETWORK_KEY, MAP_3D_KEY, RIDE_MODE_KEY].sort());
+  applyMove(fresh, plan);
+  assert.deepEqual([fresh.json(SETTINGS_KEY), fresh.getItem(MAP_NETWORK_KEY)], [SETTINGS, "0"]);
+  // Changed here: kept, and said so.
+  const own = new Store({ [MAP_NETWORK_KEY]: "0", [MAP_3D_KEY]: "1", [RIDE_MODE_KEY]: "bike", [SETTINGS_KEY]: { ...DEFAULT_SETTINGS, ticket: "ABC" } });
+  const kept = planMove(own, moved);
+  assert.deepEqual([kept.settings, kept.writes], ["kept", []]);
+  assert.equal(planNote(kept), "Your settings here stay as they are.");
+  // Settings changed here, the map still at its defaults: the settings stay, the map switches come over.
+  const mixed = new Store({ [MAP_NETWORK_KEY]: "1", [SETTINGS_KEY]: { ...DEFAULT_SETTINGS, ticket: "ABC" } });
+  const plan2 = planMove(mixed, moved);
+  assert.deepEqual([plan2.settings, plan2.writes.map((w) => w.key).sort()], ["kept", [MAP_NETWORK_KEY, MAP_3D_KEY, RIDE_MODE_KEY].sort()]);
+  assert.equal(describeAdded(plan2), "");
 });
 
 test("pasting the same code twice adds nothing the second time", async () => {
@@ -227,6 +250,7 @@ test("pasting the same code twice adds nothing the second time", async () => {
   const again = planMove(here, back.moved);
   assert.deepEqual([again.places, again.trips, again.settings, again.writes, again.history], [{ added: 0, same: 3 }, { added: 0, same: 2 }, "kept", [], null]);
   assert.equal(planNote(again), "3 places and 2 trips are already here and stay as they are. Your settings here stay as they are.");
+  assert.equal(describeAdded(again), "");
   applyMove(here, again);
   assert.deepEqual(here.map, before);
 });
