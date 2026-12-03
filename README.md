@@ -6,7 +6,7 @@
 [![Latest release](https://img.shields.io/github/v/release/duartecezar/velobahn)](https://github.com/duartecezar/velobahn/releases)
 [![Licence: all rights reserved](https://img.shields.io/badge/licence-all%20rights%20reserved-lightgrey)](LICENSE)
 
-**Live:** [bike-project-lovat.vercel.app](https://bike-project-lovat.vercel.app) (made for a phone; trip mode needs location access)
+**Live:** [velobahn.app](https://velobahn.app) (made for a phone; trip mode needs location access). The first address, bike-project-lovat.vercel.app, still works, and its Settings can move a rider's data to the new one.
 
 <p align="center">
   <a href="docs/media/demo.mp4"><img src="docs/media/demo.webp" width="320" alt="Demo: search Brandenburger Tor to Schloss Charlottenburg, open the fastest route, ride to the elevator at Friedrichstraße, wait for the S7 with 'Board at the back', and hear 'Get off at the next station, Charlottenburg' and 'Get off now'"></a>
@@ -132,8 +132,8 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 
 ## Quality and process
 
-- **381 tests in 44 files**, run in the local time zone and again with `TZ=UTC`.
-  - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, and the CSV export.
+- **396 tests in 45 files**, run in the local time zone and again with `TZ=UTC`.
+  - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, the CSV export, and the transfer code that moves a rider's data to the new address.
   - The trip screen is driven fix by fix with mocked timers.
 - **CI** on every pull request and push to `main`: `tsc --noEmit`, `npm test`, `TZ=UTC npm test` ([workflow](.github/workflows/ci.yml)).
 - **One pull request per version**, each with a [release page](https://github.com/duartecezar/velobahn/releases) and an entry in the [changelog](CHANGELOG.md).

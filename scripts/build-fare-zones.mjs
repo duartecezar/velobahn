@@ -26,7 +26,7 @@ const ZONES = (z) => `https://cdn.jsdelivr.net/npm/vbb-fare-zones@1.4.2/${z}.jso
 const AREA = { south: 51.2, north: 53.7, west: 11.1, east: 14.9 };
 
 async function json(url) {
-  const res = await fetch(url, { headers: { "User-Agent": "bike-project (contact: duartecezar51@gmail.com)" } });
+  const res = await fetch(url, { headers: { "User-Agent": "Velobahn (contact: hello@velobahn.app)" } });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }

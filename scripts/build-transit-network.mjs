@@ -9,7 +9,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const OVERPASS = "https://overpass-api.de/api/interpreter";
-const USER_AGENT = "bike-project (contact: duartecezar51@gmail.com)";
+const USER_AGENT = "Velobahn (contact: hello@velobahn.app)";
 // Oranienburg to Königs Wusterhausen, Potsdam to Strausberg.
 const BBOX = "52.25,12.9,52.8,13.95";
 const QUERY = `[out:json][timeout:180];

@@ -29,7 +29,7 @@ const TRACK_TOLERANCE_M = 10;
 export const TRACK_MAX_POINTS = 300;
 /** While riding, the trace is simplified once it grows past this, to keep the trip's storage small. */
 const LOG_TRACK_MAX_POINTS = 2000;
-const STORAGE_KEY = "bike-project:history:v1";
+export const HISTORY_KEY = "bike-project:history:v1";
 
 /** One train or bus leg ridden, whole or in part. */
 export interface RiddenLine {
@@ -368,7 +368,18 @@ export function totalsSince(records: TripRecord[], fromMs: number): Totals {
 
 /** Newest first, at most MAX_RECORDS; only the newest MAX_TRACKS keep their trace. */
 export function addRecord(records: TripRecord[], record: TripRecord): TripRecord[] {
-  return [record, ...records.filter((r) => r.id !== record.id)]
+  return kept([record, ...records.filter((r) => r.id !== record.id)]);
+}
+
+/** Trips ridden elsewhere (the app's old address) added to these; a trip already here, by its id, stays as it is. */
+export function mergeHistory(here: TripRecord[], other: TripRecord[]): { records: TripRecord[]; added: number; same: number } {
+  const ids = new Set(here.map((r) => r.id));
+  const fresh = other.filter((r) => !ids.has(r.id) && ids.add(r.id));
+  return { records: fresh.length > 0 ? kept([...here, ...fresh]) : here, added: fresh.length, same: other.length - fresh.length };
+}
+
+function kept(records: TripRecord[]): TripRecord[] {
+  return records
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .slice(0, MAX_RECORDS)
     .map((r, i) => (i < MAX_TRACKS || !r.track ? r : withoutTrack(r)));
@@ -479,7 +490,7 @@ export function withAddresses(records: TripRecord[], found: ReadonlyMap<string, 
 
 export function loadHistory(): TripRecord[] {
   try {
-    return parseHistory(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]"));
+    return parseHistory(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]"));
   } catch {
     return [];
   }
@@ -495,8 +506,8 @@ export function storeHistory(records: TripRecord[], storage?: Pick<Storage, "set
   for (;;) {
     try {
       const store = storage ?? localStorage;
-      if (kept.length === 0) store.removeItem(STORAGE_KEY);
-      else store.setItem(STORAGE_KEY, JSON.stringify(kept));
+      if (kept.length === 0) store.removeItem(HISTORY_KEY);
+      else store.setItem(HISTORY_KEY, JSON.stringify(kept));
       return kept;
     } catch {
       const oldest = kept.findLastIndex((r) => r.track);

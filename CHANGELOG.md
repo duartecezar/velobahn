@@ -2,8 +2,13 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
-## Unreleased
+## v0.5.8 (2026-12-03)
 
+Velobahn moves to [velobahn.app](https://velobahn.app). The first address, bike-project-lovat.vercel.app, still works.
+
+- **Move my data.** Each address keeps its own data on the phone, so velobahn.app starts empty. On the old address, Settings → "Move my data to velobahn.app" copies one code and opens the new address. On velobahn.app, Settings → "Paste data from the old address" shows what the code holds ("4 saved places · 4 trips · settings") and adds it on a tap. Nothing already there is replaced, duplicates are skipped, and a broken code writes nothing. The code goes by the clipboard only: never in a link, never to a server.
+- After the copy, the old address shows a line that can be closed: "Velobahn now lives at velobahn.app. Your data was copied there."
+- The User-Agent sent to the services we use is now `Velobahn/0.5.8 (contact: hello@velobahn.app)`; the data-build scripts send the same contact.
 - `docs/media/social-preview.png` (1280×640): the image to upload as the repository's social preview (Settings → General → Social preview); not used in the app or the README.
 
 ## v0.5.7 (2026-12-01)
