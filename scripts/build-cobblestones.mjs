@@ -9,7 +9,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const OVERPASS = "https://overpass-api.de/api/interpreter";
-const USER_AGENT = "bike-project (contact: duartecezar51@gmail.com)";
+const USER_AGENT = "Velobahn (contact: hello@velobahn.app)";
 // Berlin and its edges.
 const BBOX = "52.33,13.08,52.68,13.77";
 // Setts (Kopfsteinpflaster), old cobblestones and unhewn ones. Paving stones (concrete

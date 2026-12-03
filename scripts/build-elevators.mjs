@@ -24,7 +24,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const OVERPASS = "https://overpass-api.de/api/interpreter";
-const USER_AGENT = "bike-project (contact: duartecezar51@gmail.com)";
+const USER_AGENT = "Velobahn (contact: hello@velobahn.app)";
 // Berlin with the VBB's zones B and C around it.
 const BBOX = "52.30,12.95,52.72,13.85";
 const QUERY = `[out:json][timeout:300][bbox:${BBOX}];
