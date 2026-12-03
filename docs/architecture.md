@@ -38,7 +38,7 @@ flowchart LR
   Lib --> T & B & BVG & F & W & G
 ```
 
-- **Browser** (`app/`, `components/`): the planner, the route cards and the trip screen. All personal data stays here, in `localStorage`: settings, saved places, trip history and the trip in progress, so a trip survives the phone closing the page in the background. There are no accounts.
+- **Browser** (`app/`, `components/`): the planner, the route cards and the trip screen. All personal data stays here, in `localStorage`: settings, saved places, trip history and the trip in progress, so a trip survives the phone closing the page in the background. There are no accounts. Storage belongs to one address, so moving from the first address to velobahn.app goes by a code copied and pasted on the phone (below).
 - **API routes** (`app/api/*/route.ts`): thin handlers that validate the query and call `lib/server/`. They return typed JSON (`lib/contract.ts`) or `{ error: { code, message } }` with an HTTP status.
 - **Server libraries** (`lib/server/`): one module per outside service, each with its own timeout, in-memory cache and daily limit. The phone never calls an outside service directly, apart from the map tiles. Open-Meteo, for example, never sees the phone's address.
 - **Shared logic** (`lib/`): pure TypeScript used by both sides and by the tests, such as the trip logic (`trip.ts`, `trip-trains.ts`), elevator modes, boarding position, turn instructions, fare zones and CSV export.
@@ -156,6 +156,7 @@ The rule is that a missing extra never blocks a route. Only the main route searc
 - **Client side**: every optional request has its own deadline (4–12 s, `lib/api-client.ts`) and an `AbortSignal` tied to the view. Pause, End and closing a card cancel what is in flight, and a late answer is ignored.
 - **Secrets**: the FaSta keys are server-only environment variables and are never logged. `GET /api/elevator-status` shows whether FaSta answers and why the last call failed, using fixed labels only.
 - **Storage**: stored shapes are versioned (`bike-project:saved-places:v3`, `…:history:v1`) and parsed defensively. Blocked storage never breaks the app: it uses the defaults, or keeps a choice in memory until the page closes.
+- **Moving address** (`lib/move-data.ts`, `components/MoveData.tsx`): each address has its own `localStorage`, and an iPhone's home-screen app has its own again. On the first address, Settings copies one code: the stored keys (settings, saved places, history, the small map and planner choices) as compact JSON with a version field, deflated and in base64. On velobahn.app, Settings reads it back with the same parsers as the app's own storage, shows what it holds, and adds it: trips by id, saved places by id or by name within 30 m, and settings only where the new address still has the defaults. A key of the wrong type makes the whole code invalid, and nothing is written. The code goes by the clipboard only, never in a URL or to a server; the trip in progress and the weather cache stay behind.
 
 ## Testing
 
@@ -167,7 +168,8 @@ The rule is that a missing extra never blocks a route. Only the main route searc
   - every trip-mode path: missed trains, pauses, arrival and spoken alerts;
   - server limits and caches;
   - the CSV export and history;
-  - saved places and the Google list import.
+  - saved places and the Google list import;
+  - the transfer code: encoding, reading, merging, duplicates, broken and empty codes.
 - **Component tests** (`tests/component-harness.ts`): React components run with explicit renders and stubbed browser APIs, so the trip screen can be driven fix by fix with mocked timers. `tests/trip-screen.ts` is the trip screen's harness.
 - **Fixtures**: real answers from Transitous, the BVG and Open-Meteo at public stations, trimmed to what the tests read (`tests/data/`). Elsewhere the geometry is made up.
 - **Time zones**: the suite runs twice, in the machine's zone and with `TZ=UTC`, because the app shows Berlin time while servers run in UTC.

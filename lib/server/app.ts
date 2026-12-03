@@ -3,7 +3,7 @@ import "server-only";
 // Who calls the services we use, so their operators can reach us (Transitous and Open-Meteo).
 const APP = {
   name: "Velobahn",
-  version: "0.5.7",
+  version: "0.5.8",
   contact: "hello@velobahn.app",
 } as const;
 
