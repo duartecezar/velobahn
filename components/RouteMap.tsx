@@ -4,6 +4,7 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { ElevatorOut, Itinerary, LatLon, Place, StationCheck } from "@/lib/contract";
 import { ALT_ROUTE_COLOR, BIKE_CASING_COLOR, BIKE_COLOR, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
+import { MAP_3D_KEY, MAP_NETWORK_KEY } from "@/lib/device-prefs";
 import { cumulativeDistances, projectOnLine, type LonLat } from "@/lib/geo";
 import { lineStyle } from "@/lib/line-colors";
 import { addSavedPlacesLayer, SAVED_PLACES_LAYER, setSavedPlaces, type MapSavedPlace } from "./saved-places-layer";
@@ -46,9 +47,6 @@ const ELEVATOR_SVG =
 const STAIRS_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h4v-3.5h4V6.5h4V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-// Per-browser map settings. Flat (2D) with the S/U network shown unless changed.
-const VIEW_3D_KEY = "bike.map.3d";
-const NETWORK_KEY = "bike.map.network";
 
 function loadFlag(key: string, fallback: boolean): boolean {
   try {
@@ -451,8 +449,8 @@ export function RouteMap({
     });
 
     mapRef.current = map;
-    setView3d(loadFlag(VIEW_3D_KEY, false));
-    setNetwork(loadFlag(NETWORK_KEY, true));
+    setView3d(loadFlag(MAP_3D_KEY, false));
+    setNetwork(loadFlag(MAP_NETWORK_KEY, true));
     return () => {
       readyRef.current = false;
       map.remove();
@@ -465,7 +463,7 @@ export function RouteMap({
     const map = mapRef.current;
     togglesRef.current?.view3d.setAttribute("aria-pressed", String(view3d));
     if (!map) return;
-    storeFlag(VIEW_3D_KEY, view3d);
+    storeFlag(MAP_3D_KEY, view3d);
     const apply = () => {
       if (map.getLayer(BUILDINGS_3D)) map.setLayoutProperty(BUILDINGS_3D, "visibility", view3d ? "visible" : "none");
       map.easeTo({ pitch: view3d ? PITCH_3D : 0, duration: 400 });
@@ -482,7 +480,7 @@ export function RouteMap({
   }, [showNetwork, trip]);
 
   useEffect(() => {
-    if (mapRef.current) storeFlag(NETWORK_KEY, network);
+    if (mapRef.current) storeFlag(MAP_NETWORK_KEY, network);
   }, [network]);
 
   // Route lines.

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { placeAddress } from "@/lib/address";
+import { RIDE_MODE_KEY } from "@/lib/device-prefs";
 import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
@@ -90,9 +91,6 @@ type Status =
 // Typing?". Only loading the page again clears that history, so after typing Start saves
 // the trip here and reloads; the fresh page carries on with it. A reload mid-ride resumes it too.
 // Without typing it doesn't reload: a fresh page may only keep the screen on after a tap.
-/** "Bike only" or "Bike + train", remembered on this device. */
-const RIDE_MODE_KEY = "bike-project:ride-mode";
-
 // localStorage, not sessionStorage: an iPhone closes a page left in the background for
 // a while (another app open on the train), and a web app on the home screen then starts
 // a new session, without the trip.

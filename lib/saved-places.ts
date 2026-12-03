@@ -59,11 +59,11 @@ export function showSlot(saved: SavedPlaces, slot: OptionalSlot, shown: boolean)
 }
 export const DEFAULT_ICON = "⭐";
 
-const STORAGE_KEY = "bike-project:saved-places:v3";
+export const SAVED_PLACES_KEY = "bike-project:saved-places:v3";
 // v2 had Work always on; v1 held only { home?: Place, work?: Place }. Each older one stays in
 // place as a backup: the newest wins once it exists.
-const V2_STORAGE_KEY = "bike-project:saved-places:v2";
-const V1_STORAGE_KEY = "bike-project:saved-places:v1";
+export const V2_STORAGE_KEY = "bike-project:saved-places:v2";
+export const V1_STORAGE_KEY = "bike-project:saved-places:v1";
 
 function graphemes(text: string): string[] {
   if (typeof Intl.Segmenter !== "function") return Array.from(text);
@@ -152,7 +152,7 @@ function read(key: string): unknown {
 }
 
 export function loadSavedPlaces(): SavedPlaces {
-  const current = parseSavedPlaces(read(STORAGE_KEY));
+  const current = parseSavedPlaces(read(SAVED_PLACES_KEY));
   if (current) return current;
   const migrated = migrateV2(read(V2_STORAGE_KEY)) ?? migrateV1(read(V1_STORAGE_KEY));
   if (migrated) {
@@ -164,10 +164,53 @@ export function loadSavedPlaces(): SavedPlaces {
 
 export function storeSavedPlaces(saved: SavedPlaces): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    window.localStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(saved));
   } catch {
     // Storage blocked (private mode, quota): the places just won't persist.
   }
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Places saved elsewhere (the app's old address) added to these. Nothing here is changed or
+ * dropped: a fixed place here stays, and a place already here, by its id or by its name within
+ * SAME_PLACE_M, is left as it is. A list of the same id or name is the same list.
+ */
+export function mergeSavedPlaces(here: SavedPlaces, other: SavedPlaces): { saved: SavedPlaces; added: number; same: number } {
+  const lists = [...here.lists];
+  const listFor = new Map<string, string>();
+  for (const list of other.lists) {
+    const found = lists.find((l) => l.id === list.id || sameName(l.name, list.name));
+    if (!found) lists.push(list);
+    listFor.set(list.id, found?.id ?? list.id);
+  }
+  const next: SavedPlaces = { ...here, lists, places: [...here.places] };
+  let added = 0;
+  let same = 0;
+  for (const slot of SLOTS) {
+    const entry = other[slot];
+    if (!entry) continue;
+    if (next[slot]) same++;
+    else {
+      next[slot] = entry;
+      added++;
+    }
+  }
+  const shown = OPTIONAL_SLOTS.filter((s) => here.shownSlots?.includes(s) || other.shownSlots?.includes(s));
+  if (shown.length > 0) next.shownSlots = shown;
+  const known = () => [...SLOTS.map((slot) => next[slot]).filter((e) => e !== undefined), ...next.places];
+  for (const entry of other.places) {
+    if (known().some((e) => e.id === entry.id || (sameName(e.name, entry.name) && metresApart(e.place, entry.place) <= SAME_PLACE_M))) {
+      same++;
+      continue;
+    }
+    const { listId, ...rest } = entry;
+    const list = listId && listFor.get(listId);
+    next.places.push(list ? { ...rest, listId: list } : rest);
+    added++;
+  }
+  return { saved: parseSavedPlaces(next) ?? here, added, same };
 }
 
 /** Home and the other fixed places switched on, then own places, list by list; places in no list come last. */
