@@ -37,17 +37,22 @@ export function stationsOf(file: unknown): Station[] {
  * else the nearest one ahead (further from `passed`, in the direction it is going), within 4 km.
  */
 export function nextStationAhead(stations: Station[], passed: LonLat, position: LonLat): Station | null {
-  const here = stations.find((s) => distanceM(s.at, position) <= AT_STATION_M && distanceM(s.at, passed) > AT_STATION_M);
-  if (here) return here;
-  // Ahead: the station is on the far side of the position, seen from the station passed (flat, at Berlin's scale).
   const scale = Math.cos((position[1] * Math.PI) / 180);
-  const dir = [(position[0] - passed[0]) * scale, position[1] - passed[1]];
-  const ahead = stations.filter((s) => {
-    const to = [(s.at[0] - position[0]) * scale, s.at[1] - position[1]];
-    return to[0] * dir[0] + to[1] * dir[1] > 0 && distanceM(s.at, position) <= NEXT_WITHIN_M;
-  });
-  ahead.sort((a, b) => distanceM(a.at, position) - distanceM(b.at, position));
-  return ahead[0] ?? null;
+  const dx = (position[0] - passed[0]) * scale;
+  const dy = position[1] - passed[1];
+  let nearest: Station | null = null;
+  let bestM = Infinity;
+  for (const station of stations) {
+    const metres = distanceM(station.at, position);
+    if (metres > NEXT_WITHIN_M || metres >= bestM) continue;
+    const here = metres <= AT_STATION_M && distanceM(station.at, passed) > AT_STATION_M;
+    const ahead = (station.at[0] - position[0]) * scale * dx + (station.at[1] - position[1]) * dy > 0;
+    if (here || ahead) {
+      nearest = station;
+      bestM = metres;
+    }
+  }
+  return nearest;
 }
 
 /** The banner's note (roadmap, 2026-12-16): "You stayed on: new route from Wuhlheide". */

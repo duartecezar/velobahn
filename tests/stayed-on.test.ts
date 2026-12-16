@@ -200,3 +200,10 @@ for (const action of ["pause", "end", "unmount"] as const) {
     assert.equal(h.rerouted.length, 0);
   });
 }
+
+test("near overlapping station points, pick the closest in either file order", () => {
+  const platforms: Station[] = [{ name: "S Alexanderplatz", at: [13.411, 52.521] }, { name: "U Alexanderplatz", at: [13.412, 52.521] }];
+  for (const points of [platforms, [...platforms].reverse()]) {
+    assert.equal(nextStationAhead(points, OSTKREUZ, platforms[1].at)?.name, "U Alexanderplatz");
+  }
+});
