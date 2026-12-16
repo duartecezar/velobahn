@@ -483,8 +483,8 @@ export function ItineraryList({
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
   const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
-  // After the profiles' cards (lib/profiles.ts), the rest of what Transitous found.
-  const firstOther = itineraries.some((it) => it.profiles) ? itineraries.findIndex((it) => !it.profiles && !it.fewerCobbles) : -1;
+  // After the cards sorted by cycling, the later trains (lib/profiles.ts cyclingOrder).
+  const firstOther = itineraries.findIndex((it) => it.later);
 
   return (
     <ol className="itineraries" ref={listRef}>

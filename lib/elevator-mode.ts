@@ -6,7 +6,7 @@
 // moves it down, Doesn't matter checks nothing. Unknown never drops a route. No network here.
 
 import type { ElevatorOut, Itinerary, Leg, PlanResponse, StationCheck, StationLeg } from "./contract";
-import { rankProfiles, sameOption, TRAINS_UNDER_BIKE, withoutShortHops, type Profile } from "./profiles";
+import { rankProfiles, sameOption, TRAINS_UNDER_BIKE, withoutShortHops } from "./profiles";
 import type { ElevatorMode } from "./settings";
 
 /** Preferred: a route with stairs stays up only when it arrives this much earlier than the best without. */
@@ -80,9 +80,10 @@ export function elevatorOrder(options: Itinerary[], mode: ElevatorMode, arriveBy
 
 /**
  * The options as the list shows them: the elevator mode first (elevatorOrder, over both searches
- * together), then the three profiles from what is allowed (lib/profiles.ts), then what was moved down.
+ * together), then the three profiles from what is allowed, in their order (lib/profiles.ts), then
+ * what was moved down, under "Other options"; the ride all the way always last.
  */
-export function rankInMode(res: PlanResponse, arriveBy: boolean, first: Profile, mode: ElevatorMode): Itinerary[] {
+export function rankInMode(res: PlanResponse, arriveBy: boolean, mode: ElevatorMode): Itinerary[] {
   const all = [...res.itineraries, ...(res.leastCycling ?? [])];
   const { allowed, below } = elevatorOrder(all, mode, arriveBy);
   const keep = (list: Itinerary[]) => list.filter((it) => allowed.includes(it));
@@ -92,7 +93,7 @@ export function rankInMode(res: PlanResponse, arriveBy: boolean, first: Profile,
   const fallbackOrder = elevatorOrder([...allowed, ...fallback], mode, arriveBy);
   const fromFallback = (list: Itinerary[]) => list.filter((it) => fallback.includes(it));
   const rank = (trains: Itinerary[]) =>
-    rankProfiles(keep(res.itineraries), res.leastCycling ? keep(res.leastCycling) : null, arriveBy, first, trains).itineraries;
+    rankProfiles(keep(res.itineraries), res.leastCycling ? keep(res.leastCycling) : null, arriveBy, trains).itineraries;
   const ranked = rank(fromFallback(fallbackOrder.allowed));
   // Preferred moves fallback trains down too, rather than dropping them. Let the
   // profiles apply their usual eligibility and time window, sharing the three slots.
@@ -102,7 +103,12 @@ export function rankInMode(res: PlanResponse, arriveBy: boolean, first: Profile,
     ? rank(fallbackBelow).filter((it) => it.bikesUnknown).slice(0, slots)
     : [];
   // An option both searches found shows once.
-  return [...ranked, ...below.filter((it, i) => below.findIndex((o) => sameOption(o, it)) === i), ...lower];
+  const moved = [...below.filter((it, i) => below.findIndex((o) => sameOption(o, it)) === i), ...lower].map(
+    (it): Itinerary => ({ ...it, later: true }),
+  );
+  const shown = [...ranked, ...moved];
+  const ride = (it: Itinerary) => !it.legs.some((l) => l.mode === "TRANSIT");
+  return [...shown.filter((it) => !ride(it)), ...shown.filter(ride)];
 }
 
 /** The options a new route during a trip is chosen from: those allowed first, in the mode. */

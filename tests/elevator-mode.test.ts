@@ -148,12 +148,12 @@ test("needless transfers: one more must arrive at least 5 min earlier, in Requir
 test("the list: Fastest is the fastest allowed, what moved down comes last; reroutes obey the mode", () => {
   const clean = option(40, 0, ["elevator"]);
   const stairs = option(32, 0, ["stairs"]);
-  const listed = rankInMode({ itineraries: [stairs, clean] }, false, "fastest", "preferred");
+  const listed = rankInMode({ itineraries: [stairs, clean] }, false, "preferred");
   assert.equal(listed[0].endTime, clean.endTime);
   assert.deepEqual(listed[0].profiles?.[0], "fastest");
   assert.equal(listed.at(-1)!.endTime, stairs.endTime);
   assert.deepEqual(
-    rankInMode({ itineraries: [stairs, clean] }, false, "fastest", "required").map((it) => it.endTime),
+    rankInMode({ itineraries: [stairs, clean] }, false, "required").map((it) => it.endTime),
     [clean.endTime],
   );
   // A new route during a trip: never through stairs in Required while another is there.
@@ -190,7 +190,7 @@ test("short-hop filtering precedes transfer demotion in both planner and reroute
   hop.legs[0].distanceM = 1500;
   const solid = option(37, 1, ["elevator"]);
   for (const mode of ["required", "preferred"] as const) {
-    const listed = rankInMode({ itineraries: [hop, solid] }, false, "fastest", mode);
+    const listed = rankInMode({ itineraries: [hop, solid] }, false, mode);
     assert.deepEqual(listed.map((it) => it.endTime), [solid.endTime]);
     assert.deepEqual(listed[0].profiles?.[0], "fastest");
     assert.equal(rerouteOption(rerouteOptions([hop, solid], mode)), solid);
@@ -201,7 +201,7 @@ test("demoted stairs options cannot reintroduce a short hop suppressed by an all
   const hop = option(37, 0, ["stairs"]);
   hop.legs[0].distanceM = 1500;
   const solid = option(40, 0, ["elevator"]);
-  const listed = rankInMode({ itineraries: [hop, solid] }, false, "fastest", "preferred");
+  const listed = rankInMode({ itineraries: [hop, solid] }, false, "preferred");
   assert.deepEqual(listed.map((it) => it.endTime), [solid.endTime]);
 });
 
@@ -209,10 +209,10 @@ test("transfer thresholds preserve the Fastest tie-break and work for arrive-by 
   const direct = option(40, 0, ["unknown"]);
   const tie = option(38, 1, ["elevator"]);
   const enough = option(35, 1, ["elevator"]);
-  assert.equal(rankInMode({ itineraries: [tie, direct] }, false, "fastest", "required")[0].transfers, 0);
-  assert.equal(rankInMode({ itineraries: [enough, direct] }, false, "fastest", "required")[0].transfers, 1);
+  assert.equal(rankInMode({ itineraries: [tie, direct] }, false, "required")[0].transfers, 0);
+  assert.equal(rankInMode({ itineraries: [enough, direct] }, false, "required")[0].transfers, 1);
   const later = option(40, 1, ["elevator"], 5);
-  assert.equal(rankInMode({ itineraries: [direct, later] }, true, "fastest", "preferred")[0].startTime, later.startTime);
+  assert.equal(rankInMode({ itineraries: [direct, later] }, true, "preferred")[0].startTime, later.startTime);
 });
 
 test("Required fallback trains cannot restore stairs when the direct ride is accessible", () => {
@@ -221,13 +221,14 @@ test("Required fallback trains cannot restore stairs when the direct ride is acc
   const stairs = option(30, 0, ["stairs"]);
   const unknown = option(42, 0, ["unknown"]);
   assert.deepEqual(
-    rankInMode({ itineraries: [ride], bikesUnknown: [stairs] }, false, "fastest", "required").map((it) => it.endTime),
+    rankInMode({ itineraries: [ride], bikesUnknown: [stairs] }, false, "required").map((it) => it.endTime),
     [ride.endTime],
   );
-  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, unknown] }, false, "fastest", "required");
-  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, unknown.endTime]);
-  assert.equal(listed[1].bikesUnknown, true);
-  assert.equal(listed[1].profiles, undefined);
+  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, unknown] }, false, "required");
+  // The ride all the way last (owner, 2026-12-16).
+  assert.deepEqual(listed.map((it) => it.endTime), [unknown.endTime, ride.endTime]);
+  assert.equal(listed[0].bikesUnknown, true);
+  assert.equal(listed[0].profiles, undefined);
 });
 
 test("Preferred fallback trains with stairs move down without disappearing or exceeding the cap", () => {
@@ -237,9 +238,11 @@ test("Preferred fallback trains with stairs move down without disappearing or ex
   const clean = option(42, 0, ["elevator"]);
   const later = option(45, 0, ["unknown"]);
   const last = option(47, 0, ["unknown"]);
-  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean] }, false, "fastest", "preferred");
-  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, clean.endTime, stairs.endTime]);
-  assert.ok(listed.slice(1).every((it) => it.bikesUnknown && !it.profiles));
-  const capped = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean, later, last] }, false, "fastest", "preferred");
-  assert.deepEqual(capped.map((it) => it.endTime), [ride.endTime, clean.endTime, later.endTime, last.endTime]);
+  const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean] }, false, "preferred");
+  // The ride all the way last (owner, 2026-12-16); the train with stairs moved down, under Other options.
+  assert.deepEqual(listed.map((it) => it.endTime), [clean.endTime, stairs.endTime, ride.endTime]);
+  assert.ok(listed.slice(0, -1).every((it) => it.bikesUnknown && !it.profiles));
+  assert.equal(listed[1].later, true);
+  const capped = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean, later, last] }, false, "preferred");
+  assert.deepEqual(capped.map((it) => it.endTime), [clean.endTime, later.endTime, last.endTime, ride.endTime]);
 });

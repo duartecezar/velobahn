@@ -206,8 +206,10 @@ export interface Itinerary {
   };
   /** Added by the app: the profiles this option is, e.g. Fastest (lib/profiles.ts). */
   profiles?: Profile[];
-  /** Added by the app: how this profile's option differs from Fastest. */
+  /** Added by the app: how this option differs from Fastest; on every card but Fastest's. */
   vsFastest?: VsFastest;
+  /** Added by the app: shown under "Other options", past the cards sorted by cycling (lib/profiles.ts). */
+  later?: true;
   /** Added by the app: from the search without the bike condition (PlanResponse.bikesUnknown), so bikes may not be allowed. */
   bikesUnknown?: true;
   /** The farthest VBB fare zone its trains reach, for the bike ticket (lib/fare-zones.ts); absent without trains or when unknown. */
