@@ -46,11 +46,11 @@ flowchart LR
 
 | Route | Service | What for |
 |---|---|---|
-| `/api/plan` | Transitous `/plan` (+ elevators, fare zones, cobblestones, boarding) | Route search |
+| `/api/plan` | Transitous `/plan` (+ elevators, fare zones, cobblestones, dirt tracks, boarding) | Route search |
 | `/api/geocode`, `/api/reverse-geocode` | Transitous geocoder | Address search; street addresses for the CSV export |
 | `/api/departures` | Transitous `/stoptimes` | A station's next trains; a leg's later departures |
 | `/api/compare` | Transitous `/plan` without a bike | "Time saved" in the history |
-| `/api/bike-route`, `/api/elevator-route` | BRouter | A way round cobblestones; the last piece of a bike leg to the station's elevator |
+| `/api/bike-route`, `/api/elevator-route` | BRouter | A way round cobblestones or dirt tracks; the last piece of a bike leg to the station's elevator |
 | `/api/train-status`, `/api/other-trains` | BVG | Is our train cancelled or moved; other trains to the same stop |
 | `/api/elevator-status` | DB FaSta | Elevators out of service on the stations ahead |
 | `/api/weather` | Open-Meteo | The weather chip |
@@ -116,8 +116,9 @@ The app reads these files and never calls Overpass or the source datasets itself
 |---|---|---|---|
 | `lib/server/data/elevators.json` | `scripts/build-elevators.mjs` | OpenStreetMap via Overpass: station elevators, their levels and the platforms they serve, with platform outlines | When stations change; one Overpass request |
 | `lib/server/data/cobblestones.json` | `scripts/build-cobblestones.mjs` | OpenStreetMap via Overpass: ids of cobbled ways a bike may use | Now and then |
+| `lib/server/data/rough-ways.json` | `scripts/build-rough-ways.mjs` | OpenStreetMap via Overpass: ids of unpaved tracks and paths bikes aren't meant to use (`lib/rough-ways.ts`) | Now and then |
 | `lib/server/data/fare-zones.json` | `scripts/build-fare-zones.mjs` | `vbb-stations` and `vbb-fare-zones` (ISC, from the VBB's GTFS) | When the VBB adds stations |
-| `lib/server/data/no-cobbles-profile.ts` | `scripts/build-brouter-profile.mjs` | BRouter's trekking profile (MIT) with cobblestones made costly | When BRouter's profile changes |
+| `lib/server/data/no-cobbles-profile.ts` | `scripts/build-brouter-profile.mjs` | BRouter's trekking profile (MIT, kept as `scripts/trekking.brf`) with cobblestones made costly and unpaved tracks costlier | When the profile changes |
 | `public/transit-berlin.json` | `scripts/build-transit-network.mjs` | OpenStreetMap via Overpass: S-Bahn and U-Bahn lines and stations | When the network changes |
 | `public/emoji.json` | `scripts/build-emoji.mjs` | Unicode `emoji-test.txt` | On a new emoji version |
 
@@ -152,7 +153,7 @@ The rule is that a missing extra never blocks a route. Only the main route searc
   - Least cycling: that profile is left out.
   - FaSta: OpenStreetMap's elevator data alone.
   - BVG: the timetable and Transitous's platforms.
-  - BRouter: no "fewer cobblestones" option, and the bike leg ends where Transitous ends it.
+  - BRouter: no option round cobblestones or dirt tracks, and the bike leg ends where Transitous ends it.
   - Weather: no chip.
 - **Client side**: every optional request has its own deadline (4–12 s, `lib/api-client.ts`) and an `AbortSignal` tied to the view. Pause, End and closing a card cancel what is in flight, and a late answer is ignored.
 - **Secrets**: the FaSta keys are server-only environment variables and are never logged. `GET /api/elevator-status` shows whether FaSta answers and why the last call failed, using fixed labels only.

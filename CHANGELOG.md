@@ -2,6 +2,17 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.10 (2026-12-16)
+
+Route fixes from the owner's rides. The route cards change order, and the control above them only selects.
+
+- **Cards by cycling.** Among the train options arriving within 15 minutes of the earliest one, the one with the least cycling comes first; later ones follow under "Other options", by arrival; Bike only is always last. Waiting a few minutes for a train that saves a lot of riding now shows at the top, and says so ("−14 min cycling · arrives 3 min later"). Fastest, Least cycling and Most cycling stay on their cards.
+- **"Select route"** replaces "Show first": it selects the card with that label and draws it on the map, without reordering. The stored choice is kept.
+- **Short rides are no longer dropped.** A train of up to 3 stops is treated as a short hop only when riding would be as fast. Before, any train of 3 stops or fewer counted, so a 5 km S-Bahn ride that beat riding could disappear. A one-stop tram to a train you could ride to in time is now dropped.
+- **Stay on to a better stop.** When the same train reaches a later stop with less riding from there, that option replaces the earlier stop (arriving at most a minute later), or is added after it (up to 5 minutes later, when it saves at least as much riding as it costs). It never shows twice.
+- **Leaving by the elevator.** A bike leg that starts at a station elevator on the far side of the station joins the route where the whole ride is shortest, instead of riding back past the platform.
+- **Dirt tracks.** Like cobblestones, the server now counts a bike leg's metres on unpaved tracks and paths that bikes aren't meant to use. A leg with some of them gets one more option, round them, from BRouter. BRouter's profile also makes unpaved tracks costlier.
+
 ## v0.5.9 (2026-12-16)
 
 An accessibility pass to WCAG 2.2 AA, from an audit of the app at a phone's width in light and dark mode. Nothing changes in what the app plans or how a trip runs.
