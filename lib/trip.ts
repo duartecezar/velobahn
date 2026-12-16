@@ -471,7 +471,7 @@ export function onAnotherTrain(track: Track, progress: Progress, position: LonLa
   if (leg.mode !== "TRANSIT") return null;
   if (distanceM(position, [leg.from.lon, leg.from.lat]) <= STATION_LENGTH_M) return null;
   if (distanceM(position, [leg.to.lon, leg.to.lat]) <= STAYED_ON_M) return null;
-  return surelyOffM(progress.offRouteM, accuracyM) > OTHER_LINE_M ? progress.legIndex : null;
+  return progress.offRouteM - (accuracyM ?? 0) > OTHER_LINE_M ? progress.legIndex : null;
 }
 
 /** Off the route by more than 60 m for this long, or by more than 150 m for 5 s (a clear wrong turn), before a new route is fetched. */
