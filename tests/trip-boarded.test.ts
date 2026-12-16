@@ -126,7 +126,7 @@ test("the S8 boarded from the far end of the platform: moving off is seen past t
 
   // At 10:02, between S Schöneweide and S Johannisthal, as on the ride.
   const now = clock("10:02:00");
-  const moment = tripMoment(track, last, now, { fresh: true, speedMps: 16 });
+  const moment = tripMoment(track, last, now, { fresh: true, firm: true, speedMps: 16 });
   assert.equal(moment.kind, "on-train");
   assert.equal(moment.kind === "on-train" && moment.stopsLeft, 2);
   // The trip follows the S8's arrival at 10:06, then the ride after it.

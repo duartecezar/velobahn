@@ -915,7 +915,7 @@ export function TripPanel({
     big = `Get off at ${train.to.name}`;
     small =
       stopsLeft === null
-        ? `${minutes} min · at ${formatClock(new Date(moment.arrivalMs).toISOString())}`
+        ? `${minutes} min · arr. ${formatClock(new Date(moment.arrivalMs).toISOString())}`
         : `${stopsLeft} ${stopsLeft === 1 ? "stop" : "stops"} · ${minutes} min`;
   } else if (moment.kind === "get-off") {
     icon = <span className="trip-exit">{EXIT_ICON}</span>;

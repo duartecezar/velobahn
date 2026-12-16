@@ -399,7 +399,8 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   return {
     kind: "on-train",
     leg,
-    stopsLeft: stopsKnown ? stops.length - passed + 1 : null,
+    // Counted only where a firm fix puts the train: by the timetable, a later train is told the wrong stop (roadmap, 2026-12-16).
+    stopsLeft: stopsKnown && located ? stops.length - passed + 1 : null,
     minutes: Math.max(1, Math.ceil((arrivalMs - nowMs) / 60_000)),
     arrivalMs,
     located,

@@ -314,7 +314,12 @@ test("again: a cut-off phrase is due again within the minute it first came, neve
 
 test("screen readers: one sentence per moment on the train, also with Spoken alerts off; paused once", async (t) => {
   const h = setup(t, { settings: withSpokenAlerts(DEFAULT_SETTINGS, false) });
-  await h.fix([13.4, 52.5212], 10, 4);
+  // On the platform as the train leaves; the next fix puts the rider on it, with its count. (By the
+  // timetable alone, the sentence would come without one, and stay so.)
+  await h.at("15:27:40");
+  await h.fix(ON_PLATFORM, 10, 0);
+  await h.at("15:28:05");
+  await h.fix(ON_PLATFORM, 10, 0);
   await h.at("15:28:20");
   await h.fix(NEAR_JANNOWITZ, 15, 9);
   assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
@@ -323,6 +328,10 @@ test("screen readers: one sentence per moment on the train, also with Spoken ale
   await h.fix(OSTBAHNHOF, 15, 15);
   assert.match(h.text(), /[0-4] stops ·/, "the banner counts down");
   assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
+  // Underground, the fix grows old: no count from the timetable, the station and its arrival time.
+  await h.at("15:31:30");
+  assert.doesNotMatch(h.text(), /stops? ·/);
+  assert.match(h.text(), /Get off at S Karlshorst[^]*min · arr\. \d\d:\d\d/);
   await h.at("15:38:00");
   await h.fix(PAST_OSTKREUZ, 15, 15);
   assert.equal(h.announced(), "Get off at the next station, Karlshorst.");

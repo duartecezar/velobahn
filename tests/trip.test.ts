@@ -246,20 +246,24 @@ test("moment: a later train than planned counts from where it is too", () => {
   assert.deepEqual(nextCountdown(track, progress, T0 + 17 * 60_000, MOVING), { kind: "get-off", minutes: 5 });
 });
 
-test("moment: with no fresh fix, minutes and arrival come from the timetable", () => {
+test("moment: with no fresh fix, minutes and arrival come from the timetable, and no stop count", () => {
   const track = withStops(longRide());
   const progress = locate(track, at(13.035), 1, 12);
   const m = tripMoment(track, progress, T0 + 13 * 60_000, NO_GPS);
-  assert.equal(m.kind === "on-train" && m.stopsLeft, 4);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, null);
   assert.equal(m.kind === "on-train" && m.minutes, 7);
   assert.equal(Math.round((estimateArrival(track, progress, T0 + 13 * 60_000).atMs - T0) / 60_000), 30);
 });
 
-test("moment: in a tunnel with no fix, stops left by time", () => {
+test("moment: in a tunnel with no fix, no stop count: the timetable's may be a later train's (roadmap, 2026-12-16)", () => {
   const track = withStops(longRide());
   const lastFix = locate(track, at(13.015), 1, 12);
   const m = tripMoment(track, lastFix, T0 + 16.5 * 60_000, NO_GPS);
-  assert.equal(m.kind === "on-train" && m.stopsLeft, 2);
+  assert.equal(m.kind === "on-train" && m.stopsLeft, null);
+  // An old fix, or a poor one, is no better.
+  assert.equal((m => m.kind === "on-train" && m.stopsLeft)(tripMoment(track, lastFix, T0 + 16.5 * 60_000, { fresh: true, firm: false, speedMps: 12 })), null);
+  // A firm fix counts them again, by where the train is.
+  assert.equal((m => m.kind === "on-train" && m.stopsLeft)(tripMoment(track, lastFix, T0 + 16.5 * 60_000, MOVING)), 4);
 });
 
 test("moment: leaving the last stop before yours is time to get off, by a firm fix only (owner, 2026-12-16)", () => {
