@@ -24,6 +24,7 @@ import { distanceM, withoutBacktracks, withoutStopJogs, type LonLat } from "@/li
 import { USER_AGENT } from "@/lib/server/app";
 import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
+import { legRoughM } from "@/lib/server/rough-ways";
 import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
@@ -403,6 +404,7 @@ function mapLeg(value: unknown): Leg {
       (leg.to as MotisPlace | undefined)?.cancelled === true);
   const alerts = mode === "TRANSIT" ? mapAlerts(leg.alerts) : [];
   const cobbles = mode === "BIKE" ? legCobblesM(leg.steps) : 0;
+  const rough = mode === "BIKE" ? legRoughM(leg.steps) : 0;
   const decoded = decodePolyline(geometry.points, geometry.precision);
   // Train shapes can run back over their own tracks, and step out to each stop's point; bike routes are kept as they are.
   const passed = (stops ?? []).map((s): LonLat => [s.lon, s.lat]);
@@ -440,6 +442,7 @@ function mapLeg(value: unknown): Leg {
     ...(stops ? { stops } : {}),
     ...(cancelled ? { cancelled: true } : {}),
     ...(cobbles > 0 ? { cobblestonesM: cobbles } : {}),
+    ...(rough > 0 ? { roughM: rough } : {}),
     ...(alerts.length > 0 ? { alerts } : {}),
     ...(street
       ? { steps: street.steps, elevationUpM: street.elevationUpM, elevationDownM: street.elevationDownM }

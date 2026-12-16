@@ -493,7 +493,7 @@ export function Planner() {
       setStatus({ kind: "error", message: (err as Error).message });
       return;
     }
-    // Then, for a bike leg with a lot of cobblestones, one more option round them; on any trouble, none.
+    // Then, for a bike leg with a lot of cobblestones or some rough ways, one more option round them; on any trouble, none.
     const avoid = legToAvoid(found);
     if (!avoid) return;
     const leg = found[avoid.index].legs[avoid.legIndex];

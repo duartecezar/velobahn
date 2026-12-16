@@ -5,7 +5,7 @@ import { askOtherTrains, departures, trainStatus } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg, OtherTrain } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
-import { extraText } from "@/lib/fewer-cobbles";
+import { roundNote } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
 import { boardAtText, boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
@@ -529,12 +529,7 @@ export function ItineraryList({
                   )}
                   {it.bikesUnknown && <span className="route-note">Bikes may not be allowed</span>}
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
-                  {it.fewerCobbles && (
-                    <span className="route-note good">
-                      Fewer cobblestones · {extraText(it.fewerCobbles.extraSec)} ·{" "}
-                      {cobbles < 50 ? "under 50 m" : cobblesText(cobbles)} cobblestones
-                    </span>
-                  )}
+                  {it.fewerCobbles && <span className="route-note good">{roundNote(it)}</span>}
                   {detours.size > 0 && <span className="route-note">Long way round a station</span>}
                 </span>
               )}

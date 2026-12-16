@@ -152,6 +152,8 @@ export interface Leg {
   alerts?: string[];
   /** Metres on cobbled streets, by OpenStreetMap. Only for BIKE legs, when there are any. */
   cobblestonesM?: number;
+  /** Metres on rough ways (lib/rough-ways.ts), by OpenStreetMap. Only for BIKE legs, when there are any. */
+  roughM?: number;
   /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
   steps?: Step[];
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */
@@ -199,10 +201,12 @@ export interface Itinerary {
   durationSec: number;
   transfers: number;
   legs: Leg[];
-  /** Added by the app: another option with one bike leg on a way round the cobblestones (lib/fewer-cobbles.ts). */
+  /** Added by the app: another option with one bike leg on a way round the cobblestones, or round rough ways (lib/fewer-cobbles.ts). */
   fewerCobbles?: {
     /** How much longer the whole trip takes than the option it comes from. */
     extraSec: number;
+    /** Round rough ways, not cobblestones. */
+    rough?: true;
   };
   /** Added by the app: the profiles this option is, e.g. Fastest (lib/profiles.ts). */
   profiles?: Profile[];
@@ -387,6 +391,8 @@ export interface BikeRoute {
   lengthM: number;
   /** Metres on cobbled streets, by the surface BRouter reads from OpenStreetMap. */
   cobblestonesM: number;
+  /** Metres on rough ways (lib/rough-ways.ts), by the tags BRouter reads from OpenStreetMap. */
+  roughM?: number;
   steps: Step[];
 }
 

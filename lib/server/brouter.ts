@@ -8,7 +8,8 @@ import { NO_COBBLES_PROFILE } from "@/lib/server/data/no-cobbles-profile";
 
 // BRouter's public server (brouter.de, run by its author, no formal terms of use; it logs IPs
 // and route coordinates for two weeks): a bike route round the cobblestones, with our own
-// profile, asked only for a bike leg with a lot of cobblestones, at most once per search; and
+// profile, asked only for a bike leg with a lot of cobblestones or some rough ways (lib/rough-ways.ts),
+// at most once per search; and
 // the short piece from a bike leg to its station's elevator (lib/elevator-legs.ts), with
 // BRouter's own trekking profile, only for a route card opened or a trip started. Each has its
 // own daily limit. Any failure, delay or limit means no route, and the app carries on without it.

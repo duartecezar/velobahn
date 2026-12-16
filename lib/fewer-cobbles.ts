@@ -1,11 +1,14 @@
-// A way round the cobblestones. Transitous can't avoid them, so when one of its bike legs has
-// a lot, our server asks BRouter once for the same ride with a profile that hates them
-// (lib/server/brouter.ts), and the app offers it as one more option, "Fewer cobblestones".
+// A way round the cobblestones, or round rough ways (lib/rough-ways.ts). Transitous can't avoid
+// them, so when one of its bike legs has a lot of cobblestones, or any stretch of a rough way, our
+// server asks BRouter once for the same ride with a profile that hates them (lib/server/brouter.ts),
+// and the app offers it as one more option, "Fewer cobblestones" (or the rough ways' words).
 // This file is the part without network: reading BRouter's answer, picking the leg, and
 // building the new option.
 
 import type { BikeRoute, Itinerary, Leg, Step } from "./contract";
+import { cobblesText, itineraryCobblesM } from "./cobblestones";
 import { cumulativeDistances, distanceM, turnAt, type LonLat } from "./geo";
+import { isRough } from "./rough-ways";
 import { withoutJogs, withUTurns } from "./turns";
 
 /** 13.3 km/h, the speed Transitous plans with when the rider set none (lib/settings.ts). */
@@ -16,6 +19,14 @@ export const CYCLING_MPS = 3.69;
  */
 export const ASK_FROM_M = 300;
 const MUCH_FEWER_M = 300;
+/** A leg with this much of rough ways is worth a way round, which needs this much fewer. */
+export const ROUGH_ASK_FROM_M = 50;
+const ROUGH_FEWER_M = 50;
+/**
+ * The card's words for a way round rough ways. A placeholder until design confirms the wording
+ * (roadmap, 2026-12-16): change it here only.
+ */
+export const ROUGH_ROUND_NOTE = "Avoids dirt paths";
 /** The way round may cost 5 minutes, or a quarter of the leg's time when that is more. */
 const EXTRA_MIN_SEC = 5 * 60;
 const EXTRA_SHARE = 0.25;
@@ -125,13 +136,17 @@ export function readBrouter(answer: unknown): BikeRoute | null {
 
   // Messages: a header row, then one row per way piece with its distance and way tags.
   let cobblestonesM = 0;
+  let roughM = 0;
   const messages = Array.isArray(props.messages) ? (props.messages as unknown[][]) : [];
   const header = messages[0];
   const distance = Array.isArray(header) ? header.indexOf("Distance") : -1;
   const tags = Array.isArray(header) ? header.indexOf("WayTags") : -1;
   if (distance >= 0 && tags >= 0) {
     for (const row of messages.slice(1)) {
-      if (Array.isArray(row) && isCobbled(tagsOf(row[tags]))) cobblestonesM += Number(row[distance]) || 0;
+      if (!Array.isArray(row)) continue;
+      const wayTags = tagsOf(row[tags]);
+      if (isCobbled(wayTags)) cobblestonesM += Number(row[distance]) || 0;
+      if (isRough(wayTags)) roughM += Number(row[distance]) || 0;
     }
   }
   // Voice hints: [index into the line, command, roundabout exit, …].
@@ -143,18 +158,32 @@ export function readBrouter(answer: unknown): BikeRoute | null {
     const exit = Number(h[2]);
     return [{ index, ...(Number.isInteger(command) ? { command } : {}), ...(Number.isInteger(exit) && exit > 0 ? { exit } : {}) }];
   });
-  return { geometry: line, lengthM: Math.round(lengthM), cobblestonesM: Math.round(cobblestonesM), steps: stepsAlong(line, turns) };
+  return {
+    geometry: line,
+    lengthM: Math.round(lengthM),
+    cobblestonesM: Math.round(cobblestonesM),
+    roughM: Math.round(roughM),
+    steps: stepsAlong(line, turns),
+  };
 }
 
-/** The bike leg worth a way round: the most cobbled one of the earliest option that has one from 300 m. */
+/**
+ * The bike leg worth a way round, one for the whole search: of the earliest option that has one,
+ * its most cobbled leg from 300 m, else its leg with the most rough ways, from 50 m.
+ */
 export function legToAvoid(itineraries: Itinerary[]): { index: number; legIndex: number } | null {
   const byArrival = itineraries.map((it, index) => ({ it, index })).sort((a, b) => Date.parse(a.it.endTime) - Date.parse(b.it.endTime));
-  for (const { it, index } of byArrival) {
-    if (it.fewerCobbles) continue;
+  const most = (it: Itinerary, of: (leg: Leg) => number, from: number) => {
     let best = -1;
     it.legs.forEach((leg, i) => {
-      if (leg.mode === "BIKE" && (leg.cobblestonesM ?? 0) >= ASK_FROM_M && (best === -1 || leg.cobblestonesM! > it.legs[best].cobblestonesM!)) best = i;
+      if (leg.mode === "BIKE" && of(leg) >= from && (best === -1 || of(leg) > of(it.legs[best]))) best = i;
     });
+    return best;
+  };
+  for (const { it, index } of byArrival) {
+    if (it.fewerCobbles) continue;
+    const cobbled = most(it, (leg) => leg.cobblestonesM ?? 0, ASK_FROM_M);
+    const best = cobbled !== -1 ? cobbled : most(it, (leg) => leg.roughM ?? 0, ROUGH_ASK_FROM_M);
     if (best !== -1) return { index, legIndex: best };
   }
   return null;
@@ -164,8 +193,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
  * The option with the leg replaced by the way round, or null if it isn't worth it: it needs
- * at most half the cobblestones and 300 m fewer, and at most 5 minutes (or a quarter of the
- * leg's time) more. Before a train it must still catch it with the same margin: the rider
+ * at most half the cobblestones and 300 m fewer, or at most half the rough ways and 50 m fewer
+ * (then marked `rough`), without 300 m more cobblestones or 50 m more rough ways, and at most
+ * 5 minutes (or a quarter of the leg's time) more. Before a train it must still catch it with the same margin: the rider
  * leaves earlier, but not before `earliestMs` nor before the leg before ends. Otherwise
  * (the last leg) it arrives later. `mps`: the rider's speed, which the search planned with.
  */
@@ -173,7 +203,12 @@ export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: 
   const leg = itinerary.legs[legIndex];
   if (leg?.mode !== "BIKE") return null;
   const cobbles = leg.cobblestonesM ?? 0;
-  if (route.cobblestonesM > cobbles / 2 || cobbles - route.cobblestonesM < MUCH_FEWER_M) return null;
+  const rough = leg.roughM ?? 0;
+  const routeRough = route.roughM ?? 0;
+  const fewerCobbles = route.cobblestonesM <= cobbles / 2 && cobbles - route.cobblestonesM >= MUCH_FEWER_M;
+  const fewerRough = routeRough <= rough / 2 && rough - routeRough >= ROUGH_FEWER_M;
+  if (!fewerCobbles && !fewerRough) return null;
+  if (route.cobblestonesM - cobbles >= MUCH_FEWER_M || routeRough - rough >= ROUGH_FEWER_M) return null;
   const durationSec = Math.round(route.lengthM / mps);
   if (durationSec - leg.durationSec > Math.max(EXTRA_MIN_SEC, EXTRA_SHARE * leg.durationSec)) return null;
 
@@ -198,7 +233,7 @@ export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: 
   if (distanceM(from, geometry[0]) > JOIN_M) geometry.unshift(from);
   if (distanceM(to, geometry[geometry.length - 1]) > JOIN_M) geometry.push(to);
 
-  const { elevationUpM: _up, elevationDownM: _down, cobblestonesM: _cobbles, ...rest } = leg;
+  const { elevationUpM: _up, elevationDownM: _down, cobblestonesM: _cobbles, roughM: _rough, ...rest } = leg;
   const replaced: Leg = {
     ...rest,
     startTime: iso(startMs),
@@ -208,6 +243,7 @@ export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: 
     geometry,
     steps: route.steps,
     ...(route.cobblestonesM > 0 ? { cobblestonesM: route.cobblestonesM } : {}),
+    ...(routeRough > 0 ? { roughM: routeRough } : {}),
   };
   const legs = itinerary.legs.map((l, i) => (i === legIndex ? replaced : l));
   // Not the profile of the option it comes from: that one keeps its label, this one is a variant of it.
@@ -221,13 +257,22 @@ export function withFewerCobbles(itinerary: Itinerary, legIndex: number, route: 
     endTime: legs[legs.length - 1].endTime,
     durationSec: durationTotal,
     legs,
-    fewerCobbles: { extraSec: durationTotal - itinerary.durationSec },
+    fewerCobbles: { extraSec: durationTotal - itinerary.durationSec, ...(fewerCobbles ? {} : { rough: true as const }) },
   };
 }
 
 /** The options with the new one right after the one it comes from. */
 export function insertAfter(itineraries: Itinerary[], index: number, option: Itinerary): Itinerary[] {
   return [...itineraries.slice(0, index + 1), option, ...itineraries.slice(index + 1)];
+}
+
+/** The card's note on a way round: "Fewer cobblestones · +1 min · 350 m cobblestones", or the rough ways' words. */
+export function roundNote(it: Itinerary): string | null {
+  if (!it.fewerCobbles) return null;
+  const extra = extraText(it.fewerCobbles.extraSec);
+  if (it.fewerCobbles.rough) return `${ROUGH_ROUND_NOTE} · ${extra}`;
+  const cobbles = itineraryCobblesM(it);
+  return `Fewer cobblestones · ${extra} · ${cobbles < 50 ? "under 50 m" : cobblesText(cobbles)} cobblestones`;
 }
 
 /** "+2 min", or "same time" when it takes no longer. */
