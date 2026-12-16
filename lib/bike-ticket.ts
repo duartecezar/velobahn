@@ -42,8 +42,6 @@ export function ticketNote(
   return null;
 }
 
-/** A bike ticket's days: the monthly one is valid 30 days. */
-export const TICKET_DAYS = 30;
 /** The reminder shows from this many days before the last day. */
 export const ENDING_WITHIN_DAYS = 3;
 
@@ -66,6 +64,18 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The last day of a monthly bike ticket starting on `from`: the same date next month, or that
+ * month's last day if it has none, less one day (16 Dec → 15 Jan, 31 Jan → 27 Feb). BVG and VBB:
+ * a whole month from any day, valid until 24:00 on its last day (roadmap, 2026-12-16).
+ */
+export function ticketEndFrom(from: string): string {
+  const [y, m, d] = from.split("-").map(Number);
+  const lastOfNext = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const sameDay = new Date(Date.UTC(y, m, Math.min(d, lastOfNext))).toISOString().slice(0, 10);
+  return addDays(sameDay, -1);
+}
 
 /** "Sat 2 Jan". */
 export function dayText(date: string): string {
@@ -102,14 +112,14 @@ export const endsOnText = (to: string) => `Your bike ticket ends on ${dayText(to
 export const endedText = (to: string) => `Your bike ticket ended on ${dayText(to)}. Bought a new one?`;
 
 /**
- * The ticket's dates changed in Settings. A new start moves the end 30 days on unless it is
- * already later; an end alone starts today; never an end before the start; an empty one clears both.
+ * The ticket's dates changed in Settings. A new start moves the end to a month on (ticketEndFrom)
+ * unless it is already later; an end alone starts today; never an end before the start; an empty one clears both.
  */
 export function withTicketDates(settings: Settings, change: { from?: string; to?: string }, nowMs: number): Settings {
   const { ticketFrom, ticketTo, ...rest } = settings;
   if (change.from === "" || change.to === "") return rest;
   if (change.from !== undefined) {
-    const to = ticketTo && ticketTo >= change.from ? ticketTo : addDays(change.from, TICKET_DAYS);
+    const to = ticketTo && ticketTo >= change.from ? ticketTo : ticketEndFrom(change.from);
     return { ...rest, ticketFrom: change.from, ticketTo: to };
   }
   if (change.to === undefined) return settings;
@@ -117,10 +127,10 @@ export function withTicketDates(settings: Settings, change: { from?: string; to?
   return change.to >= from ? { ...rest, ticketFrom: from, ticketTo: change.to } : settings;
 }
 
-/** "Yes, from today": a new ticket, 30 days from today in Berlin. */
+/** "Yes, from today": a new monthly ticket from today in Berlin. */
 export function renewedFromToday(settings: Settings, nowMs: number): Settings {
   const from = berlinDate(nowMs);
-  return { ...settings, ticketFrom: from, ticketTo: addDays(from, TICKET_DAYS) };
+  return { ...settings, ticketFrom: from, ticketTo: ticketEndFrom(from) };
 }
 
 /** "Not now", or None chosen: no ticket, and no dates. */

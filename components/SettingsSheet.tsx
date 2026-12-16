@@ -211,7 +211,7 @@ export function SettingsSheet({
 
 /**
  * The bike ticket's dates (owner, 2026-12-03), optional: the monthly one doesn't renew by itself.
- * From today and 30 days on unless changed, to match the ticket; Berlin dates (lib/bike-ticket.ts).
+ * From today to a month on unless changed, to match the printed ticket; Berlin dates (lib/bike-ticket.ts).
  */
 function TicketDates({ settings, onChange }: { settings: Settings; onChange: (next: Settings) => void }) {
   const now = Date.now();

@@ -6,7 +6,7 @@ import type { Settings } from "@/lib/settings";
 
 /**
  * The bike ticket's reminder above the planner (owner, 2026-12-03), with the ticket's dates set in
- * Settings: from 3 days before its last day, then once it has ended, with "Yes, from today" (30 days
+ * Settings: from 3 days before its last day, then once it has ended, with "Yes, from today" (a month
  * more) and "Not now" (no ticket). Closed, it stays away until the app opens again.
  */
 export function TicketReminder({ settings, nowMs, onChange }: { settings: Settings; nowMs: number; onChange: (next: Settings) => void }) {

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   addDays,
   berlinDate,
+  ticketEndFrom,
   dayText,
   endedText,
   endsOnText,
@@ -40,6 +41,23 @@ test("Berlin's calendar date, whatever the phone's time zone; days added across 
   assert.equal(addDays("2028-01-31", 30), "2028-03-01", "a leap year");
   assert.equal(dayText("2027-01-02"), "Sat 2 Jan");
   assert.equal(dayText("2026-12-16"), "Wed 16 Dec");
+});
+
+test("a monthly ticket runs to the day before the same date next month, clamped to the month's end", () => {
+  // BVG and VBB: valid from 0:00 on its first day to 24:00 on its last, for a whole month from any day.
+  assert.equal(ticketEndFrom("2026-12-16"), "2027-01-15");
+  assert.equal(ticketEndFrom("2027-02-01"), "2027-02-28");
+  assert.equal(ticketEndFrom("2028-02-01"), "2028-02-29", "a leap year");
+  assert.equal(ticketEndFrom("2027-01-31"), "2027-02-27");
+  assert.equal(ticketEndFrom("2028-01-31"), "2028-02-28", "a leap year");
+  assert.equal(ticketEndFrom("2026-12-30"), "2027-01-29");
+  assert.equal(ticketEndFrom("2026-03-31"), "2026-04-29");
+  // "Yes, from today" and a new start in Settings follow the same rule.
+  const s = { ...DEFAULT_SETTINGS, ticket: "AB" as const };
+  assert.deepEqual(renewedFromToday(s, berlin("2027-01-31T08:00:00")), { ...s, ticketFrom: "2027-01-31", ticketTo: "2027-02-27" });
+  assert.deepEqual(withTicketDates(s, { from: "2028-02-01" }, 0), { ...s, ticketFrom: "2028-02-01", ticketTo: "2028-02-29" });
+  // Day one shows the whole month; the last day, 1 day left.
+  assert.equal(validUntilText("2027-02-27", berlin("2027-01-31T09:00:00")), "Valid until Sat 27 Feb · 28 days left");
 });
 
 test("settings: the dates are optional and kept only when they make sense; old settings load as before", () => {
