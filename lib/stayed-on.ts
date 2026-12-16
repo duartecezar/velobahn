@@ -1,5 +1,6 @@
-// Staying on past the station to get off at (owner, 2026-12-04). lib/trip.ts (stayedOn) sees it:
-// a firm fix at train speed 500 m past that station. The trip then asks for a new route from the next
+// Staying on past the station to get off at (owner, 2026-12-04), or on another train after the lines
+// split (roadmap, 2026-12-16). lib/trip.ts sees them (stayedOn: a firm fix at train speed 500 m past
+// that station; onAnotherTrain: 300 m off our line). The trip then asks for a new route from the next
 // station the train reaches, from the S-Bahn and U-Bahn stations the map already draws
 // (public/transit-berlin.json), timed for when the train gets there; with none known, from where the
 // rider is. No call beyond that one new route.
@@ -52,4 +53,9 @@ export function nextStationAhead(stations: Station[], passed: LonLat, position: 
 /** The banner's note (roadmap, 2026-12-16): "You stayed on: new route from Wuhlheide". */
 export function stayedOnText(station: string | null): string {
   return station ? `You stayed on: new route from ${station}` : "You stayed on: new route";
+}
+
+/** The banner's note (roadmap, 2026-12-16): "You're on another train: new route from Lichtenberg". */
+export function otherTrainText(station: string | null): string {
+  return station ? `You're on another train: new route from ${station}` : "You're on another train: new route";
 }

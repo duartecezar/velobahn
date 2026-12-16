@@ -54,6 +54,8 @@ export const FIRM_FIX_MS = 20_000;
 export const FIRM_FIX_M = 100;
 /** A firm fix at train speed this far past the station to get off at: the rider stayed on (owner, 2026-12-04). */
 export const STAYED_ON_M = 500;
+/** At train speed this far from our train's line, surely, beyond the fix's accuracy: on another train. */
+export const OTHER_LINE_M = 300;
 /** Past a stop by this much counts as having left it. */
 const PAST_STOP_M = 50;
 /** Slower than this, the rider is standing, not on a moving train. */
@@ -455,6 +457,21 @@ export function stayedOn(track: Track, progress: Progress, position: LonLat, gps
   if (train?.leg.mode !== "TRANSIT") return null;
   if (onTrain && progress.remainingLegM > AT_STOP_M) return null;
   return distanceM(position, [train.leg.to.lon, train.leg.to.lat]) > STAYED_ON_M ? index : null;
+}
+
+/**
+ * The train leg the rider is on another train than, or null (roadmap, 2026-12-16: option A of item
+ * 11): a firm fix at train speed more than 300 m from its line, beyond the fix's accuracy, once out of
+ * the boarding station and not near the station to get off at. Lines that share the track can't be
+ * told apart there; after they split, the other one soon leaves ours by that much.
+ */
+export function onAnotherTrain(track: Track, progress: Progress, position: LonLat, gps: Gps, accuracyM?: number | null): number | null {
+  if (!gps.firm || (gps.speedMps ?? 0) <= ON_TRAIN_MPS) return null;
+  const { leg } = track.legs[progress.legIndex];
+  if (leg.mode !== "TRANSIT") return null;
+  if (distanceM(position, [leg.from.lon, leg.from.lat]) <= STATION_LENGTH_M) return null;
+  if (distanceM(position, [leg.to.lon, leg.to.lat]) <= STAYED_ON_M) return null;
+  return surelyOffM(progress.offRouteM, accuracyM) > OTHER_LINE_M ? progress.legIndex : null;
 }
 
 /** Off the route by more than 60 m for this long, or by more than 150 m for 5 s (a clear wrong turn), before a new route is fetched. */

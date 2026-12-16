@@ -31,7 +31,7 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
-import { nextStationAhead, stayedOnText, TRAIN_MPS } from "@/lib/stayed-on";
+import { nextStationAhead, otherTrainText, stayedOnText, TRAIN_MPS } from "@/lib/stayed-on";
 import { momentTrain, phraseOf, rideKey, SpokenAlerts, spokenStationName, type PhraseKind } from "@/lib/spoken-alerts";
 import { onTrainText, sentence, takeTrainText, TripAnnouncer, type Say } from "@/lib/trip-announce";
 import { ticketNote } from "@/lib/bike-ticket";
@@ -77,6 +77,7 @@ import {
   offRouteText,
   ON_ROUTE,
   ON_TRAIN_MPS,
+  onAnotherTrain,
   PAUSED_ARRIVE_AFTER_MS,
   PRECISE_FIX_M,
   type Progress,
@@ -275,9 +276,10 @@ export function TripPanel({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [reroute, setReroute] = useState<RerouteState>({ kind: "idle" });
-  // "You stayed on: new route from X", while that new route is sought and just after (lib/stayed-on.ts).
+  // "You stayed on: new route from X" or "You're on another train: …", while that new route is sought
+  // and just after (lib/stayed-on.ts).
   const [stayedOnNote, setStayedOnNote] = useState<string | null>(null);
-  // The trains the rider was found staying on, by trainKey: one new route each.
+  // The trains the rider was found staying on, or not on, by trainKey: one new route each.
   const stayedOnRef = useRef(new Set<string>());
   const compass = useCompass();
 
@@ -421,11 +423,14 @@ export function TripPanel({
     return () => clearInterval(id);
   }, []);
 
-  /** The rider stayed on past `train`'s station: a new route from the next station, for when the train reaches it. */
-  async function rerouteFromNextStation(train: Leg, at: LonLat) {
-    const next = nextStationAhead(await transitStations(), [train.to.lon, train.to.lat], at);
+  /**
+   * The rider stayed on past the station to get off at, or is on another train: a new route from the
+   * next station, for when the train reaches it. `behind`: a point the train has passed, for which way it goes.
+   */
+  async function rerouteFromNextStation(why: "stayed-on" | "other-train", behind: LonLat, at: LonLat) {
+    const next = nextStationAhead(await transitStations(), behind, at);
     if (endedRef.current || pausedRef.current) return;
-    setStayedOnNote(stayedOnText(next?.name ?? null));
+    setStayedOnNote((why === "stayed-on" ? stayedOnText : otherTrainText)(next?.name ?? null));
     const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
     await findNewRouteRef.current(true, origin);
   }
@@ -572,18 +577,25 @@ export function TripPanel({
           setMovedAt((map) => (map.has(key) ? map : new Map(map).set(key, at)));
         }
         progressRef.current = p;
+        const before = positionRef.current;
         positionRef.current = raw;
         // A delayed GPS callback is not a new observation at the boarding station (lib/trip.ts, fixTimeMs).
         lastFixRef.current = { atMs: fixTimeMs(pos.timestamp, Date.now()), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p, position: raw });
-        // Still on the train well past the station to get off at: a new route from the next station (owner, 2026-12-04).
-        const stayed = isPaused ? null : stayedOn(current, p, raw, gpsOf(lastFixRef.current, Date.now()));
-        if (stayed !== null) {
-          const train = current.legs[stayed].leg;
+        // Still on the train well past the station to get off at (owner, 2026-12-04), or on another train
+        // well off our line (roadmap, 2026-12-16): a new route from the next station, once per train.
+        const gps = gpsOf(lastFixRef.current, Date.now());
+        const stayed = isPaused ? null : stayedOn(current, p, raw, gps);
+        const other = isPaused || stayed !== null ? null : onAnotherTrain(current, p, raw, gps, pos.coords.accuracy);
+        const leftIndex = stayed ?? other;
+        if (leftIndex !== null) {
+          const train = current.legs[leftIndex].leg;
           const key = trainKey(train);
           if (!stayedOnRef.current.has(key)) {
             stayedOnRef.current.add(key);
-            void rerouteFromNextStation(train, raw);
+            // Which way the train goes: away from the station passed; on another train, from the fix before.
+            const behind: LonLat = stayed !== null ? [train.to.lon, train.to.lat] : (before ?? raw);
+            void rerouteFromNextStation(stayed !== null ? "stayed-on" : "other-train", behind, raw);
           }
         }
         setNow(Date.now());
