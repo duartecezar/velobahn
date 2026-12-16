@@ -19,6 +19,12 @@ export interface Settings {
   /** Train types left out of every search; never all of them (Bike only does that). */
   avoid: TrainType[];
   ticket: BikeTicket;
+  /**
+   * When the bike ticket is valid, as Berlin calendar dates ("2026-12-16"), both or neither, and only
+   * with a ticket (owner, 2026-12-03): the monthly one doesn't renew by itself. Without them, as before.
+   */
+  ticketFrom?: string;
+  ticketTo?: string;
   elevators: ElevatorMode;
   /** Chosen by hand: then another bike keeps it; otherwise it follows the bike (an e-bike needs elevators). */
   elevatorsByHand?: true;
@@ -73,6 +79,13 @@ export const DEFAULT_SETTINGS: Settings = {
 const isTrainType = (v: unknown): v is TrainType => TRAIN_TYPES.some((t) => t.id === v);
 const isElevatorMode = (v: unknown): v is ElevatorMode => ELEVATOR_MODES.some((m) => m.id === v);
 
+/** A real calendar date written as "2026-12-16". */
+export function isCalendarDate(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
 /** A speed the app plans with: within 8–25 km/h, to a tenth. */
 export function validSpeed(kmh: unknown): kmh is number {
   return typeof kmh === "number" && Number.isFinite(kmh) && kmh >= MIN_SPEED_KMH && kmh <= MAX_SPEED_KMH;
@@ -84,12 +97,15 @@ export function parseSettings(v: unknown): Settings {
   const bike: BikeType = s.bike === "ebike" ? "ebike" : "normal";
   const avoid = Array.isArray(s.avoid) ? [...new Set(s.avoid.filter(isTrainType))] : [];
   const byHand = s.elevatorsByHand === true;
+  const ticket: BikeTicket = s.ticket === "AB" || s.ticket === "ABC" ? s.ticket : "none";
+  const datesKept = ticket !== "none" && isCalendarDate(s.ticketFrom) && isCalendarDate(s.ticketTo) && s.ticketFrom <= s.ticketTo;
   return {
     bike,
     speedKmh: validSpeed(s.speedKmh) ? Math.round(s.speedKmh * 10) / 10 : DEFAULT_SPEED_KMH[bike],
     // All of them left out would leave no train: then none is.
     avoid: avoid.length < TRAIN_TYPES.length ? avoid : [],
-    ticket: s.ticket === "AB" || s.ticket === "ABC" ? s.ticket : "none",
+    ticket,
+    ...(datesKept ? { ticketFrom: s.ticketFrom as string, ticketTo: s.ticketTo as string } : {}),
     // Settings stored before v0.5 have none: the bike's own.
     ...(byHand && isElevatorMode(s.elevators)
       ? { elevators: s.elevators, elevatorsByHand: true as const }
