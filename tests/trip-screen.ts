@@ -151,6 +151,18 @@ export function tripScreen(
       host.button(label).onClick();
       await settle();
     },
+    /** What the hidden live region holds for a screen reader (`status`, or the cancelled train's `alert`). */
+    announced(role: "status" | "alert" = "status") {
+      const find = (node: any): any => {
+        if (!node || typeof node !== "object") return null;
+        if (Array.isArray(node)) return node.map(find).find((n: any) => n != null) ?? null;
+        if (node.props?.role === role && node.props?.className === "sr-only") return node;
+        return find(node.props?.children);
+      };
+      const text = (node: any): string =>
+        node == null || typeof node === "boolean" ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join("") : text(node.props?.children);
+      return text(find(render())?.props.children);
+    },
     /** All the text on the trip screen, in order. */
     text() {
       const out: string[] = [];

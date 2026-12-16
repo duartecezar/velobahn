@@ -105,9 +105,9 @@ function StopsOnTheWay({ leg }: { leg: Leg }) {
   const alighting = legPlatform(leg, "to");
   return (
     <>
-      <h4>
+      <h3>
         {stops.length} {stops.length === 1 ? "stop" : "stops"} before you get off
-      </h4>
+      </h3>
       <ol className="leg-stops" aria-label="Stops on the way">
         {stops.map((stop, i) => (
           <li key={i}>
@@ -195,9 +195,9 @@ function TrainDetails({
         </ul>
       )}
       <StopsOnTheWay leg={leg} />
-      <h4>
+      <h3>
         Next {leg.lineName ?? "trains"} from {leg.from.name}
-      </h4>
+      </h3>
       {!leg.from.stopId && <p className="muted small">No departure list for this stop.</p>}
       {state?.kind === "loading" && <p className="muted small">Loading…</p>}
       {state?.kind === "error" && <p className="muted small">Couldn&apos;t load the departures. Close and open this leg to try again.</p>}
@@ -228,7 +228,7 @@ function TrainDetails({
       {/* Only when the BVG found some: no space kept, and nothing said when it can't answer. */}
       {otherShown.length > 0 && (
         <>
-          <h4>Other trains to {leg.to.name}</h4>
+          <h3>Other trains to {leg.to.name}</h3>
           <ul className="departures other-trains">
             {otherShown.map((t) => (
               <OtherTrainRow key={`${t.line}-${t.scheduledTime}`} train={t} />
@@ -587,7 +587,7 @@ export function ItineraryList({
         if (i !== firstOther) return card;
         return [
           <li key="other-options" className="other-options">
-            <h3>Other options</h3>
+            <h2>Other options</h2>
           </li>,
           card,
         ];

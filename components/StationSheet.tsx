@@ -112,7 +112,9 @@ export function StationSheet({ station, onRoute, onClose }: { station: StationTa
               {sign}
             </span>
           ))}
-          <b>{shortStationName(station.name)}</b>
+          <h2 className="station-sheet-name">
+            <b>{shortStationName(station.name)}</b>
+          </h2>
         </div>
         <button type="button" className="station-sheet-close" aria-label="Close" onClick={onClose}>
           ×

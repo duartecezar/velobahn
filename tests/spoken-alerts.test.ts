@@ -304,3 +304,25 @@ test("again: a cut-off phrase is due again within the minute it first came, neve
   alerts.again("r", "next");
   assert.equal(alerts.next("r", phrase, SPEAK_WITHIN_MS + 1, shown), null);
 });
+
+test("screen readers: one sentence per moment on the train, also with Spoken alerts off; paused once", async (t) => {
+  const h = setup(t, { settings: withSpokenAlerts(DEFAULT_SETTINGS, false) });
+  await h.fix([13.4, 52.5212], 10, 4);
+  await h.at("15:28:20");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
+  assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
+  // Fewer stops left is no new instruction: the region keeps its sentence.
+  await h.at("15:31:00");
+  await h.fix(OSTBAHNHOF, 15, 15);
+  assert.match(h.text(), /[0-4] stops ·/, "the banner counts down");
+  assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
+  await h.at("15:38:00");
+  await h.fix(PAST_OSTKREUZ, 15, 15);
+  assert.equal(h.announced(), "Get off at the next station, Karlshorst.");
+  await h.click("Pause trip");
+  assert.equal(h.announced(), "Trip paused.");
+  await h.click("Resume");
+  await h.fix(PAST_OSTKREUZ, 15, 15);
+  assert.equal(h.announced(), "Get off at the next station, Karlshorst.", "the current instruction again after Resume");
+  assert.equal(h.spoken.length, 0, "Spoken alerts off: nothing said aloud");
+});

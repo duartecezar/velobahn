@@ -2,6 +2,17 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.9 (2026-12-16)
+
+An accessibility pass to WCAG 2.2 AA, from an audit of the app at a phone's width in light and dark mode. Nothing changes in what the app plans or how a trip runs.
+
+- **Dark mode reads properly.** Blue text (the chosen saved place, "Fastest", live times) is a lighter blue in dark mode; the spoken-alerts Test button, which was nearly invisible, has a proper style; the date picker's icon, checkboxes and scrollbars follow the phone's light or dark setting; late and cancelled departures, placeholders and the trip banner's notes are readable too.
+- **Bigger targets for a gloved thumb.** 44 px for the map buttons, End and Resume on the trip, Done and Close on the sheets, and the main buttons and fields; 40 px for saved-place chips, segments, "Save as" and route rows. On a trip, the map buttons move above an open question instead of sitting under it.
+- **Screen readers.** On a trip, VoiceOver no longer repeats the banner on every GPS fix. It says one sentence when the instruction changes ("Turn right onto Schadowstraße.", "Take the S7 towards Potsdam Hbf. Platform 3. Board at the back.", "Get off now, Karlshorst.", "Trip paused."), with or without Spoken alerts; a cancelled train is announced as an alert. The pages have a main landmark and headings in order.
+- **Zoom.** Pinch zoom works again on Android; text fields stay at 16 px so the iPhone still doesn't zoom into them.
+- The map credits sit on a white box, and the S-Bahn sign is a shade darker green, both readable over any map.
+- PRODUCT.md describes who the app is for and what future design work must keep.
+
 ## v0.5.8 (2026-12-03)
 
 Velobahn moves to [velobahn.app](https://velobahn.app). The first address, bike-project-lovat.vercel.app, still works.

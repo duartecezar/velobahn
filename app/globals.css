@@ -1,11 +1,18 @@
 :root {
+  /* Native controls (checkboxes, the date picker's icon, scrollbars) follow the phone's scheme. */
+  color-scheme: light dark;
   --bg: #ffffff;
   --fg: #111827;
-  --muted: #6b7280;
+  /* 4.7:1 on --surface too (expanded train details, active suggestions). */
+  --muted: #676e7c;
   --border: #d1d5db;
   --surface: #f3f4f6;
+  /* Blue fills with white text (4.5:1). Blue TEXT uses --accent-text, which passes on every surface. */
   --accent: #1a73e8;
   --accent-fg: #ffffff;
+  /* Blue text on controls that stay white in both schemes (map toggles, swipe panel). */
+  --accent-on-light: #1967d2;
+  --accent-text: var(--accent-on-light);
   --error: #b91c1c;
   /* The trip's arrival against the plan: early, late. Readable on --bg in both schemes. */
   --early: #137333;
@@ -18,6 +25,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111827;
+    --accent-text: #60a5fa;
     --fg: #f3f4f6;
     --muted: #9ca3af;
     --border: #374151;
@@ -163,6 +171,7 @@ header p {
 .address input,
 .time input {
   width: 100%;
+  min-height: 44px;
   padding: 10px 44px 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -170,8 +179,13 @@ header p {
 }
 
 /* 44px touch target around a 24px visible circle. */
+.address input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .address input.here {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -256,8 +270,9 @@ header p {
 
 .place-chips-edit {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
   border: none;
   border-radius: 50%;
   background: var(--surface);
@@ -280,21 +295,22 @@ header p {
 .place-chip {
   flex: none;
   max-width: 180px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 40px;
   padding: 0 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 999px;
   background: var(--bg);
   cursor: pointer;
 }
 
 .place-chip[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -371,11 +387,19 @@ button.link:disabled {
 
 .sheet-head .link:first-child {
   justify-self: start;
+  text-align: start;
 }
 
 .sheet-done {
   justify-self: end;
+  text-align: end;
   font-weight: 700;
+}
+
+/* Done, Close, Cancel and Save: the text stays where it was, the tap area grows to 44px. */
+.sheet-head > button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .sheet-rows {
@@ -548,7 +572,7 @@ button.link:disabled {
 }
 
 .swipe-panel-copy .swipe-yes {
-  color: #1a73e8;
+  color: var(--accent-on-light);
 }
 
 .swipe-row[data-confirm="delete"] .swipe-front {
@@ -680,7 +704,7 @@ button.link:disabled {
 }
 
 .icon-more[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .icon-current {
@@ -753,7 +777,16 @@ button.link:disabled {
   font-size: 13px;
   color: var(--muted);
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+/* "Save as Home / Other…": small underlined text, a finger-sized tap area. */
+.save-as button.link {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 4px;
 }
 
 button.link {
@@ -766,14 +799,28 @@ button.link {
 }
 
 .swap {
+  /* A 44px tap area around the 32px circle; the circle's right edge stays in line with the fields. */
+  position: relative;
+  isolation: isolate;
   align-self: flex-end;
-  margin: -6px 0 -14px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  width: 44px;
+  height: 44px;
+  margin: -6px -6px -10px 0;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  width: 32px;
-  height: 32px;
+  background: transparent;
   cursor: pointer;
+}
+
+.swap::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  z-index: -1;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
 }
 
 .time {
@@ -798,6 +845,8 @@ button.link {
 
 .segmented button {
   flex: 1;
+  min-width: 44px;
+  min-height: 40px;
   padding: 8px 4px;
   border: none;
   background: var(--bg);
@@ -813,7 +862,15 @@ button.link {
   color: var(--bg);
 }
 
+/* Inside a clipped group the focus ring goes inward, so it isn't cut off. */
+.segmented button:focus-visible,
+.place-chip:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
 .primary {
+  min-height: 44px;
   padding: 12px;
   border: none;
   border-radius: 8px;
@@ -824,6 +881,54 @@ button.link {
 }
 
 .primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Round secondary buttons (trip actions, questions, Settings). One complete default, so no pill
+   falls back to the browser's own button colours; contexts below change only what differs. */
+.pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pill.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+@media (hover: hover) {
+  .pill:enabled:hover {
+    text-decoration: underline;
+  }
+}
+
+.pill:enabled:active {
+  background: var(--surface);
+}
+
+.pill.primary:enabled:active {
+  background: var(--accent-on-light);
+  border-color: var(--accent-on-light);
+}
+
+.pill:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -893,7 +998,8 @@ button.link {
 
 .mode-s {
   border-radius: 50%;
-  background: #008d4f;
+  /* S-Bahn green, a shade darker so the white S reads as text (5.4:1). */
+  background: #007a44;
 }
 
 .mode-u {
@@ -984,7 +1090,7 @@ button.link {
 }
 
 .live {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
   font-size: 12px;
 }
@@ -1004,7 +1110,7 @@ button.link {
   margin-bottom: -4px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .vs-fastest {
@@ -1012,7 +1118,7 @@ button.link {
   font-weight: 600;
 }
 
-.other-options h3 {
+.other-options h2 {
   margin: 8px 0 0;
   font-size: 13px;
   font-weight: 600;
@@ -1093,6 +1199,7 @@ button.link {
 .leg-tap {
   display: block;
   width: 100%;
+  min-height: 40px;
   padding: 0;
   border: none;
   background: none;
@@ -1119,7 +1226,7 @@ button.link {
   font-size: 14px;
 }
 
-.leg-details h4 {
+.leg-details h3 {
   margin: 8px 0 4px;
   font-size: 14px;
 }
@@ -1146,7 +1253,7 @@ button.link {
 }
 
 .departure-time .late {
-  color: #c5221f;
+  color: var(--late);
 }
 
 .departures li .platform-group {
@@ -1219,7 +1326,7 @@ button.link {
 }
 
 .departures li.cancelled {
-  color: #c5221f;
+  color: var(--late);
 }
 
 /* Temperature and the chance of rain or snow, in the map's top-left corner (bottom-left during a trip). */
@@ -1412,9 +1519,16 @@ footer {
   margin-top: auto;
 }
 
-/* The map's attribution box is always light; don't inherit the dark-mode text colour. */
-.maplibregl-ctrl-attrib {
-  color: #333333;
+/* The map's attribution box is always light; don't inherit the dark-mode text colour. Opaque,
+   so the 12px credits keep 7.6:1 over any tile (MapLibre's own box is half see-through). */
+.maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background-color: #ffffff;
+  color: #4b5563;
+}
+
+.maplibregl-ctrl-attrib a,
+.maplibregl-ctrl-attrib a:hover {
+  color: inherit;
 }
 
 /* Trip mode: the map fills the screen, the instruction card floats on top. */
@@ -1562,6 +1676,8 @@ footer {
 
 .trip-paused-actions button {
   flex: 1;
+  min-width: 44px;
+  min-height: 44px;
   border: none;
   border-radius: 999px;
   font-weight: 700;
@@ -1747,7 +1863,8 @@ footer {
   margin: 0;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgb(255 255 255 / 0.16);
+  /* A light tint: white text keeps 4.7:1 or more on every moment's colour. */
+  background: rgb(255 255 255 / 0.06);
   font-weight: 600;
 }
 
@@ -1844,6 +1961,8 @@ footer {
 }
 
 .trip-actions .exit {
+  min-width: 44px;
+  min-height: 44px;
   border: none;
   border-radius: 999px;
   background: #d93025;
@@ -1851,17 +1970,6 @@ footer {
   font-weight: 700;
   font-size: 16px;
   padding: 10px 18px;
-  cursor: pointer;
-}
-
-.trip-actions .pill {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--fg);
-  font-weight: 600;
-  font-size: 14px;
-  padding: 9px 12px;
   cursor: pointer;
 }
 
@@ -1902,14 +2010,8 @@ footer {
 
 .trip-question-actions .pill {
   flex: 1;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--fg);
-  font-weight: 600;
   font-size: 15px;
   padding: 10px 8px;
-  cursor: pointer;
 }
 
 .trip-question-actions .pill.end {
@@ -1984,14 +2086,33 @@ footer {
 }
 
 .map-toggles button[aria-pressed="true"] {
-  color: #1a73e8;
+  color: var(--accent-on-light);
+  /* Selection doesn't rely on colour alone. */
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .app.trip-mode .map-toggles {
   position: fixed;
   right: 10px;
-  bottom: calc(140px + env(safe-area-inset-bottom));
+  /* Above the trip bar, and above a question when one is open (both measured by TripPanel). */
+  bottom: calc(
+    26px + env(safe-area-inset-bottom) + var(--trip-bar-h, 106px) + 10px + var(--trip-question-space, 0px)
+  );
   margin: 0;
+}
+
+/* Map buttons: 44px squares for a gloved thumb, the same glyphs and separators. */
+.map .maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.map .maplibregl-ctrl-group button:focus:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-on-light);
+  outline-offset: -3px;
 }
 
 /* A station's name on hover or tap (components/station-card.ts). */
@@ -2018,7 +2139,7 @@ footer {
 .station-card-route {
   display: block;
   width: 100%;
-  min-height: 32px;
+  min-height: 44px;
   margin-top: 6px;
   padding: 0 12px;
   border: 0;
@@ -2073,10 +2194,16 @@ footer {
   font-size: 17px;
 }
 
+.station-sheet-name {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .station-sheet-close {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
   background: var(--border);
@@ -2086,7 +2213,7 @@ footer {
 }
 
 .station-sheet .station-card-route {
-  min-height: 40px;
+  min-height: 44px;
   margin-top: 10px;
   font-size: 15px;
 }
@@ -2214,7 +2341,7 @@ footer {
   border: none;
   border-radius: 8px;
   background: var(--surface);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
   cursor: pointer;
 }
@@ -2253,10 +2380,11 @@ footer {
 .history-open {
   flex: none;
   margin-top: 4px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 40px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 999px;
   background: var(--bg);
   color: var(--fg);
   font-weight: 600;
@@ -2272,7 +2400,10 @@ footer {
 }
 
 .settings-open {
-  width: 36px;
+  flex: none;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
   padding: 0;
   display: grid;
   place-items: center;
@@ -2315,6 +2446,7 @@ footer {
 }
 
 .settings-choices button {
+  min-height: 44px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -2365,6 +2497,7 @@ footer {
 }
 
 .settings-toggle {
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2415,20 +2548,8 @@ footer {
 
 .settings-move .pill {
   justify-self: start;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--fg);
-  font-weight: 600;
   font-size: 15px;
-  padding: 9px 14px;
-  cursor: pointer;
-}
-
-.settings-move .pill.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
+  padding-inline: 14px;
 }
 
 /* 16px, or an iPhone zooms the page into the box. */
@@ -2458,7 +2579,7 @@ footer {
 
 .move-open {
   justify-self: start;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -2476,7 +2597,7 @@ footer {
 }
 
 .moved-note a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .moved-note button {
@@ -2558,6 +2679,7 @@ footer {
 .export-trip input {
   width: 22px;
   height: 22px;
+  accent-color: var(--accent);
   margin: 0;
 }
 
@@ -2677,8 +2799,8 @@ footer {
 
 /* One trip: back arrow, map, then its numbers. */
 .history-back {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
   background: var(--surface);
