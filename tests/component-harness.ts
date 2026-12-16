@@ -28,6 +28,9 @@ export function componentHarness(file: string, name: string, mocks: Record<strin
       if (!slots[i] || !equal(slots[i].deps, deps)) slots[i] = { value: make(), deps };
       return slots[i].value;
     },
+    useCallback(callback: (...args: any[]) => any, deps: unknown[]) {
+      return hooks.useMemo(() => callback, deps);
+    },
     useEffect(effect: () => void | (() => void), deps?: unknown[]) {
       const i = cursor++;
       if (slots[i] && equal(slots[i].deps, deps)) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus } from "@/lib/api-client";
 import type { BoardAt, ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
@@ -31,7 +31,8 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
-import { momentTrain, phraseOf, rideKey, SpokenAlerts, type PhraseKind } from "@/lib/spoken-alerts";
+import { momentTrain, phraseOf, rideKey, SpokenAlerts, spokenStationName, type PhraseKind } from "@/lib/spoken-alerts";
+import { onTrainText, sentence, takeTrainText, TripAnnouncer, type Say } from "@/lib/trip-announce";
 import { ticketNote } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
@@ -76,6 +77,7 @@ import {
   PRECISE_FIX_M,
   remainingDistanceM,
   rerouteDue,
+  stepText,
   STATION_LENGTH_M,
   surelyOffM,
   tripMoment,
@@ -320,6 +322,19 @@ export function TripPanel({
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
   const barRef = useRef<HTMLElement>(null);
+  // A question above the bar ("End the trip here?", "Taking a break?") pushes the map buttons up by
+  // its height, so they never sit under it (--trip-question-space in the CSS). React 19 runs the
+  // returned cleanup when the question goes away.
+  const questionRef = useCallback((question: HTMLElement | null) => {
+    if (!question) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--trip-question-space", `${question.offsetHeight + 10}px`));
+    observer.observe(question);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--trip-question-space");
+    };
+  }, []);
   const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination, itinerary, settings });
   latest.current = { onPosition, onReroute, onArrive, onFix, destination, itinerary, settings };
 
@@ -719,6 +734,9 @@ export function TripPanel({
   let orTrain = "";
   // Missed in the station: "You missed the S3 · next: S3 at 15:38".
   let missedNote = "";
+  // What to tell a screen reader about waiting for a train (lib/trip-announce.ts); the other
+  // moments are worked out below the banner, from what it shows.
+  let waitSay: Say | null = null;
   // The arrival of another train than planned, boarded or awaited: the trip's arrival follows it.
   let trainEndMs: number | undefined;
   // Another train than planned, boarded: from when the rider moved off, or from where they are.
@@ -820,12 +838,21 @@ export function TripPanel({
       pulse = minutes <= 1;
       if (next.arrival) trainEndMs = Date.parse(next.arrival);
       if (missedTrain) missedNote = missedText(missedTrain, next);
+      // Another train than planned: no boarding advice, which was worked out for ours.
+      const key = `wait:${next.line}@${next.scheduledTime}:`;
+      const take = missedTrain
+        ? [`You missed the ${missedTrain.lineName ?? "train"}. Take the ${next.line} at ${formatClock(next.time)}.`, next.track && `Platform ${next.track}.`]
+            .filter(Boolean)
+            .join(" ")
+        : takeTrainText(next.line, next.headsign, next.track ?? null, null);
+      waitSay = { key: key + (next.track ?? ""), text: take };
     } else if (missedTrain) {
       // Missed, and no other train to the same station known (yet): not ours again.
       icon = <LineBadge line={train} />;
       big = "Waiting for the next train";
       small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
       missedNote = `You missed the ${train.lineName ?? "train"} at ${formatClock(train.startTime)}`;
+      waitSay = { key: `missed:${trainKey(train)}`, text: `You missed the ${train.lineName ?? "train"}. Waiting for the next train.` };
     } else {
       // Ours, late by the BVG: its live time and arrival.
       const ours = trains.find((t) => isOurTrain(train, t));
@@ -840,6 +867,19 @@ export function TripPanel({
       pulse = minutes <= 1;
       const earlier = gone ? null : earlierTrain(train, trains, now);
       if (earlier) orTrain = orTrainText(earlier, now);
+      // Its scheduled identity, never the live time: a delay is no new instruction. A platform
+      // moved while waiting is said on its own.
+      const key = `wait:${rideKey(trainKey(train), missedOn.get(trainKey(train)))}:`;
+      const advice = train.boardAt ? boardAtText(train.boardAt) : null;
+      const moved = platform?.was ? `Platform changed to ${platform.track}.` : null;
+      const take = [
+        takeTrainText(train.lineName, train.headsign, null, null),
+        moved ?? (platform && `Platform ${platform.track}.`),
+        advice && `${advice}.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      waitSay = { key: key + (platform?.track ?? ""), text: take, ifSeenPrefix: moved ? { prefix: key, text: moved } : undefined };
     }
   } else if (moment.kind === "on-train") {
     const { leg: train, stopsLeft, minutes } = moment;
@@ -987,10 +1027,95 @@ export function TripPanel({
     quietUntilMs: quietUntil,
   });
 
+  // Screen readers (lib/trip-announce.ts): the banner changes with every fix, so it isn't a live
+  // region. A hidden one says a sentence when the instruction itself changes, keyed by the route's
+  // revision, the leg, the step and its phase, or the ride and its moment; never by the distance,
+  // the minutes or the stops left. Independent of Spoken alerts.
+  const revRef = useRef({ route: itinerary, n: 0 });
+  if (revRef.current.route !== itinerary) revRef.current = { route: itinerary, n: revRef.current.n + 1 };
+  const rev = revRef.current.n;
+  const instruction = ((): Say | null => {
+    if (moment.kind === "waiting") return waitSay;
+    if (moment.kind === "on-train") {
+      // No stop in between: the next-station phrase, the same one get off then doesn't repeat.
+      const direct = phraseOf(moment);
+      if (direct) return { key: `train:${ride}:next`, text: direct.text };
+      return { key: `train:${ride}:on`, text: onTrainText(spokenStationName(moment.leg.to.name), moment.stopsLeft) };
+    }
+    if (moment.kind === "get-off") {
+      const said = phraseOf(moment)!;
+      return { key: `train:${ride}:${said.kind}`, text: said.text };
+    }
+    if (!progress) return { key: `nofix:${gpsError ?? ""}`, text: gpsError ?? "Waiting for your location." };
+    if (offRoute) return null;
+    const base = `ride:${rev}:${legIndex}`;
+    const i = progress.nextStepIndex;
+    const step = i === undefined ? undefined : leg.steps?.[i];
+    if (step && progress.distanceToNextStepM !== undefined) {
+      const near = `${base}:${i}:near`;
+      const sign = step.direction === "STAIRS" || step.direction === "ELEVATOR";
+      // Far from the turn, "Continue on …"; once the turn was said, a GPS jump back doesn't undo it.
+      if (progress.distanceToNextStepM > FAR_TURN_M && !sign) {
+        return { key: `${base}:${i}:far`, text: sentence(maneuverOf(track, progress)?.text ?? "Continue"), skipIf: [near] };
+      }
+      const platformAt = step.direction === "ELEVATOR" && nextLeg?.mode === "TRANSIT" ? leg.elevator?.platform : undefined;
+      return { key: near, text: sentence(stepText(step).text) + (platformAt ? ` Platform ${platformAt}.` : "") };
+    }
+    const text = nextLeg ? `${leg.mode === "WALK" ? "Push your bike" : "Ride"} to ${leg.to.name}.` : "Continue to your destination.";
+    return { key: `${base}:end`, text };
+  })();
+  let say = instruction;
+  if (offRoute) {
+    const prefix = `off:${rev}:`;
+    say =
+      reroute.kind === "searching"
+        ? { key: `${prefix}searching:${r.lastAt}`, text: "You’re off the route. Finding a new route.", ifSeenPrefix: { prefix, text: "Finding a new route." } }
+        : { key: `${prefix}idle`, text: "You’re off the route." };
+  } else if (reroute.kind === "searching") {
+    say = { key: `search:${rev}:${r.lastAt}`, text: "Finding a new route." };
+  }
+  if (reroute.kind === "found") {
+    say = instruction
+      ? { key: `found:${rev}`, text: `New route. ${instruction.text}`, also: [instruction.key] }
+      : { key: `found:${rev}`, text: "New route." };
+  } else if (reroute.kind === "failed") {
+    say = { key: `failed:${rev}:${r.lastAt}`, text: r.noneLeft ? "No new routes available today." : "Couldn't find a new route." };
+  }
+  // A cancelled train goes first, and only to its own alert.
+  if (warnCancelled) say = null;
+  const announcerRef = useRef<TripAnnouncer | null>(null);
+  announcerRef.current ??= new TripAnnouncer();
+  const [liveText, setLiveText] = useState("");
+  useEffect(() => {
+    if (endedRef.current) return;
+    const text = announcerRef.current!.next(say, { paused, visible: document.visibilityState === "visible" });
+    if (text) setLiveText(text);
+  }, [say?.key, paused, now]);
+  const cancelledSay =
+    warnCancelled && cancelledTrain
+      ? [
+          `Your ${cancelledTrain.lineName ?? "train"} at ${formatClock(cancelledTrain.startTime)} is cancelled.`,
+          insteadOfCancelled
+            ? [`Take the ${insteadOfCancelled.line} at ${formatClock(insteadOfCancelled.time)}.`, insteadOfCancelled.track && `Platform ${insteadOfCancelled.track}.`]
+                .filter(Boolean)
+                .join(" ")
+            : canReroute && "Tap New route.",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+
   return (
     <>
+      {/* For screen readers only: a sentence per new instruction, and a cancelled train on its own. */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveText}
+      </div>
+      <div className="sr-only" role="alert">
+        {cancelledSay}
+      </div>
       {paused ? (
-        <section className="trip-banner moment-paused" aria-live="polite">
+        <section className="trip-banner moment-paused">
           <div className="trip-instruction">
             <span className="trip-paused-icon">{PAUSE_ICON}</span>
             <div>
@@ -1009,9 +1134,9 @@ export function TripPanel({
           {gpsError && <p className="trip-note warn">{gpsError}</p>}
         </section>
       ) : (
-        <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`} aria-live="polite">
+        <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`}>
           {warnCancelled && cancelledTrain && (
-            <p className="trip-cancelled" role="alert">
+            <p className="trip-cancelled">
               {insteadOfCancelled
                 ? cancelledText(cancelledTrain, insteadOfCancelled)
                 : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
@@ -1089,7 +1214,7 @@ export function TripPanel({
       )}
 
       {confirmEnd ? (
-        <section className="trip-question" role="alertdialog" aria-labelledby="trip-end-title">
+        <section className="trip-question" ref={questionRef} role="alertdialog" aria-labelledby="trip-end-title">
           <p>
             <b id="trip-end-title">End the trip here?</b>
             {positionRef.current
@@ -1115,7 +1240,7 @@ export function TripPanel({
         </section>
       ) : (
         breakReason && (
-          <section className="trip-question" role="alertdialog" aria-labelledby="trip-question-title">
+          <section className="trip-question" ref={questionRef} role="alertdialog" aria-labelledby="trip-question-title">
             <p>
               <b id="trip-question-title">Taking a break?</b> Pause or end this trip
             </p>

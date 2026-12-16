@@ -727,10 +727,12 @@ export function Planner() {
   }
 
   return (
-    <div className={trip ? "app trip-mode" : "app"}>
+    <main className={trip ? "app trip-mode" : "app"}>
+      {/* The page's one h1 during a trip, for heading navigation; never the changing distance. */}
+      {trip && <h1 className="sr-only">Trip</h1>}
       {/* Not rendered during a trip, so no text field is left with typing for the phone to undo. */}
       {!trip && (
-        <aside className="panel">
+        <div className="panel">
           <header className="panel-head">
             <div>
               <h1>Velobahn</h1>
@@ -821,6 +823,7 @@ export function Planner() {
             )}
             {itineraries.length > 0 && (
               <>
+                <h2 className="sr-only">Routes</h2>
                 {itineraries.some((it) => it.profiles) && (
                   <div className="show-first">
                     <span className="muted small" id="show-first-label">
@@ -951,7 +954,7 @@ export function Planner() {
               }}
             />
           )}
-        </aside>
+        </div>
       )}
 
       <RouteMap
@@ -1032,6 +1035,6 @@ export function Planner() {
           onElevatorsOut={setOutOnTrip}
         />
       )}
-    </div>
+    </main>
   );
 }
