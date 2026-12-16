@@ -105,6 +105,7 @@ stateDiagram-v2
 - **Pause** (`lib/trip-pause.ts`): nothing counts while paused, neither distance nor time nor trains. The trip asks "Taking a break?" when the rider stands still for a while; it never ends a trip by itself, except on arrival.
 - **On the way**: the BVG board is checked on Start and near each station for a cancelled train. In the Required and Preferred elevator modes, the stations ahead are checked against FaSta at boarding and every 5 minutes. A problem shows a banner and "New route"; the app never re-routes by itself.
 - **Spoken alerts** (`lib/spoken-alerts.ts`): "Get off at the next station, X." and "Get off now, X.", once per ride. Nothing is said while paused or hidden, and a phrase more than 60 s late is dropped.
+- **Screen readers** (`lib/trip-announce.ts`): the banner changes with every fix, so it is not a live region. A hidden one says a sentence when the instruction changes ("Turn right onto X.", "Take the S7 towards Y. Platform 3. Board at the back.", "Trip paused."), keyed by the route, leg, step and phase or by the ride and its moment, never by the distance. A cancelled train has its own alert. It works with Spoken alerts off.
 - **The position arrow** (`lib/rider-position.ts`): it snaps to the route with hysteresis and ignores moves smaller than the fix's accuracy while slow. A light smoothing and a steadier heading keep it from trembling.
 
 ## Data builds
