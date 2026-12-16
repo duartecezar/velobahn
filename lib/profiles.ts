@@ -206,9 +206,7 @@ export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arri
   const sooner = (a: Itinerary, b: Itinerary) => {
     const timing = laterSec(a, b, arriveBy) || a.durationSec - b.durationSec || a.transfers - b.transfers;
     // Exact ties must not depend on the order the searches returned their options.
-    const aKey = optionKey(a);
-    const bKey = optionKey(b);
-    return timing || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0);
+    return timing || optionOrder(a, b);
   };
   const earliest = [...usable].sort(sooner)[0];
   if (!earliest) return { itineraries: found, profiled: 0 };

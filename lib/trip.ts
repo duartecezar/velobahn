@@ -381,28 +381,22 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
 
   // With a fresh fix, where the train is decides, so an earlier or later train counts right; otherwise the timetable.
   const stops = leg.stops ?? [];
-  const stopMs = (i: number) => Date.parse(stops[i].departure ?? stops[i].arrival ?? "");
-  const passed = along
-    ? current.stopAlongM.filter((m) => m < along.alongM - PAST_STOP_M).length
-    : trainEndMs === undefined
-      ? stops.filter((_, i) => stopMs(i) <= nowMs).length
-      : 0;
-  // Another train's intermediate stop times are unknown; only position can count its stops.
-  const stopsKnown = stops.length > 0 && (along !== null || trainEndMs === undefined);
   const arrivalMs = trainEndMs ?? trainArrivalMs(track, index, progress, nowMs, gps);
   // Getting off, only where a firm fix puts the rider: past the last stop before the station, or,
   // with no stop list, near it by where the train is. Never by the timetable alone.
   const located = along !== null && gps.firm === true;
+  let stopsLeft: number | null = null;
   if (located) {
+    if (stops.length) stopsLeft = 1 + current.stopAlongM.filter((m) => m >= along.alongM - PAST_STOP_M).length;
     const remainingM = current.lengthM - along.alongM;
-    const between = stopsKnown ? passed >= stops.length : remainingM <= GET_OFF_WITHIN_M || nowMs >= arrivalMs - GET_OFF_BEFORE_MS;
+    const between = stopsLeft !== null ? stopsLeft === 1 : remainingM <= GET_OFF_WITHIN_M || nowMs >= arrivalMs - GET_OFF_BEFORE_MS;
     if (between) return { kind: "get-off", leg, here: remainingM <= STATION_LENGTH_M / 2 };
   }
   return {
     kind: "on-train",
     leg,
     // Counted only where a firm fix puts the train: by the timetable, a later train is told the wrong stop (roadmap, 2026-12-16).
-    stopsLeft: stopsKnown && located ? stops.length - passed + 1 : null,
+    stopsLeft,
     minutes: Math.max(1, Math.ceil((arrivalMs - nowMs) / 60_000)),
     arrivalMs,
     located,
