@@ -35,7 +35,7 @@ function tailFrom(it: Itinerary, train: Leg): Leg[] {
  * The option staying on its last train to a later stop, when `pool` has that train going on and a
  * ride from there, worth it as LATER_STOP_* say: the one riding least, then arriving first. Null if none.
  */
-function laterStop(it: Itinerary, pool: Itinerary[]): { option: Itinerary; laterSec: number } | null {
+function laterStop(it: Itinerary, pool: Itinerary[], deadlineMs: number): { option: Itinerary; laterSec: number } | null {
   const at = lastTrainIndex(it);
   if (at === -1) return null;
   const train = it.legs[at];
@@ -65,7 +65,7 @@ function laterStop(it: Itinerary, pool: Itinerary[]): { option: Itinerary; later
       ),
   );
   const best = candidates
-    .filter((c) => c.laterSec <= LATER_STOP_ADDED_SEC && c.savesSec >= LATER_STOP_SAVES_SEC && c.savesSec >= c.laterSec)
+    .filter((c) => ms(c.after.at(-1)!.endTime) <= deadlineMs && c.laterSec <= LATER_STOP_ADDED_SEC && c.savesSec >= LATER_STOP_SAVES_SEC && c.savesSec >= c.laterSec)
     .sort((a, b) => riding(a.after) - riding(b.after) || a.laterSec - b.laterSec)[0];
   if (!best) return null;
   const legs = [...it.legs.slice(0, at), best.further, ...best.after];
@@ -80,9 +80,9 @@ function laterStop(it: Itinerary, pool: Itinerary[]): { option: Itinerary; later
  * most 5 min later and rides at least as much less. Only the last train: changes stay as they were.
  * Never a second copy of an option already in `options`: replaced, the earlier stop simply goes.
  */
-export function withLaterStops(options: Itinerary[], pool: Itinerary[]): Itinerary[] {
+export function withLaterStops(options: Itinerary[], pool: Itinerary[], deadlineMs = Infinity): Itinerary[] {
   return options.flatMap((it) => {
-    const later = laterStop(it, pool);
+    const later = laterStop(it, pool, deadlineMs);
     if (!later) return [it];
     // Only this list: a copy in the other search's list is folded when ranked, keeping this one.
     const known = options.some((o) => !o.legs.some((l) => l.cancelled) && sameOption(o, later.option));

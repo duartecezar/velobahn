@@ -113,3 +113,9 @@ test("a cancelled extension cannot replace the only running train", () => {
   const cancelled = { ...sameTrainOn, legs: sameTrainOn.legs.map(l => l.lineName === "S8" ? { ...l, cancelled: true } : l) };
   assert.deepEqual(withLaterStops([early], [cancelled, s9]), [early]);
 });
+
+test("staying on must meet the requested arrival deadline", () => {
+  const further = { ...sameTrainOn, legs: sameTrainOn.legs.map(l => l.lineName === "S8" ? { ...l, endTime: iso(13) } : l) };
+  assert.deepEqual(withLaterStops([early], [further, s9], Date.parse(iso(19))), [early]);
+  assert.equal(withLaterStops([early], [further, s9], Date.parse(iso(20)))[0].endTime, iso(20));
+});
