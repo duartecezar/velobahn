@@ -3,7 +3,8 @@
   color-scheme: light dark;
   --bg: #ffffff;
   --fg: #111827;
-  --muted: #6b7280;
+  /* 4.7:1 on --surface too (expanded train details, active suggestions). */
+  --muted: #676e7c;
   --border: #d1d5db;
   --surface: #f3f4f6;
   /* Blue fills with white text (4.5:1). Blue TEXT uses --accent-text, which passes on every surface. */
@@ -178,6 +179,11 @@ header p {
 }
 
 /* 44px touch target around a 24px visible circle. */
+.address input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .address input.here {
   color: var(--accent-text);
   font-weight: 600;
@@ -1193,6 +1199,7 @@ button.link {
 .leg-tap {
   display: block;
   width: 100%;
+  min-height: 40px;
   padding: 0;
   border: none;
   background: none;
@@ -1246,7 +1253,7 @@ button.link {
 }
 
 .departure-time .late {
-  color: #c5221f;
+  color: var(--late);
 }
 
 .departures li .platform-group {
@@ -1319,7 +1326,7 @@ button.link {
 }
 
 .departures li.cancelled {
-  color: #c5221f;
+  color: var(--late);
 }
 
 /* Temperature and the chance of rain or snow, in the map's top-left corner (bottom-left during a trip). */
@@ -1856,7 +1863,8 @@ footer {
   margin: 0;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgb(255 255 255 / 0.16);
+  /* A light tint: white text keeps 4.7:1 or more on every moment's colour. */
+  background: rgb(255 255 255 / 0.06);
   font-weight: 600;
 }
 

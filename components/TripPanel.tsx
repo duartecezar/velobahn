@@ -1085,11 +1085,12 @@ export function TripPanel({
   if (warnCancelled) say = null;
   const announcerRef = useRef<TripAnnouncer | null>(null);
   announcerRef.current ??= new TripAnnouncer();
-  const [liveText, setLiveText] = useState("");
+  // Numbered, so a sentence equal to the last one ("Turn right." twice) is a new node and said again.
+  const [live, setLive] = useState({ text: "", n: 0 });
   useEffect(() => {
     if (endedRef.current) return;
     const text = announcerRef.current!.next(say, { paused, visible: document.visibilityState === "visible" });
-    if (text) setLiveText(text);
+    if (text) setLive((last) => ({ text, n: last.n + 1 }));
   }, [say?.key, paused, now]);
   const cancelledSay =
     warnCancelled && cancelledTrain
@@ -1109,7 +1110,7 @@ export function TripPanel({
     <>
       {/* For screen readers only: a sentence per new instruction, and a cancelled train on its own. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {liveText}
+        {live.text && <span key={live.n}>{live.text}</span>}
       </div>
       <div className="sr-only" role="alert">
         {cancelledSay}
