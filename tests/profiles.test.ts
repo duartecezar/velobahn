@@ -450,9 +450,97 @@ test("short-hop filtering keeps the usable replacement from the Least cycling se
   }
 });
 
-test("a short hop is under 2 km of train, or 3 stops or fewer; what the feed doesn't say isn't short", () => {
+/** A leg between two made-up points (`[lat, lon]`), `km` long when given, passing `passed` stops. */
+function placed(
+  mode: Leg["mode"],
+  startMin: number,
+  endMin: number,
+  from: [number, number],
+  to: [number, number],
+  extra: Partial<Leg> = {},
+): Leg {
+  return {
+    ...leg(mode, startMin, endMin),
+    from: { name: `${from}`, lat: from[0], lon: from[1] },
+    to: { name: `${to}`, lat: to[0], lon: to[1] },
+    ...extra,
+  };
+}
+const trip = (legs: Leg[], transfers = 0): Itinerary => {
+  const start = legs[0].startTime;
+  const end = legs.at(-1)!.endTime;
+  return { startTime: start, endTime: end, durationSec: (Date.parse(end) - Date.parse(start)) / 1000, transfers, legs };
+};
+// Made-up points: a tram stop, the S-Bahn platform 160 m from it, a tram stop 450 m on.
+const TRAM_STOP: [number, number] = [52.4, 13.3];
+const PLATFORM: [number, number] = [52.4012, 13.3015];
+const NEXT_TRAM_STOP: [number, number] = [52.4035, 13.305];
+const HOME: [number, number] = [52.39, 13.29];
+const FAR: [number, number] = [52.5, 13.45];
+
+test("a tram for one stop to a train the rider could ride to in time is a short hop (owner, 2026-12-04)", () => {
+  // Ride 4 min (1 km) to the tram stop, the tram one stop, push back 2 min to the platform, then 20 min of S-Bahn.
+  const tramHop = trip(
+    [
+      placed("BIKE", 0, 4, HOME, TRAM_STOP, { distanceM: 1000 }),
+      placed("TRANSIT", 6, 8, TRAM_STOP, NEXT_TRAM_STOP, { lineName: "67", transitMode: "TRAM", stops: [], distanceM: 450 }),
+      placed("WALK", 8, 10, NEXT_TRAM_STOP, PLATFORM),
+      placed("TRANSIT", 12, 32, PLATFORM, FAR, { lineName: "S46", transitMode: "SUBURBAN", stops: Array(9).fill(place("Stop")), distanceM: 14_000 }),
+      placed("BIKE", 32, 35, FAR, FAR, { distanceM: 700 }),
+    ],
+    1,
+  );
+  assert.equal(isShortHop(tramHop), true);
+  // The same S46 reached by bike, arriving at the same time: only that one is offered.
+  const ridden = trip([
+    placed("BIKE", 0, 10, HOME, PLATFORM, { distanceM: 2400 }),
+    placed("TRANSIT", 12, 32, PLATFORM, FAR, { lineName: "S46", transitMode: "SUBURBAN", stops: Array(9).fill(place("Stop")), distanceM: 14_000 }),
+    placed("BIKE", 32, 35, FAR, FAR, { distanceM: 700 }),
+  ]);
+  const ranked = rankProfiles([ridden], [tramHop], false);
+  assert.deepEqual(
+    ranked.itineraries.map((it) => it.legs.filter((l) => l.mode === "TRANSIT").map((l) => l.lineName).join(">")),
+    ["S46"],
+  );
+});
+
+test("a tram or bus of 1–3 stops stays when riding there would take longer (owner, 2026-12-16)", () => {
+  // Three stops of tram, 3 km in 5 min, to the S-Bahn: riding 3 km takes about 15 min.
+  const far: [number, number] = [52.427, 13.3];
+  const tram = trip(
+    [
+      placed("BIKE", 0, 2, HOME, far, { distanceM: 400 }),
+      placed("TRANSIT", 3, 8, far, NEXT_TRAM_STOP, { lineName: "M17", transitMode: "TRAM", stops: Array(2).fill(place("Stop")), distanceM: 3000 }),
+      placed("WALK", 8, 10, NEXT_TRAM_STOP, PLATFORM),
+      placed("TRANSIT", 12, 32, PLATFORM, FAR, { lineName: "S46", transitMode: "SUBURBAN", stops: Array(9).fill(place("Stop")), distanceM: 14_000 }),
+    ],
+    1,
+  );
+  assert.equal(isShortHop(tram), false);
+  // The last train two stops of bus, 600 m in 4 min after a 3 min wait: riding 600 m takes about 3 min.
+  const bus = trip([
+    placed("BIKE", 0, 10, HOME, PLATFORM, { distanceM: 2400 }),
+    placed("TRANSIT", 12, 30, PLATFORM, TRAM_STOP, { lineName: "S9", transitMode: "SUBURBAN", stops: Array(6).fill(place("Stop")), distanceM: 12_000 }),
+    placed("TRANSIT", 33, 37, TRAM_STOP, NEXT_TRAM_STOP, { lineName: "165", transitMode: "BUS", stops: [place("Stop")], distanceM: 600 }),
+    placed("BIKE", 37, 39, NEXT_TRAM_STOP, FAR, { distanceM: 500 }),
+  ]);
+  assert.equal(isShortHop(bus), true);
+});
+
+test("three stops of S-Bahn over 5.6 km are no short hop: they stay under a ride all the way 3 min later (owner, 2026-12-16)", () => {
+  // As the owner saw it: ride 5 min, the S85 three stops (5.6 km) in 9 min, ride 6 min; the ride all the way 3 min later.
+  const s85 = hop(on(option(0, 5, "S85", 9, 6), "SUBURBAN"), 5.6, 2);
+  const ride = option(0, 23, null);
+  assert.equal(isShortHop(s85), false);
+  const ranked = rankProfiles([s85, ride], null, false);
+  assert.equal(ranked.itineraries[0].legs[1].lineName, "S85");
+  assert.equal(ranked.itineraries.length, 2);
+});
+
+test("a short hop is under 2 km of train, or a train of 3 stops or fewer riding beats; what the feed doesn't say isn't short", () => {
   assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 1.3, 5)), true);
-  assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 4, 2)), true);
+  // 4 km over three stops in 3 min: riding takes far longer, so not a hop.
+  assert.equal(isShortHop(hop(option(0, 2, "67", 3, 2), 4, 2)), false);
   assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), 5, 3)), false);
   assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), 2, null)), false);
   assert.equal(isShortHop(hop(option(0, 2, "S9", 6, 2), null, null)), false);

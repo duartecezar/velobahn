@@ -4,8 +4,8 @@
 // and from the trains (lib/server/transitous.ts), because one search doesn't always find it.
 // This file is the part without network: picking the three, and saying how each differs.
 
-import type { Itinerary, PlanResponse } from "./contract";
-import { cumulativeDistances } from "./geo";
+import type { Itinerary, Leg, PlanResponse } from "./contract";
+import { cumulativeDistances, distanceM } from "./geo";
 
 export type Profile = "fastest" | "least" | "most";
 
@@ -29,7 +29,7 @@ export const FASTEST_TIE_SEC = 2 * 60;
 export const TRAINS_UNDER_BIKE = 3;
 /** Other train options may arrive at most this much later than the fastest ride all the way. */
 export const TRAINS_UNDER_BIKE_LATER_SEC = 20 * 60;
-/** A short hop: trains covering under 2 km, or 3 stops or fewer, in all (owner, 2026-11-28). */
+/** A short hop: trains covering under 2 km in all (owner, 2026-11-28), or one of 3 stops or fewer that riding does as fast (2026-12-16). */
 export const SHORT_HOP_M = 2000;
 export const SHORT_HOP_STOPS = 3;
 /** A short hop goes when another option, not a short hop, arrives at most this much after it. */
@@ -52,18 +52,55 @@ export function cyclingSec(it: Itinerary): number {
 
 const hasTransit = (it: Itinerary) => it.legs.some((l) => l.mode === "TRANSIT");
 
+/** Riding between two stops is reckoned this much longer than the straight line. */
+export const RIDE_DETOUR = 1.3;
+/** Pushing from the street to a platform, when a ride replaces a hop to the next train. */
+export const TO_PLATFORM_SEC = 2 * 60;
+/** The speed when an option's bike legs don't say theirs: 13.3 km/h (lib/settings.ts). */
+const FALLBACK_MPS = 13.3 / 3.6;
+
+const legLengthM = (l: Leg): number | null =>
+  l.distanceM ?? ((l.geometry?.length ?? 0) >= 2 ? cumulativeDistances(l.geometry).at(-1)! : null);
+
+/** The option's own riding speed, from its bike legs; 13.3 km/h when they don't say. */
+function rideMps(it: Itinerary): number {
+  const bikes = it.legs.filter((l) => l.mode === "BIKE" && l.durationSec > 0);
+  const metres = bikes.reduce((sum, l) => sum + (l.distanceM ?? 0), 0);
+  const seconds = bikes.reduce((sum, l) => sum + l.durationSec, 0);
+  return bikes.length > 0 && bikes.every((l) => l.distanceM) ? metres / seconds : FALLBACK_MPS;
+}
+
 /**
- * Whether the trains of an option are a short hop: under 2 km, or 3 stops or fewer, all together.
- * What the feed doesn't say (no line drawn, no stops listed) doesn't make a hop short.
+ * Whether train leg `i` is 3 stops or fewer that riding does as fast (owner, 2026-12-04 and 12-16):
+ * from where the rider reaches its stop, riding to the next train's stop (and pushing to its
+ * platform) before that train leaves, or, when it is the last train, riding its length by the time
+ * it arrives. Each train goes one stop further than the stops it passes; unlisted stops never count.
+ */
+function needlessHop(it: Itinerary, i: number, mps: number): boolean {
+  const hop = it.legs[i];
+  if (hop.mode !== "TRANSIT" || !hop.stops || hop.stops.length + 1 > SHORT_HOP_STOPS) return false;
+  const reached = Date.parse(i > 0 ? it.legs[i - 1].endTime : it.startTime);
+  const next = it.legs.slice(i + 1).find((l) => l.mode === "TRANSIT");
+  if (next) {
+    const metres = distanceM([hop.from.lon, hop.from.lat], [next.from.lon, next.from.lat]) * RIDE_DETOUR;
+    return metres / mps + TO_PLATFORM_SEC <= (Date.parse(next.startTime) - reached) / 1000;
+  }
+  const metres = legLengthM(hop);
+  return metres !== null && metres / mps <= (Date.parse(hop.endTime) - reached) / 1000;
+}
+
+/**
+ * Whether the trains of an option are a short hop: under 2 km all together, or one train of 3 stops
+ * or fewer that riding does as fast (needlessHop). What the feed doesn't say (no line drawn, no stops
+ * listed) doesn't make a hop short.
  */
 export function isShortHop(it: Itinerary): boolean {
   const trains = it.legs.filter((l) => l.mode === "TRANSIT");
   if (trains.length === 0) return false;
-  const lengths = trains.map((l) => l.distanceM ?? ((l.geometry?.length ?? 0) >= 2 ? cumulativeDistances(l.geometry).at(-1)! : null));
+  const lengths = trains.map(legLengthM);
   const short = lengths.every((m) => m !== null) && lengths.reduce((sum: number, m) => sum + m!, 0) < SHORT_HOP_M;
-  // Each train goes one stop further than the stops it passes.
-  const stops = trains.every((l) => l.stops) && trains.reduce((sum, l) => sum + l.stops!.length + 1, 0) <= SHORT_HOP_STOPS;
-  return short || stops;
+  const mps = rideMps(it);
+  return short || it.legs.some((_, i) => needlessHop(it, i, mps));
 }
 
 /**
