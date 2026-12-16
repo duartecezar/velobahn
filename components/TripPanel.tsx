@@ -34,7 +34,7 @@ import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
 import { nextStationAhead, otherTrainText, stayedOnText, TRAIN_MPS } from "@/lib/stayed-on";
 import { momentTrain, phraseOf, rideKey, SpokenAlerts, spokenStationName, type PhraseKind } from "@/lib/spoken-alerts";
 import { onTrainText, sentence, takeTrainText, TripAnnouncer, type Say } from "@/lib/trip-announce";
-import { ticketNote } from "@/lib/bike-ticket";
+import { ticketNote, ticketOnRoute } from "@/lib/bike-ticket";
 import { trainCheckDue, trainKey, type TrainCheck } from "@/lib/train-status";
 import {
   cancelledText,
@@ -323,7 +323,7 @@ export function TripPanel({
   const [missedOn, setMissedOn] = useState<ReadonlyMap<string, number>>(new Map());
   const progressRef = useRef<Progress | null>(null);
   // The train types the rider leaves out, and their bike ticket, as when the trip began.
-  const { avoid, ticket } = settings;
+  const { avoid } = settings;
   // The note about a long way round a station: once per leg, as the leg begins (off the train).
   const [detourNote, setDetourNote] = useState<{ text: string; untilMs: number } | null>(null);
   const detourShownRef = useRef(new Set<string>());
@@ -1062,7 +1062,8 @@ export function TripPanel({
   const canReroute = reroute.kind !== "searching" && !r.noneLeft;
   // Early or late against the arrival planned at Start, whatever new routes came since.
   const delta = !paused && arrival ? arrivalDelta(arrival.atMs, clock.plannedArrivalMs ?? Date.parse(itinerary.endTime)) : null;
-  const ticketAtStart = ticketNote(itinerary, ticket);
+  // An ended ticket counts as none; one ending before the trip says so (lib/bike-ticket.ts).
+  const ticketAtStart = ticketNote(itinerary, ticketOnRoute(settings, clock.startedAt), settings.ticketTo);
   // Stairs on the route, in Required (the best there was) or Preferred: said once at Start, as the ticket.
   const stairsAtStart = elevatorLines(itinerary, settings.elevators).filter((l) => l.level !== "note");
   const breakReason = breakQuestion({
