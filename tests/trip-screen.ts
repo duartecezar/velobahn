@@ -2,9 +2,10 @@
 // handlers and effects (tests/component-harness.ts), the BVG answering with a given list of trains.
 import type { TestContext } from "node:test";
 import { ApiRequestError } from "../lib/api-client";
-import type { ElevatorOut, Itinerary, OtherTrain, Place, StationCheck, StationLeg } from "../lib/contract";
+import type { ElevatorOut, Itinerary, OtherTrain, Place, PlanRequest, StationCheck, StationLeg } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
+import type { Station } from "../lib/stayed-on";
 import { componentHarness } from "./component-harness";
 
 export function tripScreen(
@@ -18,6 +19,10 @@ export function tripScreen(
     settings?: Settings;
     /** Our server's elevator check (DB FaSta); none by default, as without keys. */
     elevatorStatus?: (legs: StationLeg[]) => Promise<StationCheck[] | null>;
+    /** The S-Bahn and U-Bahn stations (public/transit-berlin.json); none by default. */
+    stations?: Station[];
+    /** Each new route asked for; the answer never comes. */
+    onPlan?: (req: PlanRequest) => void;
   },
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
@@ -50,7 +55,11 @@ export function tripScreen(
   const host = componentHarness("TripPanel", "TripPanel", {
     "@/lib/api-client": {
       ApiRequestError,
-      plan: () => new Promise(() => {}),
+      plan: (req: PlanRequest) => {
+        o.onPlan?.(req);
+        return new Promise(() => {});
+      },
+      transitStations: () => Promise.resolve(o.stations ?? []),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
       trainStatus: () => Promise.resolve({ status: "running" }),
       elevatorStatus: (legs: StationLeg[], signal?: AbortSignal) => {

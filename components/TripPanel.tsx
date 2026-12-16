@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus } from "@/lib/api-client";
+import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus, transitStations } from "@/lib/api-client";
 import type { BoardAt, ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
 import { distanceM, type LonLat } from "@/lib/geo";
@@ -31,6 +31,7 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
+import { nextStationAhead, stayedOnText, TRAIN_MPS } from "@/lib/stayed-on";
 import { momentTrain, phraseOf, rideKey, SpokenAlerts, spokenStationName, type PhraseKind } from "@/lib/spoken-alerts";
 import { onTrainText, sentence, takeTrainText, TripAnnouncer, type Say } from "@/lib/trip-announce";
 import { ticketNote } from "@/lib/bike-ticket";
@@ -83,6 +84,7 @@ import {
   rerouteDue,
   type Reroutes,
   STATION_LENGTH_M,
+  stayedOn,
   stepText,
   surelyOffM,
   type Track,
@@ -273,6 +275,10 @@ export function TripPanel({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [reroute, setReroute] = useState<RerouteState>({ kind: "idle" });
+  // "You stayed on: new route from X", while that new route is sought and just after (lib/stayed-on.ts).
+  const [stayedOnNote, setStayedOnNote] = useState<string | null>(null);
+  // The trains the rider was found staying on, by trainKey: one new route each.
+  const stayedOnRef = useRef(new Set<string>());
   const compass = useCompass();
 
   // Refs, so the GPS watch keeps running when a new route arrives.
@@ -415,10 +421,19 @@ export function TripPanel({
     return () => clearInterval(id);
   }, []);
 
-  /** `asked`: the rider tapped New route. */
-  async function findNewRoute(asked = false) {
+  /** The rider stayed on past `train`'s station: a new route from the next station, for when the train reaches it. */
+  async function rerouteFromNextStation(train: Leg, at: LonLat) {
+    const next = nextStationAhead(await transitStations(), [train.to.lon, train.to.lat], at);
+    if (endedRef.current || pausedRef.current) return;
+    setStayedOnNote(stayedOnText(next?.name ?? null));
+    const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
+    await findNewRouteRef.current(true, origin);
+  }
+
+  /** `asked`: the rider tapped New route (or stayed on). `origin`: from there and then, instead of here and now. */
+  async function findNewRoute(asked = false, origin?: { from: LonLat; timeMs: number }) {
     const r = reroutesRef.current;
-    const from = positionRef.current;
+    const from = origin?.from ?? positionRef.current;
     if (pausedRef.current || endedRef.current || !from || !mayReroute(r, Date.now(), asked)) return;
     const controller = new AbortController();
     rerouteAbortRef.current = controller;
@@ -433,6 +448,7 @@ export function TripPanel({
         {
           from: { lat: from[1], lon: from[0] },
           to: { lat: to.lat, lon: to.lon },
+          ...(origin ? { time: new Date(origin.timeMs).toISOString() } : {}),
           ...(bikeOnly ? { bikeOnly } : {}),
           // As the search was: the rider's speed and train types (lib/settings.ts).
           speedKmh: settings.speedKmh,
@@ -560,6 +576,16 @@ export function TripPanel({
         // A delayed GPS callback is not a new observation at the boarding station (lib/trip.ts, fixTimeMs).
         lastFixRef.current = { atMs: fixTimeMs(pos.timestamp, Date.now()), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p, position: raw });
+        // Still on the train well past the station to get off at: a new route from the next station (owner, 2026-12-04).
+        const stayed = isPaused ? null : stayedOn(current, p, raw, gpsOf(lastFixRef.current, Date.now()));
+        if (stayed !== null) {
+          const train = current.legs[stayed].leg;
+          const key = trainKey(train);
+          if (!stayedOnRef.current.has(key)) {
+            stayedOnRef.current.add(key);
+            void rerouteFromNextStation(train, raw);
+          }
+        }
         setNow(Date.now());
         setGpsError(null);
         // Paused, the way moved isn't ridden.
@@ -696,7 +722,10 @@ export function TripPanel({
   // Clear the "new route" note after a while.
   useEffect(() => {
     if (reroute.kind !== "found" && reroute.kind !== "failed") return;
-    const id = setTimeout(() => setReroute({ kind: "idle" }), 6000);
+    const id = setTimeout(() => {
+      setReroute({ kind: "idle" });
+      setStayedOnNote(null);
+    }, 6000);
     return () => clearTimeout(id);
   }, [reroute]);
 
@@ -1070,12 +1099,13 @@ export function TripPanel({
         ? { key: `${prefix}searching:${r.lastAt}`, text: "You’re off the route. Finding a new route.", ifSeenPrefix: { prefix, text: "Finding a new route." } }
         : { key: `${prefix}idle`, text: "You’re off the route." };
   } else if (reroute.kind === "searching") {
-    say = { key: `search:${rev}:${r.lastAt}`, text: "Finding a new route." };
+    say = { key: `search:${rev}:${r.lastAt}`, text: stayedOnNote ? sentence(stayedOnNote) : "Finding a new route." };
   }
   if (reroute.kind === "found") {
+    const news = stayedOnNote ? sentence(stayedOnNote) : "New route.";
     say = instruction
-      ? { key: `found:${rev}`, text: `New route. ${instruction.text}`, also: [instruction.key] }
-      : { key: `found:${rev}`, text: "New route." };
+      ? { key: `found:${rev}`, text: `${news} ${instruction.text}`, also: [instruction.key] }
+      : { key: `found:${rev}`, text: news };
   } else if (reroute.kind === "failed") {
     say = { key: `failed:${rev}:${r.lastAt}`, text: r.noneLeft ? "No new routes available today." : "Couldn't find a new route." };
   }
@@ -1184,8 +1214,8 @@ export function TripPanel({
               </p>
             ))}
           {/* Off the route, the banner itself says what is happening. */}
-          {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
-          {reroute.kind === "found" && <p className="trip-note">New route</p>}
+          {reroute.kind === "searching" && !offRoute && <p className="trip-note">{stayedOnNote ?? "Finding a new route from here…"}</p>}
+          {reroute.kind === "found" && <p className="trip-note">{stayedOnNote ?? "New route"}</p>}
           {reroute.kind === "failed" && !offRoute && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
           {missed && reroute.kind === "idle" && (
             <p className="trip-note warn">

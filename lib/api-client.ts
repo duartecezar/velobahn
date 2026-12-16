@@ -29,6 +29,7 @@ import {
   type StationLeg,
 } from "./contract";
 import { mockGeocode, mockPlan } from "./mock";
+import { stationsOf, type Station } from "./stayed-on";
 import { OTHER_TRAINS_FROM_MS, otherTrainsAsker, wantsOtherTrains } from "./other-trains";
 import { bvgProduct, type TrainCheck } from "./train-status";
 
@@ -91,6 +92,20 @@ export async function reverseGeocode(at: LatLon): Promise<string | null> {
   if (USE_MOCK) return null;
   const res = await timedJson<Partial<ReverseGeocodeResponse>>(`/api/reverse-geocode?at=${formatLatLon(at)}`, REVERSE_GEOCODE_WAIT_MS);
   return typeof res?.address === "string" && res.address.length > 0 && res.address.length <= 200 ? res.address : null;
+}
+
+let stations: Promise<Station[]> | null = null;
+
+/** The S-Bahn and U-Bahn stations the map draws (public/transit-berlin.json), loaded once; none on trouble. */
+export function transitStations(): Promise<Station[]> {
+  stations ??= fetch("/transit-berlin.json")
+    .then((res) => (res.ok ? res.json() : null))
+    .then(stationsOf)
+    .catch(() => {
+      stations = null;
+      return [];
+    });
+  return stations;
 }
 
 export async function plan(req: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
