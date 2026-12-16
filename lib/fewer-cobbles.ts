@@ -22,11 +22,8 @@ const MUCH_FEWER_M = 300;
 /** A leg with this much of rough ways is worth a way round, which needs this much fewer. */
 export const ROUGH_ASK_FROM_M = 50;
 const ROUGH_FEWER_M = 50;
-/**
- * The card's words for a way round rough ways. A placeholder until design confirms the wording
- * (roadmap, 2026-12-16): change it here only.
- */
-export const ROUGH_ROUND_NOTE = "Avoids dirt paths";
+/** The card's words for a way round rough ways (design, 2026-12-16); any later wording changes here only. */
+export const ROUGH_ROUND_NOTE = "Avoids dirt tracks";
 /** The way round may cost 5 minutes, or a quarter of the leg's time when that is more. */
 const EXTRA_MIN_SEC = 5 * 60;
 const EXTRA_SHARE = 0.25;

@@ -96,7 +96,8 @@ test("a way round the rough ways: at most half of them and 50 m fewer, in time, 
   const option = withFewerCobbles(ride, 0, PAVED, T)!;
   assert.deepEqual(option.fewerCobbles, { extraSec: 60, rough: true });
   assert.equal(option.legs[0].roughM, undefined);
-  assert.equal(roundNote(option)!, "Avoids dirt paths · +1 min");
+  assert.equal(roundNote(option)!, "Avoids dirt tracks · +1 min");
+  assert.equal(roundNote({ ...option, fewerCobbles: { extraSec: 0, rough: true } }), "Avoids dirt tracks · same time");
   // Not half, or under 50 m fewer: no option.
   assert.equal(withFewerCobbles(ride, 0, { ...PAVED, roughM: 70 }, T), null);
   assert.equal(withFewerCobbles(itinerary([leg("BIKE", 0, 6, { roughM: 60 })]), 0, { ...PAVED, roughM: 20 }, T), null);
