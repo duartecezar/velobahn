@@ -24,12 +24,14 @@ import { distanceM, withoutBacktracks, withoutStopJogs, type LonLat } from "@/li
 import { USER_AGENT } from "@/lib/server/app";
 import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
+import { legRoughM } from "@/lib/server/rough-ways";
 import { decodePolyline } from "@/lib/server/polyline";
 import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 import { routeWithElevators } from "@/lib/server/elevators";
 import { elevatorStates } from "@/lib/server/fasta";
 import { routeWithFareZone } from "@/lib/server/fare-zones";
+import { withLaterStops } from "@/lib/later-stop";
 import { avoidedModes, DEFAULT_SPEED_KMH, speedMps } from "@/lib/settings";
 
 const TRANSITOUS_BASE_URL = "https://api.transitous.org";
@@ -402,6 +404,7 @@ function mapLeg(value: unknown): Leg {
       (leg.to as MotisPlace | undefined)?.cancelled === true);
   const alerts = mode === "TRANSIT" ? mapAlerts(leg.alerts) : [];
   const cobbles = mode === "BIKE" ? legCobblesM(leg.steps) : 0;
+  const rough = mode === "BIKE" ? legRoughM(leg.steps) : 0;
   const decoded = decodePolyline(geometry.points, geometry.precision);
   // Train shapes can run back over their own tracks, and step out to each stop's point; bike routes are kept as they are.
   const passed = (stops ?? []).map((s): LonLat => [s.lon, s.lat]);
@@ -439,6 +442,7 @@ function mapLeg(value: unknown): Leg {
     ...(stops ? { stops } : {}),
     ...(cancelled ? { cancelled: true } : {}),
     ...(cobbles > 0 ? { cobblestonesM: cobbles } : {}),
+    ...(rough > 0 ? { roughM: rough } : {}),
     ...(alerts.length > 0 ? { alerts } : {}),
     ...(street
       ? { steps: street.steps, elevationUpM: street.elevationUpM, elevationDownM: street.elevationDownM }
@@ -527,6 +531,18 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
 }
 
 /**
+ * The options with their last train staying on to a later stop, in place or added after (lib/later-stop.ts),
+ * from both answers; a new or changed option has its fare zone found again.
+ */
+function stayingOn(options: Itinerary[], pool: Itinerary[]): Itinerary[] {
+  return withLaterStops(options, pool).map((it) => {
+    if (options.includes(it)) return it;
+    const { fareZone: _old, ...rest } = it;
+    return routeWithFareZone(rest);
+  });
+}
+
+/**
  * The options from A to B. With `profiles`, a second call in parallel for Least cycling, with
  * short rides to and from the trains: one search doesn't always find it (docs/decisions.md P3).
  * That call failing, or over its own daily limit, only leaves Least cycling out.
@@ -556,14 +572,20 @@ async function search(request: PlanRequest): Promise<PlanResponse> {
     params.set("maxDirectTime", String(BIKE_ONLY_MAX_SEC));
     return { itineraries: await planCall(params, "plan") };
   }
-  if (!request.profiles) return { itineraries: await planCall(params, "plan") };
+  if (!request.profiles) {
+    const found = await planCall(params, "plan");
+    return { itineraries: stayingOn(found, found) };
+  }
 
   const least = new URLSearchParams(params);
   least.set("maxPreTransitTime", String(LEAST_PRE_POST_SEC));
   least.set("maxPostTransitTime", String(LEAST_PRE_POST_SEC));
   // No ride all the way: the main call has it, and here it would only cut slower train options.
   least.set("maxDirectTime", "0");
-  const [itineraries, leastCycling] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
+  const [found, foundLeast] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
+  const pool = [...found, ...(foundLeast ?? [])];
+  const itineraries = stayingOn(found, pool);
+  const leastCycling = foundLeast && stayingOn(foundLeast, pool);
   const response: PlanResponse = { itineraries, ...(leastCycling ? { leastCycling } : {}) };
   if (!wantsBikesUnknown(itineraries, leastCycling)) return response;
   // Only the ride all the way came back: once more without the bike condition, for trains the

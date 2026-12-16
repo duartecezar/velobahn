@@ -9,7 +9,7 @@ import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
-import { loadFirstProfile, PROFILES, reorder, storeFirstProfile, type Profile } from "@/lib/profiles";
+import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
@@ -297,14 +297,13 @@ export function Planner() {
     if (replan) clearResults();
   }
 
-  /** Another profile first: the same options, reordered, with the new first one chosen. */
+  /** Another profile chosen (Select route): its card is selected; the cards keep their order. */
   function changeFirstProfile(profile: Profile) {
     cancelStart();
     setFirstProfile(profile);
     storeFirstProfile(profile);
     if (status.kind !== "done" || tripRef.current) return;
-    setStatus({ ...status, itineraries: reorder(status.itineraries, profile) });
-    setSelected(0);
+    setSelected(cardOf(status.itineraries, profile));
     setOpenCard(null);
   }
 
@@ -484,9 +483,9 @@ export function Planner() {
       const res = await plan(req, controller.signal);
       const options = bikeOnly
         ? res.itineraries
-        : rankInMode(res, req.arriveBy === true, firstProfile, settings.elevators);
+        : rankInMode(res, req.arriveBy === true, settings.elevators);
       found = withPlaceNames(options, start, end);
-      setSelected(0);
+      setSelected(bikeOnly ? 0 : cardOf(found, firstProfile));
       setOpenCard(null);
       setStatus({ kind: "done", itineraries: found, from: start, to: end });
     } catch (err) {
@@ -494,7 +493,7 @@ export function Planner() {
       setStatus({ kind: "error", message: (err as Error).message });
       return;
     }
-    // Then, for a bike leg with a lot of cobblestones, one more option round them; on any trouble, none.
+    // Then, for a bike leg with a lot of cobblestones or some rough ways, one more option round them; on any trouble, none.
     const avoid = legToAvoid(found);
     if (!avoid) return;
     const leg = found[avoid.index].legs[avoid.legIndex];
@@ -504,7 +503,7 @@ export function Planner() {
     const earliest = req.time && !req.arriveBy ? Date.parse(req.time) : Date.now();
     const source = found[avoid.index];
     const option = withFewerCobbles(source, avoid.legIndex, route, earliest, speedMps(settings.speedKmh));
-    // Right after the option it comes from, wherever "Show first" has moved that one since.
+    // Right after the option it comes from, wherever that one is now.
     const shown = statusRef.current;
     const at = shown.kind === "done" ? shown.itineraries.indexOf(source) : -1;
     if (!option || shown.kind !== "done" || at === -1) return;
@@ -827,7 +826,7 @@ export function Planner() {
                 {itineraries.some((it) => it.profiles) && (
                   <div className="show-first">
                     <span className="muted small" id="show-first-label">
-                      Show first
+                      {SELECT_ROUTE_LABEL}
                     </span>
                     <div className="segmented" role="radiogroup" aria-labelledby="show-first-label">
                       {PROFILES.map((p) => (

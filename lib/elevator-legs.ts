@@ -16,6 +16,8 @@ export const NEAR_LINE_M = 25;
 const SAME_PLACE_M = 25;
 /** BRouter's route must end this close to the elevator, or it didn't reach it. */
 const REACHED_M = 30;
+/** A ride through streets is about this much longer than the straight line (lib/profiles.ts' RIDE_DETOUR). */
+const DETOUR = 1.3;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const at = (p: { lat: number; lon: number }): LonLat => [p.lon, p.lat];
@@ -30,15 +32,27 @@ export type ElevatorWork = { kind: "near"; cutM: number } | { kind: "route"; cut
 
 /**
  * How to reach the elevator from the leg's line: where the line is left (`cutM` along it from the
- * start, in the direction ridden), and whether BRouter is needed for the rest.
+ * start, in the direction ridden), and whether BRouter is needed for the rest. An elevator beside
+ * the line is reached along it. Otherwise the piece joins the line where the whole ride looks
+ * shortest (the piece's straight line times DETOUR, plus the line on from there), not where the
+ * line passes nearest: a line leaving round the far side of the station passes nearest at the
+ * platform, and the rider would ride back to it (owner, 2026-12-04).
  */
 export function elevatorWork(leg: Leg, ends: boolean): ElevatorWork | null {
   if (leg.mode !== "BIKE" || !leg.elevator || leg.viaElevator || leg.geometry.length < 2) return null;
   const line = leg.geometry;
   const along = cumulativeDistances(line);
+  const total = along.at(-1) ?? 0;
   const elevator = at(leg.elevator);
-  const { alongM, offsetM, point } = projectOnLine(line, along, elevator);
-  if (offsetM <= NEAR_LINE_M) return { kind: "near", cutM: alongM };
+  const nearest = projectOnLine(line, along, elevator);
+  if (nearest.offsetM <= NEAR_LINE_M) return { kind: "near", cutM: nearest.alongM };
+  // The line ridden besides the piece: before the join when the leg ends at the elevator, after it when it starts there.
+  const cost = (alongM: number, point: LonLat) => distanceM(point, elevator) * DETOUR + (ends ? alongM : total - alongM);
+  let best = { alongM: nearest.alongM, point: nearest.point };
+  line.forEach((point, i) => {
+    if (cost(along[i], point) < cost(best.alongM, best.point)) best = { alongM: along[i], point };
+  });
+  const { alongM, point } = best;
   return ends ? { kind: "route", cutM: alongM, from: point, to: elevator } : { kind: "route", cutM: alongM, from: elevator, to: point };
 }
 

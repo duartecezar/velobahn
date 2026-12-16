@@ -1125,7 +1125,7 @@ button.link {
   color: var(--muted);
 }
 
-/* "Show first", above the route cards. */
+/* "Select route", above the route cards (the class name is older). */
 .show-first {
   display: flex;
   align-items: center;

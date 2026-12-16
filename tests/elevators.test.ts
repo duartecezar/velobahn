@@ -272,3 +272,30 @@ test("cutting the start of a sparse line drops turns before the elevator", () =>
   assert.deepEqual(moved.steps?.map((s) => s.direction), ["DEPART", "ELEVATOR", "RIGHT"]);
   assert.ok(Math.abs(moved.steps![1].distanceM - distanceM(at(13.14), at(13.145))) < 1);
 });
+
+test("leaving by an elevator on the other side of the station: the ride joins the line where the whole ride is shortest, not back at the platform (owner, 2026-12-04)", () => {
+  // The line leaves the stop eastwards round the station block (200 m), then goes north 1.2 km. The
+  // elevator comes out 100 m north of the stop: the nearest point of the line is the stop itself.
+  const N = 0.0009 / 100; // degrees of latitude per metre
+  const corner = at(13.12 + 200 * M);
+  const line: LonLat[] = [at(13.12), corner, ...Array.from({ length: 12 }, (_, k) => at(13.12 + 200 * M, (k + 1) * 100 * N))];
+  const leaving: Leg = {
+    ...bike(13.12, 13.12 + 200 * M, 24, 30),
+    to: place("Somewhere north", 13.12 + 200 * M),
+    geometry: line,
+    distanceM: 1400,
+    elevator: { lat: LAT + 100 * N, lon: 13.12, platform: "1/2" },
+  };
+  const work = elevatorWork(leaving, false)!;
+  assert.equal(work.kind, "route");
+  // Past the corner: no riding back to the platform and round the block.
+  assert.ok(work.cutM > 250, `joins ${Math.round(work.cutM)} m along the line`);
+  assert.ok(work.kind === "route" && distanceM(work.from, [13.12, LAT + 100 * N]) < 1);
+  assert.ok(work.kind === "route" && distanceM(work.to, line[0]) > 250);
+  // Arriving the other way round, the same: the ride leaves the line where the whole ride is shortest.
+  const reversed = [...line].reverse();
+  const arriving: Leg = { ...leaving, from: leaving.to, to: leaving.from, geometry: reversed };
+  const there = elevatorWork(arriving, true)!;
+  assert.ok(there.kind === "route" && there.cutM < 1400 - 250, `leaves ${Math.round(there.cutM)} m along the line`);
+  assert.ok(there.kind === "route" && distanceM(there.to, [13.12, LAT + 100 * N]) < 1);
+});

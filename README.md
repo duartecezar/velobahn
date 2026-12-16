@@ -36,8 +36,8 @@ In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, 
 **Planning**
 - Bike → train → bike routes on S-Bahn, U-Bahn, regional trains and trams that carry bikes, plus Bike only.
 - Leave now, leave at or arrive by.
-- Three profiles side by side: **Fastest**, **Least cycling** and **Most cycling**. Each card says only what differs from Fastest ("+11 min cycling · arrives 9 min later").
-- Cobblestones measured per route, with a "Fewer cobblestones" option.
+- Three profiles: **Fastest**, **Least cycling** and **Most cycling**. Cards go by cycling, least first, among the options arriving within 15 minutes of the earliest; each says only what differs from Fastest ("−4 min cycling · arrives 2 min later").
+- Cobblestones and dirt tracks measured per route, with an option round them.
 - A warning when a bike leg goes a long way round a station.
 - The bike ticket each route needs (zone AB, a zone C extension, or beyond).
 - Platforms ("Platform 2"), amber when the train was moved.
@@ -109,9 +109,9 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 |---|---|---|
 | **Next.js (App Router), TypeScript everywhere** | One codebase and one language for the UI and the API routes; types shared through `lib/contract.ts`; deploys on Vercel's free plan | React app plus a Python/FastAPI backend; an all-Python UI (Streamlit), which can't become a mobile app |
 | **MOTIS via Transitous** | Real multimodal routing with bike legs and "bike carriage allowed" flags, free, open source, with VBB data | Writing a router (RAPTOR) first: months before a usable route. Google Maps doesn't combine your own bike with transit |
-| **BRouter with our own profile** | Routes round cobblestones with a custom cost profile, uploaded once and reused | Changing MOTIS's profile, which a public instance doesn't allow |
+| **BRouter with our own profile** | Routes round cobblestones and dirt tracks with a custom cost profile, uploaded once and reused | Changing MOTIS's profile, which a public instance doesn't allow |
 | **MapLibre GL + OpenFreeMap tiles** | Vector maps with no API key or bill, styled per layer (our own S-Bahn and U-Bahn network) | Google Maps or Mapbox: keys, quotas, cost |
-| **OpenStreetMap data prebuilt to JSON** | Elevators, platforms, cobblestones and the transit network: fast, deterministic, testable, no Overpass call while you wait | Live Overpass queries per search |
+| **OpenStreetMap data prebuilt to JSON** | Elevators, platforms, cobblestones, dirt tracks and the transit network: fast, deterministic, testable, no Overpass call while you wait | Live Overpass queries per search |
 | **Server-side caches and daily limits** | Stays inside each free service's fair use, keeps keys on the server and hides the phone's location | Calling the services from the browser |
 | **localStorage instead of accounts** | Settings, saved places and history stay on the phone: privacy by default, no database, €0 | Accounts with a database |
 | **A mobile web app, no native app** | One codebase for every phone, shipped many times a day; a home-screen name on iPhone | React Native or Swift (later, if ever). An installable PWA is on the roadmap |
@@ -132,7 +132,7 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 
 ## Quality and process
 
-- **404 tests in 46 files**, run in the local time zone and again with `TZ=UTC`.
+- **424 tests in 51 files**, run in the local time zone and again with `TZ=UTC`.
   - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, the CSV export, and the transfer code that moves a rider's data to the new address.
   - The trip screen is driven fix by fix with mocked timers.
 - **CI** on every pull request and push to `main`: `tsc --noEmit`, `npm test`, `TZ=UTC npm test` ([workflow](.github/workflows/ci.yml)).
@@ -147,10 +147,10 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 
 | Source | Used for | Licence / terms |
 |---|---|---|
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Map data, station elevators and platforms, cobblestones, the S-Bahn and U-Bahn network | ODbL |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Map data, station elevators and platforms, cobblestones, dirt tracks, the S-Bahn and U-Bahn network | ODbL |
 | [OpenFreeMap](https://openfreemap.org) / [OpenMapTiles](https://www.openmaptiles.org/) | Map tiles | Free; attribution shown on the map |
 | [Transitous](https://transitous.org) ([data sources](https://transitous.org/sources/)), running [MOTIS](https://github.com/motis-project/motis) | Routes, geocoding, departures | Free public service; attribution in the app |
-| [BRouter](https://brouter.de/brouter/) | Bike routes round cobblestones; our profile is based on its trekking profile | MIT (profile) |
+| [BRouter](https://brouter.de/brouter/) | Bike routes round cobblestones and dirt tracks; our profile is based on its trekking profile | MIT (profile) |
 | BVG, via the community API [v6.bvg.transport.rest](https://v6.bvg.transport.rest) | Live departures and platforms | Community service, no guarantee |
 | [DB InfraGO, FaSta](https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta) | Live elevator status | CC BY 4.0 |
 | [Open-Meteo](https://open-meteo.com/) | Weather | CC BY 4.0 |

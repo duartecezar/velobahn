@@ -5,7 +5,7 @@ import { askOtherTrains, departures, trainStatus } from "@/lib/api-client";
 import type { Departure, Itinerary, Leg, OtherTrain } from "@/lib/contract";
 import { formatClock, formatDistance, formatDuration, legColor, legLabel, shortStationName } from "@/lib/format";
 import { COBBLES_SHOWN_FROM_M, cobblesText, fewerCobblesIndex, itineraryCobblesM } from "@/lib/cobblestones";
-import { extraText } from "@/lib/fewer-cobbles";
+import { roundNote } from "@/lib/fewer-cobbles";
 import { lineStyle } from "@/lib/line-colors";
 import { boardAtText, boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
@@ -483,8 +483,8 @@ export function ItineraryList({
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
   const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
-  // After the profiles' cards (lib/profiles.ts), the rest of what Transitous found.
-  const firstOther = itineraries.some((it) => it.profiles) ? itineraries.findIndex((it) => !it.profiles && !it.fewerCobbles) : -1;
+  // After the cards sorted by cycling, the later trains (lib/profiles.ts cyclingOrder).
+  const firstOther = itineraries.findIndex((it) => it.later);
 
   return (
     <ol className="itineraries" ref={listRef}>
@@ -529,12 +529,7 @@ export function ItineraryList({
                   )}
                   {it.bikesUnknown && <span className="route-note">Bikes may not be allowed</span>}
                   {i === fewerCobbles && <span className="route-note good">Fewer cobblestones</span>}
-                  {it.fewerCobbles && (
-                    <span className="route-note good">
-                      Fewer cobblestones · {extraText(it.fewerCobbles.extraSec)} ·{" "}
-                      {cobbles < 50 ? "under 50 m" : cobblesText(cobbles)} cobblestones
-                    </span>
-                  )}
+                  {it.fewerCobbles && <span className="route-note good">{roundNote(it)}</span>}
                   {detours.size > 0 && <span className="route-note">Long way round a station</span>}
                 </span>
               )}

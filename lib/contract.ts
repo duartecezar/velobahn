@@ -152,6 +152,8 @@ export interface Leg {
   alerts?: string[];
   /** Metres on cobbled streets, by OpenStreetMap. Only for BIKE legs, when there are any. */
   cobblestonesM?: number;
+  /** Metres on rough ways (lib/rough-ways.ts), by OpenStreetMap. Only for BIKE legs, when there are any. */
+  roughM?: number;
   /** Turn-by-turn instructions. Only for BIKE and WALK legs. */
   steps?: Step[];
   /** Total climb and descent in metres, from OpenStreetMap elevation data. Only for BIKE and WALK legs. */
@@ -199,15 +201,19 @@ export interface Itinerary {
   durationSec: number;
   transfers: number;
   legs: Leg[];
-  /** Added by the app: another option with one bike leg on a way round the cobblestones (lib/fewer-cobbles.ts). */
+  /** Added by the app: another option with one bike leg on a way round the cobblestones, or round rough ways (lib/fewer-cobbles.ts). */
   fewerCobbles?: {
     /** How much longer the whole trip takes than the option it comes from. */
     extraSec: number;
+    /** Round rough ways, not cobblestones. */
+    rough?: true;
   };
   /** Added by the app: the profiles this option is, e.g. Fastest (lib/profiles.ts). */
   profiles?: Profile[];
-  /** Added by the app: how this profile's option differs from Fastest. */
+  /** Added by the app: how this option differs from Fastest; on every card but Fastest's. */
   vsFastest?: VsFastest;
+  /** Added by the app: shown under "Other options", past the cards sorted by cycling (lib/profiles.ts). */
+  later?: true;
   /** Added by the app: from the search without the bike condition (PlanResponse.bikesUnknown), so bikes may not be allowed. */
   bikesUnknown?: true;
   /** The farthest VBB fare zone its trains reach, for the bike ticket (lib/fare-zones.ts); absent without trains or when unknown. */
@@ -385,6 +391,8 @@ export interface BikeRoute {
   lengthM: number;
   /** Metres on cobbled streets, by the surface BRouter reads from OpenStreetMap. */
   cobblestonesM: number;
+  /** Metres on rough ways (lib/rough-ways.ts), by the tags BRouter reads from OpenStreetMap. */
+  roughM?: number;
   steps: Step[];
 }
 
