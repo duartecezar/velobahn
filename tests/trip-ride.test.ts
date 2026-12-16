@@ -240,11 +240,11 @@ test("the first fix after boarding keeps the train even beside the later bike le
   assert.equal(locate(track, at(13.049, roadLat), 0, 4, 15).legIndex, 2);
 });
 
-test("past the planned arrival with no fresh fix, a late train is still being ridden: get off, not ride on", () => {
+test("past the planned arrival with no fresh fix, a late train is still being ridden: on the train, not riding, and no get off by the clock", () => {
   const track = ride();
   const onTrain = locate(track, at(13.04), 1, 12, 20);
   const moment = tripMoment(track, onTrain, T0 + 21 * MIN, { fresh: false });
-  assert.equal(moment.kind, "get-off");
+  assert.equal(moment.kind, "on-train");
   // A fix on the bike leg after it moves on, as before.
   assert.equal(tripMoment(track, locate(track, at(13.055), 1, 4, 10), T0 + 21 * MIN, FRESH).kind, "riding");
 });

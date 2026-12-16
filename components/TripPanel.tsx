@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus } from "@/lib/api-client";
+import { ApiRequestError, askOtherTrains, elevatorStatus, plan, trainStatus, transitStations } from "@/lib/api-client";
 import type { BoardAt, ElevatorOut, Itinerary, Leg, OtherTrain, Place, StationCheck } from "@/lib/contract";
 import { formatClock, formatDistance, legLabel, shortStationName } from "@/lib/format";
 import { distanceM, type LonLat } from "@/lib/geo";
@@ -31,6 +31,7 @@ import { ELEVATOR_CHECK_MS, elevatorLines, newlyOut, outOfServiceText, rerouteOp
 import { nextShown, type Shown } from "@/lib/rider-position";
 import { spokenAlertsOn, type Settings } from "@/lib/settings";
 import { primeSpeech, speak, stopSpeaking } from "@/lib/speech";
+import { nextStationAhead, otherTrainText, stayedOnText, TRAIN_MPS } from "@/lib/stayed-on";
 import { momentTrain, phraseOf, rideKey, SpokenAlerts, spokenStationName, type PhraseKind } from "@/lib/spoken-alerts";
 import { onTrainText, sentence, takeTrainText, TripAnnouncer, type Say } from "@/lib/trip-announce";
 import { ticketNote } from "@/lib/bike-ticket";
@@ -59,33 +60,36 @@ import {
   atDestination,
   atDestinationPaused,
   buildTrack,
+  type Countdown,
   endNeedsConfirm,
   estimateArrival,
   fixTimeMs,
+  gpsOf,
   hasArrived,
   locate,
-  movedOffOnTrain,
-  MISSED_AFTER_MS,
   mayReroute,
+  MISSED_AFTER_MS,
+  type Moment,
+  movedOffOnTrain,
   nextCountdown,
   OFF_ROUTE_M,
   offRouteProgress,
-  PAUSED_ARRIVE_AFTER_MS,
-  ON_TRAIN_MPS,
   offRouteText,
   ON_ROUTE,
+  ON_TRAIN_MPS,
+  onAnotherTrain,
+  PAUSED_ARRIVE_AFTER_MS,
   PRECISE_FIX_M,
+  type Progress,
   remainingDistanceM,
   rerouteDue,
-  stepText,
-  STATION_LENGTH_M,
-  surelyOffM,
-  tripMoment,
-  type Countdown,
-  type Moment,
-  type Progress,
   type Reroutes,
+  STATION_LENGTH_M,
+  stayedOn,
+  stepText,
+  surelyOffM,
   type Track,
+  tripMoment,
 } from "@/lib/trip";
 import { ModeSign, trainName } from "./ItineraryList";
 import { ManeuverGlyph } from "./ManeuverGlyph";
@@ -95,9 +99,6 @@ import type { WakeState } from "./use-wake-lock";
 
 /** How long the note about a long way round a station stays, from the start of the leg. */
 const DETOUR_NOTE_MS = 20_000;
-/** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
-const FRESH_FIX_MS = 30_000;
-const FRESH_FIX_M = 150;
 /** The bike ticket's line shows this long after Start (P7), then never nags again. */
 const TICKET_NOTE_MS = 20_000;
 /** A reroute's search gives up after this: one stuck on a poor connection would block every later one. */
@@ -275,6 +276,11 @@ export function TripPanel({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [reroute, setReroute] = useState<RerouteState>({ kind: "idle" });
+  // "You stayed on: new route from X" or "You're on another train: …", while that new route is sought
+  // and just after (lib/stayed-on.ts).
+  const [stayedOnNote, setStayedOnNote] = useState<string | null>(null);
+  // The trains the rider was found staying on, or not on, by trainKey: one new route each.
+  const stayedOnRef = useRef(new Set<string>());
   const compass = useCompass();
 
   // Refs, so the GPS watch keeps running when a new route arrives.
@@ -417,10 +423,22 @@ export function TripPanel({
     return () => clearInterval(id);
   }, []);
 
-  /** `asked`: the rider tapped New route. */
-  async function findNewRoute(asked = false) {
+  /**
+   * The rider stayed on past the station to get off at, or is on another train: a new route from the
+   * next station, for when the train reaches it. `behind`: a point the train has passed, for which way it goes.
+   */
+  async function rerouteFromNextStation(why: "stayed-on" | "other-train", behind: LonLat, at: LonLat) {
+    const next = nextStationAhead(await transitStations(), behind, at);
+    if (endedRef.current || pausedRef.current) return;
+    setStayedOnNote((why === "stayed-on" ? stayedOnText : otherTrainText)(next?.name ?? null));
+    const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
+    await findNewRouteRef.current(true, origin);
+  }
+
+  /** `asked`: the rider tapped New route (or stayed on). `origin`: from there and then, instead of here and now. */
+  async function findNewRoute(asked = false, origin?: { from: LonLat; timeMs: number }) {
     const r = reroutesRef.current;
-    const from = positionRef.current;
+    const from = origin?.from ?? positionRef.current;
     if (pausedRef.current || endedRef.current || !from || !mayReroute(r, Date.now(), asked)) return;
     const controller = new AbortController();
     rerouteAbortRef.current = controller;
@@ -435,6 +453,7 @@ export function TripPanel({
         {
           from: { lat: from[1], lon: from[0] },
           to: { lat: to.lat, lon: to.lon },
+          ...(origin ? { time: new Date(origin.timeMs).toISOString() } : {}),
           ...(bikeOnly ? { bikeOnly } : {}),
           // As the search was: the rider's speed and train types (lib/settings.ts).
           speedKmh: settings.speedKmh,
@@ -501,8 +520,7 @@ export function TripPanel({
     const known = trainsTo.get(key) ?? [];
     if (!ourTrainGone(train, known, nowMs)) return;
     const fix = lastFixRef.current;
-    const fresh = fix !== null && nowMs - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M;
-    const arrival = estimateArrival(current, p, nowMs, { fresh, speedMps: fix?.speedMps });
+    const arrival = estimateArrival(current, p, nowMs, gpsOf(fix, nowMs));
     const reachMs = arrival.missed === train ? (arrival.missedReachMs ?? nowMs) : nowMs;
     const epoch = resumeEpochRef.current;
     const decide = (trains: OtherTrain[]) => {
@@ -559,10 +577,27 @@ export function TripPanel({
           setMovedAt((map) => (map.has(key) ? map : new Map(map).set(key, at)));
         }
         progressRef.current = p;
+        const before = positionRef.current;
         positionRef.current = raw;
         // A delayed GPS callback is not a new observation at the boarding station (lib/trip.ts, fixTimeMs).
         lastFixRef.current = { atMs: fixTimeMs(pos.timestamp, Date.now()), accuracyM: pos.coords.accuracy, speedMps: pos.coords.speed };
         setMeasured({ track: current, progress: p, position: raw });
+        // Still on the train well past the station to get off at (owner, 2026-12-04), or on another train
+        // well off our line (roadmap, 2026-12-16): a new route from the next station, once per train.
+        const gps = gpsOf(lastFixRef.current, Date.now());
+        const stayed = isPaused ? null : stayedOn(current, p, raw, gps);
+        const other = isPaused || stayed !== null ? null : onAnotherTrain(current, p, raw, gps, pos.coords.accuracy);
+        const leftIndex = stayed ?? other;
+        if (leftIndex !== null) {
+          const train = current.legs[leftIndex].leg;
+          const key = trainKey(train);
+          if (!stayedOnRef.current.has(key)) {
+            stayedOnRef.current.add(key);
+            // Which way the train goes: away from the station passed; on another train, from the fix before.
+            const behind: LonLat = stayed !== null ? [train.to.lon, train.to.lat] : (before ?? raw);
+            void rerouteFromNextStation(stayed !== null ? "stayed-on" : "other-train", behind, raw);
+          }
+        }
         setNow(Date.now());
         setGpsError(null);
         // Paused, the way moved isn't ridden.
@@ -699,7 +734,10 @@ export function TripPanel({
   // Clear the "new route" note after a while.
   useEffect(() => {
     if (reroute.kind !== "found" && reroute.kind !== "failed") return;
-    const id = setTimeout(() => setReroute({ kind: "idle" }), 6000);
+    const id = setTimeout(() => {
+      setReroute({ kind: "idle" });
+      setStayedOnNote(null);
+    }, 6000);
     return () => clearTimeout(id);
   }, [reroute]);
 
@@ -708,7 +746,8 @@ export function TripPanel({
   const nextLeg = itinerary.legs[legIndex + 1];
 
   const fix = lastFixRef.current;
-  const gps = { fresh: fix !== null && now - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M, speedMps: fix?.speedMps };
+  // Fresh draws the rider on the route; only firm says get off (lib/trip.ts, gpsOf).
+  const gps = gpsOf(fix, now);
   // Off the route on a bike or push leg: no manoeuvre, and what is left goes in a straight line to
   // where the route goes on, never from the nearest point of the route (often its very end).
   const offRoute = progress != null && leg.mode !== "TRANSIT" && surelyOffM(progress.offRouteM, fix?.accuracyM) > OFF_ROUTE_M;
@@ -888,7 +927,7 @@ export function TripPanel({
     big = `Get off at ${train.to.name}`;
     small =
       stopsLeft === null
-        ? `${minutes} min · at ${formatClock(new Date(moment.arrivalMs).toISOString())}`
+        ? `${minutes} min · arr. ${formatClock(new Date(moment.arrivalMs).toISOString())}`
         : `${stopsLeft} ${stopsLeft === 1 ? "stop" : "stops"} · ${minutes} min`;
   } else if (moment.kind === "get-off") {
     icon = <span className="trip-exit">{EXIT_ICON}</span>;
@@ -1072,12 +1111,13 @@ export function TripPanel({
         ? { key: `${prefix}searching:${r.lastAt}`, text: "You’re off the route. Finding a new route.", ifSeenPrefix: { prefix, text: "Finding a new route." } }
         : { key: `${prefix}idle`, text: "You’re off the route." };
   } else if (reroute.kind === "searching") {
-    say = { key: `search:${rev}:${r.lastAt}`, text: "Finding a new route." };
+    say = { key: `search:${rev}:${r.lastAt}`, text: stayedOnNote ? sentence(stayedOnNote) : "Finding a new route." };
   }
   if (reroute.kind === "found") {
+    const news = stayedOnNote ? sentence(stayedOnNote) : "New route.";
     say = instruction
-      ? { key: `found:${rev}`, text: `New route. ${instruction.text}`, also: [instruction.key] }
-      : { key: `found:${rev}`, text: "New route." };
+      ? { key: `found:${rev}`, text: `${news} ${instruction.text}`, also: [instruction.key] }
+      : { key: `found:${rev}`, text: news };
   } else if (reroute.kind === "failed") {
     say = { key: `failed:${rev}:${r.lastAt}`, text: r.noneLeft ? "No new routes available today." : "Couldn't find a new route." };
   }
@@ -1186,8 +1226,8 @@ export function TripPanel({
               </p>
             ))}
           {/* Off the route, the banner itself says what is happening. */}
-          {reroute.kind === "searching" && !offRoute && <p className="trip-note">Finding a new route from here…</p>}
-          {reroute.kind === "found" && <p className="trip-note">New route</p>}
+          {reroute.kind === "searching" && !offRoute && <p className="trip-note">{stayedOnNote ?? "Finding a new route from here…"}</p>}
+          {reroute.kind === "found" && <p className="trip-note">{stayedOnNote ?? "New route"}</p>}
           {reroute.kind === "failed" && !offRoute && <p className="trip-note warn">Couldn&apos;t find a new route</p>}
           {missed && reroute.kind === "idle" && (
             <p className="trip-note warn">

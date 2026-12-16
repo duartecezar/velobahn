@@ -31,8 +31,9 @@ export function phraseOf(moment: Moment): Phrase | null {
     const station = moment.leg.to.name;
     return moment.here ? { kind: "now", text: getOffNowText(station) } : { kind: "next", text: nextStationText(station) };
   }
-  // No stop in between: the next station is the one, as soon as the train leaves.
-  if (moment.kind === "on-train" && (moment.leg.stops ?? []).length === 0) {
+  // No stop in between (the server leaves an empty stop list out): the next station is the one,
+  // once a firm fix has the train out of the boarding station (owner, 2026-12-16).
+  if (moment.kind === "on-train" && moment.located && (moment.leg.stops ?? []).length === 0) {
     return { kind: "next", text: nextStationText(moment.leg.to.name) };
   }
   return null;

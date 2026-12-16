@@ -108,7 +108,7 @@ test("an earlier S9 boarded: its line and arrival, the stops and minutes still f
   assert.equal(boardedTrain(s42, trains, min(3)), null);
 });
 
-test("a later boarded train keeps its arrival and get-off warning when GPS goes stale", () => {
+test("a later boarded train keeps its arrival when GPS goes stale; get off only by a firm fix (owner, 2026-12-16)", () => {
   const p = locate(track, onLine(0.4), ti, 14, 10);
   const endMs = Date.parse(s9late.arrival!);
   const now = min(13); // The planned train has arrived, but the boarded one has eight minutes left.
@@ -116,20 +116,24 @@ test("a later boarded train keeps its arrival and get-off warning when GPS goes 
   assert.equal(moment.kind, "on-train");
   assert.equal(moment.kind === "on-train" && moment.minutes, 8);
   assert.equal(moment.kind === "on-train" && moment.stopsLeft, null);
-  const warning = tripMoment(track, p, min(20), { fresh: false }, endMs);
-  assert.equal(warning.kind, "get-off");
+  // At its arrival time with no fix: still on the train, never get off by the clock alone.
+  for (const at of [min(20), min(21)]) assert.equal(tripMoment(track, p, at, { fresh: false }, endMs).kind, "on-train");
+  // A firm fix near the station to get off at says it.
+  const near = locate(track, onLine(0.9), ti, 14, 10);
+  const warning = tripMoment(track, near, min(20), { fresh: true, firm: true, speedMps: 14 }, endMs);
   assert.equal(warning.kind === "get-off" && warning.here, false);
-  const here = tripMoment(track, p, min(21), { fresh: false }, endMs);
-  assert.equal(here.kind === "get-off" && here.here, true);
+  const atStation = locate(track, onLine(0.999), ti, 0, 10);
+  assert.equal(tripMoment(track, atStation, min(21), { fresh: true, firm: true, speedMps: 0 }, endMs).kind === "get-off", true);
   assert.equal(estimateArrival(track, p, min(20), { fresh: false }, endMs).atMs, min(31));
 });
 
-test("an earlier boarded train keeps its timetable before the planned departure and near arrival", () => {
+test("an earlier boarded train keeps its timetable before the planned departure; near arrival, get off only by a firm fix", () => {
   const endMs = Date.parse(s9early.arrival!);
   const platform = locate(track, onLine(0.01), ti, 14, 10);
   assert.equal(tripMoment(track, platform, min(-3.5), { fresh: false }, endMs).kind, "on-train");
   const p = locate(track, onLine(0.4), ti, 14, 10);
-  assert.equal(tripMoment(track, p, min(6), { fresh: false }, endMs).kind, "get-off");
+  assert.equal(tripMoment(track, p, min(6), { fresh: false }, endMs).kind, "on-train");
+  assert.equal(tripMoment(track, locate(track, onLine(0.9), ti, 14, 10), min(6), { fresh: true, firm: true, speedMps: 14 }, endMs).kind, "get-off");
   assert.equal(estimateArrival(track, p, min(6), { fresh: false }, endMs).atMs, min(17));
 });
 

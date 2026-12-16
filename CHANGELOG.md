@@ -2,6 +2,15 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.11 (2026-12-16)
+
+Trip fixes from the owner's rides: getting off at the right stop, also on a later train than planned, underground, or on the wrong train.
+
+- **Get off only where the GPS says so.** "Get off at the next stop" and "Get off here" now need a fresh, precise fix (under 20 s old, within 100 m) that puts the rider past the last stop before theirs, or close to their station. The timetable alone never says it any more: a later train than planned, underground, was told to get off two stops early. The banner, the spoken alerts and the screen reader follow the same rule, and after coming back to the app nothing is said until a new fix confirms where the train is.
+- **No stop count from the timetable.** Without such a fix, the banner shows the station to get off at and the arrival time ("17 min · arr. 15:45"); "3 stops" comes back with the next precise fix.
+- **Stayed on?** Still on the train 500 m past the station to get off at, the trip finds a new route from the next S-Bahn or U-Bahn station, for when the train gets there: "You stayed on: new route from Wuhlheide".
+- **On another train?** Lines that share a track split further on. Once the train is more than 300 m off the planned line, the trip finds a new route from that train's next station: "You're on another train: new route from Lichtenberg". On the shared track the two can't be told apart, so nothing changes there.
+
 ## v0.5.10 (2026-12-16)
 
 Route fixes from the owner's rides. The route cards change order, and the control above them only selects.

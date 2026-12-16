@@ -93,8 +93,10 @@ test("the phrases: the station's short name, without S+U; the next station, then
   assert.deepEqual(phraseOf({ kind: "get-off", leg, here: false }), { kind: "next", text: "Get off at the next station, Karlshorst." });
   assert.deepEqual(phraseOf({ kind: "get-off", leg, here: true }), { kind: "now", text: "Get off now, Karlshorst." });
   // Stops still ahead: nothing yet. None in between: the next station as soon as it leaves.
-  assert.equal(phraseOf({ kind: "on-train", leg, stopsLeft: 3, minutes: 10, arrivalMs: 0 }), null);
-  assert.equal(phraseOf({ kind: "on-train", leg: s3(false), stopsLeft: null, minutes: 10, arrivalMs: 0 })?.kind, "next");
+  assert.equal(phraseOf({ kind: "on-train", leg, stopsLeft: 3, minutes: 10, arrivalMs: 0, located: true }), null);
+  assert.equal(phraseOf({ kind: "on-train", leg: s3(false), stopsLeft: null, minutes: 10, arrivalMs: 0, located: true })?.kind, "next");
+  // Not where only the timetable puts the train (owner, 2026-12-16).
+  assert.equal(phraseOf({ kind: "on-train", leg: s3(false), stopsLeft: null, minutes: 10, arrivalMs: 0, located: false }), null);
   assert.equal(phraseOf({ kind: "waiting", leg, startMs: 0 }), null);
   assert.equal(phraseOf({ kind: "riding" }), null);
 });
@@ -193,7 +195,7 @@ test("trip screen: switched off in Settings, nothing is said", async (t) => {
   assert.deepEqual(said(h), []);
 });
 
-test("trip screen: one stop, said as it leaves; missed in the station, said again for the next train", async (t) => {
+test("trip screen: one stop, said as it leaves by a firm fix, never on a poor one; missed in the station, said for the next train", async (t) => {
   const train = (leaves: string, arrives: string): OtherTrain => ({
     line: "S3",
     mode: "SUBURBAN",
@@ -204,13 +206,14 @@ test("trip screen: one stop, said as it leaves; missed in the station, said agai
   });
   const h = setup(t, { stops: false, trains: [train("15:28:00", "15:45:00"), train("15:38:00", "15:55:00")] });
   await h.fix([13.4, 52.5212], 10, 4);
-  // A poor fix in the station hall: the timetable puts the rider on the train, as in print 07.
+  // A poor fix in the station hall: the timetable puts the rider on the train, as in print 07, but
+  // only a firm fix says get off (owner, 2026-12-16): nothing is said.
   await h.at("15:27:40");
   await h.fix(IN_STATION, 180);
   await h.at("15:29:00");
   await h.fix(IN_STATION, 180);
   assert.match(h.text(), /Get off at S Karlshorst/);
-  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst."]);
+  assert.deepEqual(said(h), []);
   // Still there 3 min after it left: missed, back to waiting.
   await h.at("15:31:05");
   await h.fix(IN_STATION, 180);
@@ -221,7 +224,7 @@ test("trip screen: one stop, said as it leaves; missed in the station, said agai
   await h.at("15:38:20");
   await h.fix(NEAR_JANNOWITZ, 15, 9);
   assert.match(h.text(), /Get off at S Karlshorst/);
-  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst.", "Get off at the next station, Karlshorst."]);
+  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst."]);
 });
 
 
@@ -262,7 +265,7 @@ test("the first trip touch cannot queue even a silent phrase while paused", asyn
   assert.ok(h.speech.stops > stops);
 });
 
-test("a phrase cut off by hiding the page is said again on return within its minute, once", async (t) => {
+test("a phrase cut off by hiding the page is said again on return within its minute, once a fresh fix confirms it", async (t) => {
   const h = setup(t, { stops: false });
   await h.at("15:28:20");
   await h.fix(NEAR_JANNOWITZ, 15, 9);
@@ -271,7 +274,10 @@ test("a phrase cut off by hiding the page is said again on return within its min
   h.visible(false);
   await h.at("15:28:47");
   h.visible(true);
+  // Back, the last fix is 27 s old: nothing until a fresh one confirms where the train is (owner, 2026-12-16).
   await h.at("15:28:53");
+  assert.deepEqual(said(h), ["Get off at the next station, Karlshorst."]);
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
   assert.deepEqual(said(h), ["Get off at the next station, Karlshorst.", "Get off at the next station, Karlshorst."]);
   // Said to its end this time: hiding and coming back says nothing more.
   h.speech.talking = false;
@@ -279,6 +285,7 @@ test("a phrase cut off by hiding the page is said again on return within its min
   await h.at("15:28:57");
   h.visible(true);
   await h.at("15:29:03");
+  await h.fix(NEAR_JANNOWITZ, 15, 9);
   assert.equal(h.spoken.length, 2);
 });
 
@@ -307,7 +314,12 @@ test("again: a cut-off phrase is due again within the minute it first came, neve
 
 test("screen readers: one sentence per moment on the train, also with Spoken alerts off; paused once", async (t) => {
   const h = setup(t, { settings: withSpokenAlerts(DEFAULT_SETTINGS, false) });
-  await h.fix([13.4, 52.5212], 10, 4);
+  // On the platform as the train leaves; the next fix puts the rider on it, with its count. (By the
+  // timetable alone, the sentence would come without one, and stay so.)
+  await h.at("15:27:40");
+  await h.fix(ON_PLATFORM, 10, 0);
+  await h.at("15:28:05");
+  await h.fix(ON_PLATFORM, 10, 0);
   await h.at("15:28:20");
   await h.fix(NEAR_JANNOWITZ, 15, 9);
   assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
@@ -316,6 +328,10 @@ test("screen readers: one sentence per moment on the train, also with Spoken ale
   await h.fix(OSTBAHNHOF, 15, 15);
   assert.match(h.text(), /[0-4] stops ·/, "the banner counts down");
   assert.equal(h.announced(), "Get off at Karlshorst. 5 stops left.");
+  // Underground, the fix grows old: no count from the timetable, the station and its arrival time.
+  await h.at("15:31:30");
+  assert.doesNotMatch(h.text(), /stops? ·/);
+  assert.match(h.text(), /Get off at S Karlshorst[^]*min · arr\. \d\d:\d\d/);
   await h.at("15:38:00");
   await h.fix(PAST_OSTKREUZ, 15, 15);
   assert.equal(h.announced(), "Get off at the next station, Karlshorst.");

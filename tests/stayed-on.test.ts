@@ -1,0 +1,140 @@
+// Staying on past the station to get off at (owner, 2026-12-04): the trip finds a new route from
+// the next station the train reaches. Public S-Bahn stations on the S3 east of Ostkreuz; the trip,
+// times and fixes are made up.
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { Itinerary, Leg, PlanRequest } from "../lib/contract";
+import type { LonLat } from "../lib/geo";
+import { nextStationAhead, stationsOf, stayedOnText, type Station } from "../lib/stayed-on";
+import { tripScreen } from "./trip-screen";
+
+const OSTKREUZ: LonLat = [13.469221, 52.503116];
+const KARLSHORST: LonLat = [13.525853, 52.481111];
+const WUHLHEIDE: LonLat = [13.55418, 52.46882];
+const KOEPENICK: LonLat = [13.58133, 52.45852];
+const STATIONS: Station[] = [
+  { name: "Ostkreuz", at: OSTKREUZ },
+  { name: "Karlshorst", at: KARLSHORST },
+  { name: "Wuhlheide", at: WUHLHEIDE },
+  { name: "Köpenick", at: KOEPENICK },
+];
+/** `f` of the way from Karlshorst to Wuhlheide. */
+const beyond = (f: number): LonLat => [KARLSHORST[0] + f * (WUHLHEIDE[0] - KARLSHORST[0]), KARLSHORST[1] + f * (WUHLHEIDE[1] - KARLSHORST[1])];
+
+test("the stations come from the network file's points", () => {
+  const file = {
+    type: "FeatureCollection",
+    features: [
+      { type: "Feature", properties: { ref: "S3" }, geometry: { type: "MultiLineString", coordinates: [] } },
+      { type: "Feature", properties: { name: "Wuhlheide", kind: "S" }, geometry: { type: "Point", coordinates: WUHLHEIDE } },
+      { type: "Feature", properties: { kind: "S" }, geometry: { type: "Point", coordinates: KOEPENICK } },
+    ],
+  };
+  assert.deepEqual(stationsOf(file), [{ name: "Wuhlheide", at: WUHLHEIDE }]);
+  assert.deepEqual(stationsOf(null), []);
+});
+
+test("the next station: ahead of the train, away from the station passed; the one it stands at, if any", () => {
+  // 600 m past Karlshorst, heading for Wuhlheide: not Karlshorst behind, nor Ostkreuz.
+  assert.equal(nextStationAhead(STATIONS, KARLSHORST, beyond(0.25))?.name, "Wuhlheide");
+  // Standing at Wuhlheide: that one.
+  assert.equal(nextStationAhead(STATIONS, KARLSHORST, beyond(0.99))?.name, "Wuhlheide");
+  // Past it: Köpenick.
+  assert.equal(nextStationAhead(STATIONS, KARLSHORST, [13.565, 52.4646])?.name, "Köpenick");
+  // Nothing within 4 km ahead: none.
+  assert.equal(nextStationAhead([{ name: "Ostkreuz", at: OSTKREUZ }], KARLSHORST, beyond(0.25)), null);
+});
+
+test("what the banner says", () => {
+  assert.equal(stayedOnText("Wuhlheide"), "You stayed on: new route from Wuhlheide");
+  assert.equal(stayedOnText(null), "You stayed on: new route");
+});
+
+// ---- On the trip screen
+
+const clock = (hhmmss: string) => Date.parse(`2026-12-07T${hhmmss}+01:00`);
+const iso = (hhmmss: string) => new Date(clock(hhmmss)).toISOString();
+const station = (name: string, [lon, lat]: LonLat) => ({ name, lat, lon });
+const START: LonLat = [13.46, 52.507];
+const END: LonLat = [13.536, 52.474];
+const s3: Leg = {
+  mode: "TRANSIT",
+  transitMode: "SUBURBAN",
+  lineName: "S3",
+  headsign: "Erkner",
+  from: station("S Ostkreuz", OSTKREUZ),
+  to: station("S Karlshorst (Berlin)", KARLSHORST),
+  startTime: iso("15:30:00"),
+  endTime: iso("15:36:00"),
+  durationSec: 360,
+  geometry: [OSTKREUZ, KARLSHORST],
+  stops: [],
+  realTime: true,
+};
+const bike = (from: LonLat, to: LonLat, start: string, end: string): Leg => ({
+  mode: "BIKE",
+  from: station("A", from),
+  to: station("B", to),
+  startTime: iso(start),
+  endTime: iso(end),
+  durationSec: (clock(end) - clock(start)) / 1000,
+  geometry: [from, to],
+  realTime: false,
+});
+const route: Itinerary = {
+  startTime: iso("15:24:00"),
+  endTime: iso("15:44:00"),
+  durationSec: 20 * 60,
+  transfers: 0,
+  legs: [bike(START, OSTKREUZ, "15:24:00", "15:28:00"), s3, bike(KARLSHORST, END, "15:36:00", "15:44:00")],
+};
+
+function setup(t: TestContext) {
+  const plans: PlanRequest[] = [];
+  const screen = tripScreen(t, {
+    itinerary: route,
+    destination: { ...station("Musterstraße 1", END), id: "end", kind: "address" },
+    startMs: clock("15:24:00"),
+    stations: STATIONS,
+    onPlan: (req) => plans.push(req),
+  });
+  return { ...screen, plans, at: (hhmmss: string) => screen.at(clock(hhmmss)) };
+}
+
+test("trip screen: still on the train 700 m past the station, a new route from the next one, timed for when the train gets there", async (t) => {
+  const h = setup(t);
+  await h.at("15:29:00");
+  await h.fix(OSTKREUZ, 10, 0);
+  await h.at("15:33:00");
+  await h.fix([13.50, 52.491], 15, 15);
+  await h.at("15:35:50");
+  await h.fix(KARLSHORST, 10, 0);
+  assert.match(h.text(), /Get off here/);
+  assert.equal(h.plans.length, 0);
+  // Off again at train speed: 300 m on is still the platform's end; 700 m on, the rider stayed on.
+  await h.at("15:36:30");
+  await h.fix(beyond(0.13), 10, 14);
+  assert.equal(h.plans.length, 0);
+  await h.at("15:36:45");
+  await h.fix(beyond(0.3), 10, 14);
+  assert.equal(h.plans.length, 1);
+  const req = h.plans[0];
+  assert.deepEqual([req.from.lon, req.from.lat], WUHLHEIDE);
+  // Wuhlheide is about 1.6 km on: at 12 m/s, about 2 min 15 s, from 15:36:45.
+  const reachSec = (Date.parse(req.time!) - clock("15:36:45")) / 1000;
+  assert.ok(reachSec > 100 && reachSec < 200, `${reachSec} s`);
+  assert.match(h.text(), /You stayed on: new route from Wuhlheide/);
+  // Once only for this train.
+  await h.at("15:37:00");
+  await h.fix(beyond(0.4), 10, 14);
+  assert.equal(h.plans.length, 1);
+});
+
+test("trip screen: a poor or old fix past the station asks for nothing", async (t) => {
+  const h = setup(t);
+  await h.at("15:35:50");
+  await h.fix(KARLSHORST, 10, 0);
+  await h.at("15:36:45");
+  await h.fix(beyond(0.3), 150, 14);
+  assert.equal(h.plans.length, 0);
+});
