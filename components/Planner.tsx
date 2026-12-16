@@ -10,7 +10,7 @@ import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/c
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
-import { shortStationName, toLocalInputValue } from "@/lib/format";
+import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, storeSettings, type Settings } from "@/lib/settings";
@@ -319,7 +319,7 @@ export function Planner() {
   /** The earliest a route may leave, for a bike leg made longer to reach its elevator: the time asked for, or now. */
   function earliestStart(): number {
     if (timeMode !== "depart") return Date.now();
-    const asked = new Date(timeValue).getTime();
+    const asked = fromBerlinInput(timeValue).getTime();
     return Number.isFinite(asked) ? Math.max(asked, Date.now()) : Date.now();
   }
 
@@ -470,7 +470,7 @@ export function Planner() {
       ...(!bikeOnly && settings.avoid.length > 0 ? { avoid: settings.avoid } : {}),
     };
     if (timeMode !== "now") {
-      const date = new Date(timeValue);
+      const date = fromBerlinInput(timeValue);
       if (Number.isNaN(date.getTime())) {
         setStatus({ kind: "error", message: "Please pick a valid date and time." });
         return;

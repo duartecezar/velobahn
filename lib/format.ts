@@ -10,7 +10,7 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
 }
 
 export function formatDistance(meters: number): string {
@@ -46,8 +46,21 @@ export function legLabel(leg: Leg): string {
   return leg.lineName ?? leg.transitMode ?? "Transit";
 }
 
-/** "2026-10-29T08:30" in local time, the format of <input type="datetime-local">. */
+const berlinInput = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+/** Berlin wall time for the planner's datetime-local input. */
 export function toLocalInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return berlinInput.format(date).replace(" ", "T");
+}
+
+/** Round-trip the two Berlin offsets. Prefer the first occurrence of a repeated autumn hour. */
+export function fromBerlinInput(value: string): Date {
+  for (const offset of ["+02:00", "+01:00"]) {
+    const date = new Date(value + offset);
+    if (Number.isFinite(date.getTime()) && toLocalInputValue(date) === value) return date;
+  }
+  return new Date(NaN);
 }
