@@ -286,3 +286,14 @@ test("malformed imported dates are dropped without rejecting the good trips", as
   assert.deepEqual(result.moved.history?.map((r) => r.id), ["good"]);
   assert.deepEqual(parseHistory(keys[HISTORY_KEY]).map((r) => r.id), ["good"]);
 });
+
+test("imported places keep only valid place fields, as a normal storage load does", async () => {
+  const places = {
+    places: [{ id: "alex", name: "Alexanderplatz", place: { ...ALEX, kind: {}, detail: { text: "bad" }, address: ["bad"], extra: "unused" } }],
+    lists: [],
+  };
+  const result = await decode(`velobahn:j:${btoa(JSON.stringify({ v: 1, keys: { [SAVED_PLACES_KEY]: places } }))}`);
+  assert.ok(result.ok);
+  assert.deepEqual(result.moved.places?.places[0].place, ALEX);
+  assert.deepEqual(parseSavedPlaces(places)?.places[0].place, ALEX);
+});

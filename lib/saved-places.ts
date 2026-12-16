@@ -87,8 +87,13 @@ function parsePlace(v: unknown): Place | null {
   if (!isRecord(v) || !nonEmpty(v.id) || !nonEmpty(v.name)) return null;
   const { lat, lon } = v;
   if (typeof lat !== "number" || typeof lon !== "number") return null;
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  return v as unknown as Place;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return {
+    id: v.id, name: v.name, lat, lon,
+    kind: v.kind === "address" || v.kind === "stop" ? v.kind : "place",
+    ...(typeof v.detail === "string" ? { detail: v.detail } : {}),
+    ...(typeof v.address === "string" ? { address: v.address } : {}),
+  };
 }
 
 function parseEntry(v: unknown, listIds: Set<string>): SavedPlace | null {
