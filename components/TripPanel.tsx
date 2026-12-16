@@ -59,33 +59,34 @@ import {
   atDestination,
   atDestinationPaused,
   buildTrack,
+  type Countdown,
   endNeedsConfirm,
   estimateArrival,
   fixTimeMs,
+  gpsOf,
   hasArrived,
   locate,
-  movedOffOnTrain,
-  MISSED_AFTER_MS,
   mayReroute,
+  MISSED_AFTER_MS,
+  type Moment,
+  movedOffOnTrain,
   nextCountdown,
   OFF_ROUTE_M,
   offRouteProgress,
-  PAUSED_ARRIVE_AFTER_MS,
-  ON_TRAIN_MPS,
   offRouteText,
   ON_ROUTE,
+  ON_TRAIN_MPS,
+  PAUSED_ARRIVE_AFTER_MS,
   PRECISE_FIX_M,
+  type Progress,
   remainingDistanceM,
   rerouteDue,
-  stepText,
-  STATION_LENGTH_M,
-  surelyOffM,
-  tripMoment,
-  type Countdown,
-  type Moment,
-  type Progress,
   type Reroutes,
+  STATION_LENGTH_M,
+  stepText,
+  surelyOffM,
   type Track,
+  tripMoment,
 } from "@/lib/trip";
 import { ModeSign, trainName } from "./ItineraryList";
 import { ManeuverGlyph } from "./ManeuverGlyph";
@@ -95,9 +96,6 @@ import type { WakeState } from "./use-wake-lock";
 
 /** How long the note about a long way round a station stays, from the start of the leg. */
 const DETOUR_NOTE_MS = 20_000;
-/** A fix older than this (a tunnel, a phone in a pocket), or less precise, leaves the banner to the timetable. */
-const FRESH_FIX_MS = 30_000;
-const FRESH_FIX_M = 150;
 /** The bike ticket's line shows this long after Start (P7), then never nags again. */
 const TICKET_NOTE_MS = 20_000;
 /** A reroute's search gives up after this: one stuck on a poor connection would block every later one. */
@@ -501,8 +499,7 @@ export function TripPanel({
     const known = trainsTo.get(key) ?? [];
     if (!ourTrainGone(train, known, nowMs)) return;
     const fix = lastFixRef.current;
-    const fresh = fix !== null && nowMs - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M;
-    const arrival = estimateArrival(current, p, nowMs, { fresh, speedMps: fix?.speedMps });
+    const arrival = estimateArrival(current, p, nowMs, gpsOf(fix, nowMs));
     const reachMs = arrival.missed === train ? (arrival.missedReachMs ?? nowMs) : nowMs;
     const epoch = resumeEpochRef.current;
     const decide = (trains: OtherTrain[]) => {
@@ -708,7 +705,8 @@ export function TripPanel({
   const nextLeg = itinerary.legs[legIndex + 1];
 
   const fix = lastFixRef.current;
-  const gps = { fresh: fix !== null && now - fix.atMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M, speedMps: fix?.speedMps };
+  // Fresh draws the rider on the route; only firm says get off (lib/trip.ts, gpsOf).
+  const gps = gpsOf(fix, now);
   // Off the route on a bike or push leg: no manoeuvre, and what is left goes in a straight line to
   // where the route goes on, never from the nearest point of the route (often its very end).
   const offRoute = progress != null && leg.mode !== "TRANSIT" && surelyOffM(progress.offRouteM, fix?.accuracyM) > OFF_ROUTE_M;

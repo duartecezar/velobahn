@@ -39,10 +39,21 @@ const ARRIVE_RADIUS_M = 30;
 const ARRIVE_MAX_ACCURACY_M = 50;
 /** Arriving at the path end instead of the pin requires this little route left. */
 const ARRIVE_ROUTE_LEFT_M = 100;
-/** Planned time this close to getting off: warn even without a position (GPS is poor on trains and in tunnels). */
+/** With no stop list, this long before the train reaches the station by where it is: get off at the next stop. */
 const GET_OFF_BEFORE_MS = 90_000;
-/** This close to the station to get off at, along the line, warn too: the train may be early, or an earlier one. */
+/** With no stop list, this close to the station to get off at along the line: get off at the next stop. */
 const GET_OFF_WITHIN_M = 800;
+/** A fix this recent and this precise draws the rider on the route (lib/trip.ts, locate). */
+export const FRESH_FIX_MS = 30_000;
+export const FRESH_FIX_M = 150;
+/**
+ * Only a fix this recent and this precise can say get off (owner, 2026-12-16): the banner, the voice
+ * and the screen reader alike. Without one, underground or back from the background, they wait.
+ */
+export const FIRM_FIX_MS = 20_000;
+export const FIRM_FIX_M = 100;
+/** A firm fix at train speed this far past the station to get off at: the rider stayed on (owner, 2026-12-04). */
+export const STAYED_ON_M = 500;
 /** Past a stop by this much counts as having left it. */
 const PAST_STOP_M = 50;
 /** Slower than this, the rider is standing, not on a moving train. */
@@ -259,19 +270,34 @@ export function movedOffOnTrain(track: Track, before: Progress | null, now: Prog
 }
 
 /**
- * The moment of the trip, which decides how the banner looks. Position decides when it
- * is fresh; otherwise the timetable does. Errors lean early: getting off too late is worse.
+ * The moment of the trip, which decides how the banner looks, and what the voice and the screen
+ * reader say. Position decides when it is fresh; otherwise the timetable does, except getting off:
+ * only a firm fix says that (owner, 2026-12-16; a later train than planned was told two stops early).
  */
 export type Moment =
   | { kind: "riding" }
   | { kind: "waiting"; leg: Leg; startMs: number }
-  | { kind: "on-train"; leg: Leg; stopsLeft: number | null; minutes: number; arrivalMs: number }
+  /** `located`: a firm fix has the rider on this train. */
+  | { kind: "on-train"; leg: Leg; stopsLeft: number | null; minutes: number; arrivalMs: number; located: boolean }
   | { kind: "get-off"; leg: Leg; here: boolean };
 
 export interface Gps {
   /** A recent, usable fix: false with no fix, an old one (a tunnel) or a very imprecise one. */
   fresh: boolean;
+  /** Recent and precise enough to say get off (FIRM_FIX_MS, FIRM_FIX_M). */
+  firm?: boolean;
   speedMps?: number | null;
+}
+
+/** What the last fix is good for now: drawing the rider (fresh), and saying get off (firm). */
+export function gpsOf(fix: { atMs: number; accuracyM: number; speedMps?: number | null } | null, nowMs: number): Gps {
+  if (!fix) return { fresh: false, firm: false };
+  const ageMs = nowMs - fix.atMs;
+  return {
+    fresh: ageMs < FRESH_FIX_MS && fix.accuracyM <= FRESH_FIX_M,
+    firm: ageMs < FIRM_FIX_MS && fix.accuracyM <= FIRM_FIX_M,
+    speedMps: fix.speedMps,
+  };
 }
 
 const NO_FIX: Gps = { fresh: false };
@@ -362,10 +388,13 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
   // Another train's intermediate stop times are unknown; only position can count its stops.
   const stopsKnown = stops.length > 0 && (along !== null || trainEndMs === undefined);
   const arrivalMs = trainEndMs ?? trainArrivalMs(track, index, progress, nowMs, gps);
-  const remainingM = along ? current.lengthM - along.alongM : null;
-  const lastStopLeft = stopsKnown && passed >= stops.length;
-  if (nowMs >= arrivalMs - GET_OFF_BEFORE_MS || lastStopLeft || (remainingM !== null && remainingM <= GET_OFF_WITHIN_M)) {
-    return { kind: "get-off", leg, here: nowMs >= endMs || (remainingM !== null && remainingM <= STATION_LENGTH_M / 2) };
+  // Getting off, only where a firm fix puts the rider: past the last stop before the station, or,
+  // with no stop list, near it by where the train is. Never by the timetable alone.
+  const located = along !== null && gps.firm === true;
+  if (located) {
+    const remainingM = current.lengthM - along.alongM;
+    const between = stopsKnown ? passed >= stops.length : remainingM <= GET_OFF_WITHIN_M || nowMs >= arrivalMs - GET_OFF_BEFORE_MS;
+    if (between) return { kind: "get-off", leg, here: remainingM <= STATION_LENGTH_M / 2 };
   }
   return {
     kind: "on-train",
@@ -373,6 +402,7 @@ export function tripMoment(track: Track, progress: Progress | null, nowMs: numbe
     stopsLeft: stopsKnown ? stops.length - passed + 1 : null,
     minutes: Math.max(1, Math.ceil((arrivalMs - nowMs) / 60_000)),
     arrivalMs,
+    located,
   };
 }
 
@@ -409,6 +439,21 @@ export function nextCountdown(track: Track, progress: Progress, nowMs: number, g
     t += leg.durationSec * 1000;
   }
   return { kind: "to-destination", minutes: minutes(t - nowMs) };
+}
+
+/**
+ * The train leg the rider stayed on past the station to get off at, or null: a firm fix at train
+ * speed more than 500 m from that station, the train's line behind it (at the end of the leg, or
+ * already on the leg after it).
+ */
+export function stayedOn(track: Track, progress: Progress, position: LonLat, gps: Gps): number | null {
+  if (!gps.firm || (gps.speedMps ?? 0) <= ON_TRAIN_MPS) return null;
+  const onTrain = track.legs[progress.legIndex].leg.mode === "TRANSIT";
+  const index = onTrain ? progress.legIndex : progress.legIndex - 1;
+  const train = track.legs[index];
+  if (train?.leg.mode !== "TRANSIT") return null;
+  if (onTrain && progress.remainingLegM > AT_STOP_M) return null;
+  return distanceM(position, [train.leg.to.lon, train.leg.to.lat]) > STAYED_ON_M ? index : null;
 }
 
 /** Off the route by more than 60 m for this long, or by more than 150 m for 5 s (a clear wrong turn), before a new route is fetched. */
