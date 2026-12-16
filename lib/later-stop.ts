@@ -45,6 +45,7 @@ function laterStop(it: Itinerary, pool: Itinerary[]): { option: Itinerary; later
       .filter(
         (l) =>
           isTrain(l) &&
+          !l.cancelled &&
           sameTrain(l, train) &&
           l.to.name !== train.to.name &&
           ms(l.endTime) > ms(train.endTime) &&
@@ -84,7 +85,7 @@ export function withLaterStops(options: Itinerary[], pool: Itinerary[]): Itinera
     const later = laterStop(it, pool);
     if (!later) return [it];
     // Only this list: a copy in the other search's list is folded when ranked, keeping this one.
-    const known = options.some((o) => sameOption(o, later.option));
+    const known = options.some((o) => !o.legs.some((l) => l.cancelled) && sameOption(o, later.option));
     if (later.laterSec <= LATER_STOP_LATER_SEC) return known ? [] : [later.option];
     return known ? [it] : [it, later.option];
   });
