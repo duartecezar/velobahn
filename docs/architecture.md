@@ -88,7 +88,8 @@ stateDiagram-v2
   Waiting --> OnTrain: moved off along the line,<br/>or the timetable says it left
   Waiting --> Missed: still in the station 3 min<br/>after the train really left
   Missed --> Waiting: the next train to the same stop
-  OnTrain --> GetOff: left the stop before yours<br/>("Get off at the next station")
+  OnTrain --> GetOff: a precise fix past the stop before yours<br/>("Get off at the next station")
+  OnTrain --> Riding: 500 m past your station, or 300 m off the line<br/>→ new route from the next station
   GetOff --> Riding: off the train, next bike leg
   GetOff --> Waiting: change of trains
   Riding --> Riding: 60 m off the route for 15 s<br/>→ new route (30 s apart)
@@ -104,6 +105,7 @@ stateDiagram-v2
 - **Missed train** (`lib/trip-trains.ts`, `missedInStation`): a usable fix (200 m or better), taken at least 2 min after the train left by the BVG's live time, still in the boarding station 3 min after it left. The trip then rolls on to the next train to the same stop. An earlier train to the same stop, once boarded, replaces the planned one.
 - **Pause** (`lib/trip-pause.ts`): nothing counts while paused, neither distance nor time nor trains. The trip asks "Taking a break?" when the rider stands still for a while; it never ends a trip by itself, except on arrival.
 - **On the way**: the BVG board is checked on Start and near each station for a cancelled train. In the Required and Preferred elevator modes, the stations ahead are checked against FaSta at boarding and every 5 minutes. A problem shows a banner and "New route"; the app never re-routes by itself.
+- **Getting off** (`lib/trip.ts`, `gpsOf`): only a *firm* fix, under 20 s old and within 100 m, says get off or counts the stops left; the timetable alone never does, since a later train than planned would be told the wrong stop. Without one, the banner shows the station and the arrival time and nothing is said. A firm fix at train speed 500 m past the station to get off at (`stayedOn`), or 300 m off the train's line (`onAnotherTrain`), asks once per train for a new route from the next S-Bahn or U-Bahn station ahead (`lib/stayed-on.ts`, from the stations the map draws), for when the train gets there.
 - **Spoken alerts** (`lib/spoken-alerts.ts`): "Get off at the next station, X." and "Get off now, X.", once per ride. Nothing is said while paused or hidden, and a phrase more than 60 s late is dropped.
 - **Screen readers** (`lib/trip-announce.ts`): the banner changes with every fix, so it is not a live region. A hidden one says a sentence when the instruction changes ("Turn right onto X.", "Take the S7 towards Y. Platform 3. Board at the back.", "Trip paused."), keyed by the route, leg, step and phase or by the ride and its moment, never by the distance. A cancelled train has its own alert. It works with Spoken alerts off.
 - **The position arrow** (`lib/rider-position.ts`): it snaps to the route with hysteresis and ignores moves smaller than the fix's accuracy while slow. A light smoothing and a steadier heading keep it from trembling.

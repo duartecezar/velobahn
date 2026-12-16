@@ -132,7 +132,7 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 
 ## Quality and process
 
-- **424 tests in 51 files**, run in the local time zone and again with `TZ=UTC`.
+- **439 tests in 54 files**, run in the local time zone and again with `TZ=UTC`.
   - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, the CSV export, and the transfer code that moves a rider's data to the new address.
   - The trip screen is driven fix by fix with mocked timers.
 - **CI** on every pull request and push to `main`: `tsc --noEmit`, `npm test`, `TZ=UTC npm test` ([workflow](.github/workflows/ci.yml)).
