@@ -6,6 +6,7 @@
 // call more. No network here.
 
 import type { Itinerary, Leg } from "./contract";
+import { sameOption } from "./profiles";
 
 /** Staying on replaces the option when it arrives at most this much later... */
 export const LATER_STOP_LATER_SEC = 60;
@@ -76,11 +77,15 @@ function laterStop(it: Itinerary, pool: Itinerary[]): { option: Itinerary; later
  * from the later stop are both in `pool` (every option found) and it rides at least 2 min less: in
  * place of the option when it arrives at most 1 min later, else right after it when it arrives at
  * most 5 min later and rides at least as much less. Only the last train: changes stay as they were.
+ * Never a second copy of an option already in `options`: replaced, the earlier stop simply goes.
  */
 export function withLaterStops(options: Itinerary[], pool: Itinerary[]): Itinerary[] {
   return options.flatMap((it) => {
     const later = laterStop(it, pool);
     if (!later) return [it];
-    return later.laterSec <= LATER_STOP_LATER_SEC ? [later.option] : [it, later.option];
+    // Only this list: a copy in the other search's list is folded when ranked, keeping this one.
+    const known = options.some((o) => sameOption(o, later.option));
+    if (later.laterSec <= LATER_STOP_LATER_SEC) return known ? [] : [later.option];
+    return known ? [it] : [it, later.option];
   });
 }

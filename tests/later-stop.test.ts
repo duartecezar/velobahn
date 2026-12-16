@@ -97,3 +97,14 @@ test("never another train: a different line, departure or boarding stop is not t
   // Nothing found to ride from the later stop: as it was.
   assert.equal(lines(withLaterStops([early], [early, sameTrainOn])[0]), lines(early));
 });
+
+test("never a second copy of an option Transitous already gave: the same train, stop and ride", () => {
+  // Transitous itself also answered the S8 to Schöneweide with the 7 min ride.
+  const slowOn = {
+    ...sameTrainOn,
+    legs: sameTrainOn.legs.map((l) => (l.lineName === "S8" ? { ...l, endTime: iso(14), durationSec: 13 * 60 } : l)),
+  };
+  const given = withLaterStops([early], [early, slowOn, s9])[1];
+  const result = withLaterStops([early, given], [early, given, slowOn, s9]);
+  assert.deepEqual(result.map(lines), [lines(early), "BIKE1 S8>Schöneweide BIKE7"]);
+});
