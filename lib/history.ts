@@ -381,7 +381,8 @@ export function mergeHistory(here: TripRecord[], other: TripRecord[]): { records
   return { records: fresh.length > 0 ? kept([...here, ...fresh]) : here, added: fresh.length, same: other.length - fresh.length };
 }
 
-function kept(records: TripRecord[]): TripRecord[] {
+/** Newest first, at most MAX_RECORDS, only the newest MAX_TRACKS with their trace. Sorts `records` itself. */
+export function kept(records: TripRecord[]): TripRecord[] {
   return records
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .slice(0, MAX_RECORDS)
