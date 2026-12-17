@@ -499,7 +499,7 @@ export function Planner() {
       return;
     }
     // Then, for a bike leg with a lot of cobblestones or some rough ways, one more option round them; on any trouble, none.
-    const avoid = legToAvoid(found);
+    const avoid = legToAvoid(found, { bikeOnly });
     if (!avoid) return;
     const leg = found[avoid.index].legs[avoid.legIndex];
     const route = await bikeRoute(leg.from, leg.to, controller.signal);

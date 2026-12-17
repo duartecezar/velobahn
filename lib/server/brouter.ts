@@ -24,6 +24,12 @@ const PROFILE_TTL_MS = 6 * 3600_000;
 const BROUTER_DAILY_LIMIT = 150;
 export const ELEVATOR_DAILY_LIMIT = 100;
 const MAX_CACHE_ENTRIES = 300;
+/**
+ * After brouter.de fails (a timeout, a network error, a 5xx, or a failed profile upload), no way round
+ * is asked for this long (roadmap, 2026-12-17): an outage costs at most one call per 2 min, not
+ * one or two per search. In memory, as FaSta's back-off; an answer without a route isn't a failure.
+ */
+export const BROUTER_RETRY_AFTER_MS = 2 * 60_000;
 /** A piece to an elevator is kept a day: the streets round a station seldom change. */
 const ELEVATOR_TTL_MS = 24 * 3600_000;
 
@@ -31,8 +37,18 @@ const cache = new Map<string, { value: BikeRoute | null; expiresAt: number }>();
 const elevatorCache = new Map<string, { value: BikeRoute | null; expiresAt: number }>();
 const counter = dailyLimit({ call: BROUTER_DAILY_LIMIT, elevator: ELEVATOR_DAILY_LIMIT });
 let profile: { id: string; until: number } | null = null;
+/** When the ways round last failed. */
+let failedAt = -Infinity;
 
-async function brouter(url: string, init?: RequestInit, kind: "call" | "elevator" = "call"): Promise<Response | null> {
+/** brouter.de failing: nothing asked for a way round until BROUTER_RETRY_AFTER_MS has passed. */
+function failed(why: unknown): null {
+  failedAt = Date.now();
+  console.warn(`[brouter] failing (${why}): no way round for ${BROUTER_RETRY_AFTER_MS / 60_000} min`);
+  return null;
+}
+
+/** The answer; "failed" for a timeout or a network error; null past the day's limit. */
+async function brouter(url: string, init?: RequestInit, kind: "call" | "elevator" = "call"): Promise<Response | "failed" | null> {
   const count = counter.take(kind);
   if (count === null) return null;
   console.info(`[brouter] ${kind === "call" ? "" : `${kind} `}call #${count} today (cache miss)`);
@@ -44,7 +60,7 @@ async function brouter(url: string, init?: RequestInit, kind: "call" | "elevator
       cache: "no-store",
     });
   } catch {
-    return null;
+    return "failed";
   }
 }
 
@@ -57,16 +73,18 @@ async function profileId(fresh: boolean): Promise<string | null> {
     headers: { "Content-Type": "text/plain" },
     body: NO_COBBLES_PROFILE,
   });
-  const answer = (await res?.json().catch(() => null)) as { profileid?: unknown; error?: unknown } | null;
+  if (res === null) return null;
+  if (res === "failed" || res.status >= 500) return failed(`profile upload ${res === "failed" ? "" : res.status}`.trim());
+  const answer = (await res.json().catch(() => null)) as { profileid?: unknown; error?: unknown } | null;
   if (!answer || answer.error || typeof answer.profileid !== "string" || !/^custom_\d+$/.test(answer.profileid)) {
-    console.warn("[brouter] profile upload failed", answer?.error ?? res?.status);
-    return null;
+    // Without our profile there is no way round to ask for: the same back-off.
+    return failed(`profile upload refused: ${answer?.error ?? res.status}`);
   }
   profile = { id: answer.profileid, until: Date.now() + PROFILE_TTL_MS };
   return profile.id;
 }
 
-async function route(from: LatLon, to: LatLon, id: string): Promise<{ ok: boolean; route: BikeRoute | null }> {
+async function route(from: LatLon, to: LatLon, id: string): Promise<{ ok: boolean; failed?: true; route: BikeRoute | null }> {
   const params = new URLSearchParams({
     lonlats: `${from.lon.toFixed(6)},${from.lat.toFixed(6)}|${to.lon.toFixed(6)},${to.lat.toFixed(6)}`,
     profile: id,
@@ -76,6 +94,7 @@ async function route(from: LatLon, to: LatLon, id: string): Promise<{ ok: boolea
     timode: "2",
   });
   const res = await brouter(`${BROUTER_URL}?${params}`);
+  if (res === "failed" || (res && res.status >= 500)) return { ok: false, failed: true, route: null };
   if (!res?.ok) return { ok: false, route: null };
   return { ok: true, route: readBrouter(await res.json().catch(() => null)) };
 }
@@ -85,16 +104,19 @@ export async function bikeRoute(from: LatLon, to: LatLon): Promise<BikeRoute | n
   const key = `${from.lat.toFixed(5)},${from.lon.toFixed(5)}>${to.lat.toFixed(5)},${to.lon.toFixed(5)}`;
   const hit = cache.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
+  if (Date.now() - failedAt < BROUTER_RETRY_AFTER_MS) return null;
 
   const known = profile !== null && profile.until > Date.now();
   let id = await profileId(false);
   if (!id) return null;
   let answer = await route(from, to, id);
+  if (answer.failed) return failed("route");
   // A refused route with a profile uploaded earlier: it may be gone from the server. Once more, fresh.
   if (!answer.ok && known) {
     id = await profileId(true);
     if (!id) return null;
     answer = await route(from, to, id);
+    if (answer.failed) return failed("route");
   }
   if (!answer.ok) return null;
   cache.delete(key);
@@ -120,7 +142,7 @@ export async function elevatorRoute(from: LatLon, to: LatLon): Promise<BikeRoute
     timode: "2",
   });
   const res = await brouter(`${BROUTER_URL}?${params}`, undefined, "elevator");
-  if (!res) return null;
+  if (!res || res === "failed") return null;
   const value = res.ok ? readBrouter(await res.json().catch(() => null)) : null;
   elevatorCache.delete(key);
   elevatorCache.set(key, { value, expiresAt: Date.now() + ELEVATOR_TTL_MS });

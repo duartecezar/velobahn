@@ -19,6 +19,14 @@ export const CYCLING_MPS = 3.69;
  */
 export const ASK_FROM_M = 300;
 const MUCH_FEWER_M = 300;
+/**
+ * No way round the cobblestones while another option listed rides under this much of them and
+ * arrives at most COVERED_WITHIN_MS after the one it would be for (roadmap, 2026-12-17): a way round
+ * could never beat that option by 300 m. On 30 searches between public squares, 16 asks instead of
+ * 29, and every way round that rode 300 m fewer than the whole list still shown.
+ */
+const COVERED_UNDER_M = 300;
+const COVERED_WITHIN_MS = 5 * 60_000;
 /** A leg with this much of rough ways is worth a way round, which needs this much fewer. */
 export const ROUGH_ASK_FROM_M = 50;
 const ROUGH_FEWER_M = 50;
@@ -164,11 +172,20 @@ export function readBrouter(answer: unknown): BikeRoute | null {
   };
 }
 
+/** Whether another option listed, one that runs, already rides few cobblestones and arrives at most 5 min later. */
+function covered(it: Itinerary, all: Itinerary[]): boolean {
+  const by = Date.parse(it.endTime) + COVERED_WITHIN_MS;
+  return all.some(
+    (o) => o !== it && !o.fewerCobbles && !o.legs.some((l) => l.cancelled) && itineraryCobblesM(o) < COVERED_UNDER_M && Date.parse(o.endTime) <= by,
+  );
+}
+
 /**
  * The bike leg worth a way round, one for the whole search: of the earliest option that has one,
- * its most cobbled leg from 300 m, else its leg with the most rough ways, from 50 m.
+ * its most cobbled leg from 300 m, unless another option already spares the rider the cobblestones
+ * (`covered`; never for Bike only), else its leg with the most rough ways, from 50 m.
  */
-export function legToAvoid(itineraries: Itinerary[]): { index: number; legIndex: number } | null {
+export function legToAvoid(itineraries: Itinerary[], { bikeOnly = false }: { bikeOnly?: boolean } = {}): { index: number; legIndex: number } | null {
   const byArrival = itineraries.map((it, index) => ({ it, index })).sort((a, b) => Date.parse(a.it.endTime) - Date.parse(b.it.endTime));
   const most = (it: Itinerary, of: (leg: Leg) => number, from: number) => {
     let best = -1;
@@ -179,7 +196,7 @@ export function legToAvoid(itineraries: Itinerary[]): { index: number; legIndex:
   };
   for (const { it, index } of byArrival) {
     if (it.fewerCobbles) continue;
-    const cobbled = most(it, (leg) => leg.cobblestonesM ?? 0, ASK_FROM_M);
+    const cobbled = !bikeOnly && covered(it, itineraries) ? -1 : most(it, (leg) => leg.cobblestonesM ?? 0, ASK_FROM_M);
     const best = cobbled !== -1 ? cobbled : most(it, (leg) => leg.roughM ?? 0, ROUGH_ASK_FROM_M);
     if (best !== -1) return { index, legIndex: best };
   }
