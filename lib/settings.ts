@@ -3,6 +3,8 @@
 // browser under one key; with none stored the app plans as before, at 13.3 km/h with every type of
 // train, assumes no bike ticket, and doesn't check elevators.
 
+import { isTime, stableJson } from "./stable-json";
+
 /** Normal bike, or an e-bike (Pedelec) assisted up to 25 km/h. S-Pedelecs and cargo bikes are left out: trains exclude them, or it's unclear (§7). */
 export type BikeType = "normal" | "ebike";
 /** The types of train a rider can leave out (owner, 2026-11-05). */
@@ -34,6 +36,8 @@ export interface Settings {
   lastBackupAt?: string;
   /** The day the History sheet's backup reminder was closed: hidden for 30 days from then. */
   backupReminderClosedAt?: string;
+  /** When the rider last changed a setting here, for sync (v0.6); absent on settings stored before. */
+  settingsUpdatedAt?: number;
 }
 
 export const SETTINGS_KEY = "bike-project:settings:v1";
@@ -117,7 +121,20 @@ export function parseSettings(v: unknown): Settings {
     ...(s.spokenAlerts === false ? { spokenAlerts: false as const } : {}),
     ...(isCalendarDate(s.lastBackupAt) ? { lastBackupAt: s.lastBackupAt } : {}),
     ...(isCalendarDate(s.backupReminderClosedAt) ? { backupReminderClosedAt: s.backupReminderClosedAt } : {}),
+    ...(isTime(s.settingsUpdatedAt) ? { settingsUpdatedAt: s.settingsUpdatedAt } : {}),
   };
+}
+
+/** The settings without what is this phone's alone (the backup's dates) or sync's own time: what syncs. */
+export function syncedSettings({ settingsUpdatedAt: _, lastBackupAt: _b, backupReminderClosedAt: _c, ...rest }: Settings): Omit<Settings, "settingsUpdatedAt" | "lastBackupAt" | "backupReminderClosedAt"> {
+  return rest;
+}
+
+/** The rider's change, stamped for sync (v0.6) when something that syncs changed; otherwise the time it had. */
+export function stampSettings(before: Settings, next: Settings, nowMs: number): Settings {
+  if (stableJson(syncedSettings(before)) !== stableJson(syncedSettings(next))) return { ...next, settingsUpdatedAt: nowMs };
+  const { settingsUpdatedAt: _, ...rest } = next;
+  return before.settingsUpdatedAt ? { ...rest, settingsUpdatedAt: before.settingsUpdatedAt } : rest;
 }
 
 /** Whether the trip says when to get off. */
