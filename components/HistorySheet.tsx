@@ -1,5 +1,6 @@
 "use client";
 
+import { appSync } from "@/lib/sync-app";
 import { BackupReminder } from "./Backup";
 import { Sheet } from "./Sheet";
 
@@ -313,6 +314,7 @@ export function HistorySheet({ settings, onChange, onClose }: { settings: Settin
   // What could be written: when storage is full, the oldest traces have gone.
   function update(next: TripRecord[]) {
     setRecords(storeHistory(next));
+    appSync()?.changedHere();
   }
 
   const opened = records.find((r) => r.id === open);
@@ -349,7 +351,10 @@ export function HistorySheet({ settings, onChange, onClose }: { settings: Settin
                 <ExportPanel
                   records={records}
                   onWork={(ids, work) => update(markWorkAll(records, ids, work))}
-                  onAddresses={(found) => setRecords((current) => storeHistory(withAddresses(current, found)))}
+                  onAddresses={(found) => {
+                    setRecords((current) => storeHistory(withAddresses(current, found)));
+                    appSync()?.changedHere();
+                  }}
                   onClose={() => setExporting(false)}
                 />
               ) : (

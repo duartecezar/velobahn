@@ -31,6 +31,9 @@ export function componentHarness(file: string, name: string, mocks: Record<strin
     useCallback(callback: (...args: any[]) => any, deps: unknown[]) {
       return hooks.useMemo(() => callback, deps);
     },
+    useSyncExternalStore(_subscribe: unknown, getSnapshot: () => unknown) {
+      return getSnapshot();
+    },
     useEffect(effect: () => void | (() => void), deps?: unknown[]) {
       const i = cursor++;
       if (slots[i] && equal(slots[i].deps, deps)) return;

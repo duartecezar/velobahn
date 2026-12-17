@@ -15,7 +15,9 @@ import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfi
 import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
-import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, storeSettings, type Settings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
+import { appSync, setTripProbe } from "@/lib/sync-app";
+import { addTombstones } from "@/lib/sync-state";
 import { primeSpeech } from "@/lib/speech";
 import { readRerouted, withRerouted } from "@/lib/stayed-on";
 import { withBoardingPlatform } from "@/lib/platform";
@@ -43,6 +45,7 @@ import {
   newId,
   NO_SAVED_PLACES,
   setSlot,
+  stampPlaces,
   storeSavedPlaces,
   type SavedPlaces,
   type SavedSlot,
@@ -303,8 +306,11 @@ export function Planner() {
   function changeSettings(next: Settings) {
     // The elevator mode decides which routes show: a new search, as for the speed and the trains.
     const replan = next.speedKmh !== settings.speedKmh || next.avoid.join() !== settings.avoid.join() || next.elevators !== settings.elevators;
-    setSettings(next);
-    storeSettings(next);
+    // When, for sync (v0.6): the last change wins on the other phones.
+    const stamped = stampSettings(settings, next, Date.now());
+    setSettings(stamped);
+    storeSettings(stamped);
+    appSync()?.changedHere();
     if (replan) clearResults();
   }
 
@@ -313,6 +319,7 @@ export function Planner() {
     cancelStart();
     setFirstProfile(profile);
     storeFirstProfile(profile);
+    appSync()?.changedHere();
     if (status.kind !== "done" || tripRef.current) return;
     setSelected(cardOf(status.itineraries, profile));
     setOpenCard(null);
@@ -360,6 +367,7 @@ export function Planner() {
     } catch {
       // Storage blocked: the choice holds until the page closes.
     }
+    appSync()?.changedHere();
     clearResults();
   }
 
@@ -381,6 +389,33 @@ export function Planner() {
     setTrip(true);
   }, []);
 
+  // Sync (v0.6), when it's on: a round on opening, back in the foreground after 5 min, never during a
+  // trip; what a round brings is read again. After the trip resumed above, so it counts as running.
+  useEffect(() => {
+    setTripProbe(() => tripRef.current !== null);
+    const sync = appSync();
+    if (!sync) return;
+    void sync.syncNow();
+    const off = sync.onChanged(() => {
+      setSaved(loadSavedPlaces());
+      setSettings(loadSettings());
+      setFirstProfile(loadFirstProfile());
+      try {
+        setBikeOnly(localStorage.getItem(RIDE_MODE_KEY) === "bike");
+      } catch {
+        // Storage blocked: as it was.
+      }
+    });
+    const back = () => {
+      if (document.visibilityState === "visible") void sync.syncIfStale();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+
   // If location is already allowed, show "Your location" on the map and bias the search around it.
   useEffect(() => {
     void locateHereIfAllowed().then((here) => {
@@ -388,9 +423,14 @@ export function Planner() {
     });
   }, []);
 
-  function updateSaved(next: SavedPlaces) {
+  function updateSaved(changed: SavedPlaces) {
+    // When each changed, and what is gone, for sync (v0.6).
+    const now = Date.now();
+    const { saved: next, removed } = stampPlaces(saved, changed, now);
     setSaved(next);
     storeSavedPlaces(next);
+    addTombstones(localStorage, removed, now);
+    appSync()?.changedHere();
     // A place in the address fields follows its new name.
     const renamed = (place: Place | null) => {
       const entry = findByPlace(next, place?.id);
@@ -715,6 +755,8 @@ export function Planner() {
     logRef.current = null;
     tripRef.current = null;
     storeTrip(null);
+    // The trip just ridden, to the other phones: right after it, as sync waits during a trip.
+    void appSync()?.syncNow();
     setPausedAt(null);
     setTrip(false);
     setOutOnTrip([]);
@@ -963,6 +1005,7 @@ export function Planner() {
                 setMovedNote(true);
               }}
               onAdded={() => {
+                appSync()?.changedHere();
                 movedInRef.current = true;
                 // A change made before Done builds on the settings just added, not over them.
                 setSettings(loadSettings());

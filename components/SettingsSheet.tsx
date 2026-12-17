@@ -23,6 +23,7 @@ import { addReminderToCalendar, ticketStatus, validUntilText, withoutTicket, wit
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
 import { BackupSettings } from "./Backup";
+import { SyncSettings } from "./SyncSettings";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
 
@@ -205,6 +206,7 @@ export function SettingsSheet({
           </section>
         )}
 
+        <SyncSettings />
         <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} />
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
