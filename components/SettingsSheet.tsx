@@ -22,6 +22,7 @@ import {
 import { addReminderToCalendar, ticketStatus, validUntilText, withoutTicket, withTicketDates } from "@/lib/bike-ticket";
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
+import { BackupSettings } from "./Backup";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
 
@@ -34,8 +35,9 @@ const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
 
 /**
  * The bike and its speed, the elevators, the types of train to leave out, the bike ticket and the
- * spoken alerts (lib/settings.ts); each change is kept at once. On the app's two addresses, moving
- * the data from the old one to the new one (components/MoveData.tsx).
+ * spoken alerts (lib/settings.ts); each change is kept at once. A backup of this phone's data
+ * (components/Backup.tsx), then, on the app's two addresses, moving the data from the old one to
+ * the new one (components/MoveData.tsx).
  */
 export function SettingsSheet({
   settings,
@@ -202,6 +204,8 @@ export function SettingsSheet({
             </div>
           </section>
         )}
+
+        <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} />
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
       </div>

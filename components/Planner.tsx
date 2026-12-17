@@ -6,6 +6,7 @@ import { RIDE_MODE_KEY } from "@/lib/device-prefs";
 import { hereSide, movedNoticeShown, NEW_URL, setMovedNotice } from "@/lib/move-data";
 import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import { ticketOnRoute } from "@/lib/bike-ticket";
+import { keepDataIfWorth } from "@/lib/backup";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
@@ -289,6 +290,8 @@ export function Planner() {
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
   useEffect(() => setMovedNote(hereSide() === "old" && movedNoticeShown(localStorage)), []);
   useEffect(() => setSettings(loadSettings()), []);
+  // Once there is a trip, a saved place or a ticket date: ask the browser to keep them (lib/backup.ts).
+  useEffect(() => keepDataIfWorth(localStorage), [saved, settings.ticketTo, trip]);
 
   /** New settings, kept at once. Routes found with another speed or other trains go; the bike ticket only changes what is said. */
   function changeSettings(next: Settings) {
@@ -940,7 +943,7 @@ export function Planner() {
             .
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
-          {historyOpen && <HistorySheet onClose={() => setHistoryOpen(false)} />}
+          {historyOpen && <HistorySheet settings={settings} onChange={changeSettings} onClose={() => setHistoryOpen(false)} />}
           {settingsOpen && (
             <SettingsSheet
               settings={settings}
@@ -955,6 +958,8 @@ export function Planner() {
               }}
               onAdded={() => {
                 movedInRef.current = true;
+                // A change made before Done builds on the settings just added, not over them.
+                setSettings(loadSettings());
               }}
             />
           )}
