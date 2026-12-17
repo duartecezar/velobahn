@@ -2,6 +2,17 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.12 (2026-12-17)
+
+A review of v0.5.5 to v0.5.11: ten bug fixes, each with a regression test, and no new features.
+
+- **Trip alerts.** "On another train" now counts the whole GPS error, also for precise fixes, before deciding the train is 300 m off the line. Automatic new routes, when the rider stays on or is on another train, keep the 30 s gap between new routes. A station lookup still running when the trip is paused, ended or given a new route, or when the fix is no longer precise, no longer starts a new route, and the train can still be checked again.
+- **Staying on to a later stop.** A cancelled train no longer stands in for the running one, and with "Arrive by" an option that stays on arrives by the time asked for.
+- **Berlin time.** The time picked in the planner and the station clocks are Berlin time, also on a phone set to another time zone.
+- **The next station.** Where an S-Bahn and a U-Bahn station's points overlap, the nearer one is taken, whatever the order of the network file.
+- **Moved and stored data.** A trip with a malformed date, or a saved place with odd fields, is dropped or cleaned on loading and on a paste from the old address, instead of failing the whole history or keeping fields the app never writes.
+- **Simpler code.** The stop count is worked out in one place, only from a firm fix, and the two route sorts share one tie-breaker.
+
 ## v0.5.11 (2026-12-16)
 
 Trip fixes from the owner's rides: getting off at the right stop, also on a later train than planned, underground, or on the wrong train.
