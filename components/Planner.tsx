@@ -17,6 +17,7 @@ import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, storeSettings, type Settings } from "@/lib/settings";
 import { primeSpeech } from "@/lib/speech";
+import { readRerouted, withRerouted } from "@/lib/stayed-on";
 import { withBoardingPlatform } from "@/lib/platform";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import {
@@ -118,6 +119,8 @@ interface SavedTrip {
   itinerary: Itinerary;
   /** What the history will keep of this trip (lib/history.ts), with its pauses: one under way survives a reload. */
   log?: TripLog;
+  /** The trains that already asked for a new route on this trip (lib/stayed-on.ts, readRerouted): once each, across a reload. */
+  rerouted?: string[];
 }
 
 function loadTrip(): SavedTrip | null {
@@ -130,7 +133,10 @@ function loadTrip(): SavedTrip | null {
       localStorage.removeItem(TRIP_KEY);
       return null;
     }
-    return trip;
+    // Saved before v0.5.17, none; anything but train keys is dropped.
+    const { rerouted, ...rest } = trip;
+    const kept = readRerouted(rerouted);
+    return kept ? { ...rest, rerouted: kept } : rest;
   } catch {
     return null;
   }
@@ -1029,7 +1035,8 @@ export function Planner() {
           onReroute={(next) => {
             const [renamed] = withPlaceNames([next], HERE, status.to);
             setTripItinerary(renamed);
-            tripRef.current = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: renamed };
+            const rerouted = tripRef.current?.rerouted;
+            tripRef.current = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: renamed, ...(rerouted ? { rerouted } : {}) };
             saveTrip();
           }}
           onFix={recordFix}
@@ -1042,6 +1049,13 @@ export function Planner() {
           onArrive={arrive}
           onEnd={endTrip}
           onElevatorsOut={setOutOnTrip}
+          rerouted={tripRef.current?.rerouted}
+          onTrainRerouted={(key) => {
+            const current = tripRef.current;
+            if (!current) return;
+            tripRef.current = { ...current, rerouted: withRerouted(current.rerouted, key) };
+            saveTrip();
+          }}
         />
       )}
     </main>

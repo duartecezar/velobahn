@@ -25,6 +25,8 @@ export function tripScreen(
     plan?: (req: PlanRequest, signal?: AbortSignal) => Promise<PlanResponse>;
     /** Each new route asked for; the answer never comes. */
     onPlan?: (req: PlanRequest) => void;
+    /** The trains that already asked for a new route on this trip, as saved with it before a reload. */
+    rerouted?: string[];
   },
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
@@ -91,8 +93,14 @@ export function tripScreen(
   const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
   const rerouted: Itinerary[] = [];
+  // The trains TripPanel says asked for a new route, for the saved trip.
+  const trainsRerouted: string[] = [];
   const props = {
     itinerary: o.itinerary,
+    rerouted: o.rerouted,
+    onTrainRerouted(key: string) {
+      trainsRerouted.push(key);
+    },
     settings: o.settings ?? DEFAULT_SETTINGS,
     destination: o.destination,
     clock: {
@@ -139,6 +147,7 @@ export function tripScreen(
   return {
     arrived,
     rerouted,
+    trainsRerouted,
     settle,
     route(itinerary: Itinerary) { props.itinerary = itinerary; render(); },
     spoken,
