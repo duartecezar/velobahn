@@ -159,3 +159,44 @@ test("the way round Fastest is not Fastest too: a profile's label stays on its o
   }
   assert.deepEqual(fastest.profiles, ["fastest"]);
 });
+
+// A′ (roadmap, 2026-12-17): no way round the cobblestones when another option listed already rides
+// under 300 m of them and arrives at most 5 min after the one it would be for.
+const cobbled = (endMin: number, cobbles: number, extra: Partial<Leg> = {}) =>
+  itinerary([leg("BIKE", 0, 6, { cobblestonesM: cobbles, ...extra }), leg("TRANSIT", 7, endMin - 1), leg("BIKE", endMin - 1, endMin)]);
+const smooth = (endMin: number, cobbles = 120) => itinerary([leg("BIKE", 0, 8, { cobblestonesM: cobbles }), leg("TRANSIT", 9, endMin)]);
+
+test("A′: a listed option under 300 m of cobblestones, arriving within 5 min, means no way round", () => {
+  assert.equal(legToAvoid([cobbled(20, 600), smooth(25)]), null);
+  // 6 min later: the way round is asked for.
+  assert.deepEqual(legToAvoid([cobbled(20, 600), smooth(26)]), { index: 0, legIndex: 0 });
+  // Arriving sooner counts too; 300 m or more doesn't.
+  assert.equal(legToAvoid([cobbled(20, 600), smooth(15)]), null);
+  assert.deepEqual(legToAvoid([cobbled(20, 600), smooth(22, 300)]), { index: 0, legIndex: 0 });
+});
+
+test("A′: a cancelled option doesn't count as one to ride instead", () => {
+  const cancelled = smooth(22);
+  cancelled.legs[1] = { ...cancelled.legs[1], cancelled: true };
+  assert.deepEqual(legToAvoid([cobbled(20, 600), cancelled]), { index: 0, legIndex: 0 });
+});
+
+test("A′: Bike only always asks", () => {
+  const ride = itinerary([leg("BIKE", 0, 25, { cobblestonesM: 900 })]);
+  const other = itinerary([leg("BIKE", 0, 26, { cobblestonesM: 100 })]);
+  assert.deepEqual(legToAvoid([ride, other], { bikeOnly: true }), { index: 0, legIndex: 0 });
+  assert.deepEqual(legToAvoid([ride], { bikeOnly: true }), { index: 0, legIndex: 0 });
+});
+
+test("A′: rough ways keep their own trigger", () => {
+  const both = itinerary([leg("BIKE", 0, 6, { cobblestonesM: 600 }), leg("TRANSIT", 7, 18), leg("BIKE", 18, 20, { roughM: 80 })]);
+  assert.deepEqual(legToAvoid([both, smooth(22)]), { index: 0, legIndex: 2 });
+});
+
+test("A′, documented: a way round with fewer cobbles at the same time is given up for a listed option", () => {
+  // From the measurement: the option arriving 11 s sooner with a 597 m cobbled leg; a listed one
+  // with 226 m of cobblestones in all. Its way round would have had none, for twice the riding.
+  const asked = itinerary([leg("BIKE", 0, 25, { cobblestonesM: 597, distanceM: 6172 }), leg("TRANSIT", 26, 29.8)]);
+  const listed = itinerary([leg("BIKE", 0, 10, { cobblestonesM: 226 }), leg("TRANSIT", 11, 30)]);
+  assert.equal(legToAvoid([asked, listed]), null);
+});
