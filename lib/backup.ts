@@ -5,7 +5,8 @@
 // from the old address is, adding and never replacing. It never goes over the network.
 
 import { addDays, berlinDate, daysBetween, dayText } from "./bike-ticket";
-import { applyMove, collect, countPlaces, describeAdded, fromPayload, planMove, toPayload } from "./move-data";
+import { PREF_DEFAULTS } from "./device-prefs";
+import { applyMove, collect, countPlaces, describeAdded, fromPayload, planMove, toPayload, type Moved } from "./move-data";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 
 /** The History sheet's reminder: from this many trips. */
@@ -70,13 +71,26 @@ export function backupReminderDue(settings: Settings, trips: number, nowMs: numb
   return true;
 }
 
-/** Why a file can't be restored: not a backup, from a newer Velobahn, or the browser wouldn't keep it. */
-export type BackupError = "not-a-backup" | "newer" | "failed";
+/** Why a file can't be restored: not a backup, from a newer Velobahn, holding nothing, or the browser wouldn't keep it. */
+export type BackupError = "not-a-backup" | "newer" | "nothing" | "failed";
+
+/**
+ * A backup of a phone with nothing on it: no trips, no places, the default settings (whatever its
+ * backup dates) and the small choices at their defaults, as the map stores them on its first load.
+ */
+function holdsNothing(moved: Moved): boolean {
+  if (moved.history || moved.places) return false;
+  if (moved.settings) {
+    const { lastBackupAt: _, backupReminderClosedAt: __, ...settings } = moved.settings;
+    if (JSON.stringify(settings) !== JSON.stringify(DEFAULT_SETTINGS)) return false;
+  }
+  return Object.entries(moved.prefs).every(([key, value]) => PREF_DEFAULTS[key] === value);
+}
 
 /**
  * A backup file added to this phone as a paste from the old address is (lib/move-data.ts):
  * checked the same way, merged by id, nothing here replaced. `added` says what came in, empty
- * when everything was here already.
+ * when everything was here already; a backup holding nothing is said apart.
  */
 export function restoreBackup(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
@@ -89,10 +103,8 @@ export function restoreBackup(
     return { ok: false, error: "not-a-backup" };
   }
   const read = fromPayload(payload);
-  if (!read.ok) {
-    if (read.error === "nothing") return { ok: true, added: "" };
-    return { ok: false, error: read.error === "newer" ? "newer" : "not-a-backup" };
-  }
+  if (!read.ok) return { ok: false, error: read.error === "not-a-code" ? "not-a-backup" : read.error };
+  if (holdsNothing(read.moved)) return { ok: false, error: "nothing" };
   const plan = planMove(storage, read.moved);
   if (!applyMove(storage, plan)) return { ok: false, error: "failed" };
   return { ok: true, added: describeAdded(plan) };

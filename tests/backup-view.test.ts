@@ -129,14 +129,18 @@ test("Settings: Restore from a backup adds what is new, as a paste does", async 
   assert.match(v.text(), /Nothing new: all of it was here already\./);
 });
 
-test("Settings: a file that isn't a backup, or from a newer Velobahn, says so and adds nothing", async (t) => {
+test("Settings: a file that isn't a backup, from a newer Velobahn, or holding nothing, says so and adds nothing", async (t) => {
   const map = phone(t, {});
   const v = view("BackupSettings", DEFAULT_SETTINGS);
   v.render();
-  for (const text of ["", "not json", JSON.stringify({ v: 99, keys: {} })]) {
+  for (const text of ["", "not json", JSON.stringify({ v: 1, keys: { [SETTINGS_KEY]: "fast" } })]) {
     await v.host.find("input").onChange(picked(text));
     assert.match(v.text(), /This isn't a Velobahn backup\./);
   }
+  await v.host.find("input").onChange(picked(JSON.stringify({ v: 99, keys: {} })));
+  assert.match(v.text(), /This backup is from a newer Velobahn\. Reload this page and try again\./);
+  await v.host.find("input").onChange(picked(JSON.stringify({ v: 1, keys: {} })));
+  assert.match(v.text(), /This backup holds no saved places, trips or settings\./);
   assert.equal(map.size, 0);
   assert.equal(v.added(), 0);
 });

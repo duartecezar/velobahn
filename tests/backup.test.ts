@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Place } from "../lib/contract";
-import { RIDE_MODE_KEY } from "../lib/device-prefs";
+import { MAP_3D_KEY, MAP_NETWORK_KEY, RIDE_MODE_KEY } from "../lib/device-prefs";
 import { HISTORY_KEY, type TripRecord } from "../lib/history";
 import {
   askToKeepData,
@@ -155,14 +155,24 @@ test("a file from a newer Velobahn is not read", () => {
   assert.equal(here.map.size, 0);
 });
 
-test("a backup of a phone with nothing in it: nothing new", () => {
-  const empty = backupFile(new Store(), NOW);
+test("a backup that holds nothing (from an empty phone): said so, and nothing is written", () => {
+  // A phone just opened: only the map's two choices, stored at their defaults.
+  const empty = backupFile(new Store({ [MAP_3D_KEY]: "0", [MAP_NETWORK_KEY]: "1" }), NOW);
   assert.equal(savedText(empty), "Saved: 0 trips, 0 places.");
-  // Its settings are the defaults and the date: into a phone with its own, nothing changes.
   const here = new Store({ [SETTINGS_KEY]: SETTINGS });
-  assert.deepEqual(restoreBackup(here, empty.text), { ok: true, added: "" });
-  assert.deepEqual(here.json(SETTINGS_KEY), SETTINGS);
-  assert.deepEqual(restoreBackup(new Store(), JSON.stringify({ v: CODE_VERSION, keys: {} })), { ok: true, added: "" });
+  const before = new Map(here.map);
+  assert.deepEqual(restoreBackup(here, empty.text), { ok: false, error: "nothing" });
+  assert.deepEqual(here.map, before);
+  assert.deepEqual(restoreBackup(new Store(), JSON.stringify({ v: CODE_VERSION, keys: {} })), { ok: false, error: "nothing" });
+  // One setting chosen is something to restore.
+  const chosen = backupFile(new Store({ [RIDE_MODE_KEY]: "bike" }), NOW);
+  assert.deepEqual(restoreBackup(new Store(), chosen.text), { ok: true, added: "settings" });
+});
+
+test("a backup whose data is all here already: nothing new", () => {
+  const here = phone();
+  const file = backupFile(here, NOW);
+  assert.deepEqual(restoreBackup(here, file.text), { ok: true, added: "" });
 });
 
 test("storage that won't keep anything: failed", () => {

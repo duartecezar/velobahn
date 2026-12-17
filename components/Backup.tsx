@@ -5,10 +5,10 @@ import { backupFile, backupReminderDue, lastBackupText, MAX_BACKUP_BYTES, restor
 import type { Settings } from "@/lib/settings";
 import { shareOrDownload } from "@/lib/share-csv";
 
-// A newer Velobahn's file has no words of its own yet: it reads as not a backup.
 const ERROR_TEXT: Record<BackupError, string> = {
   "not-a-backup": "This isn't a Velobahn backup.",
-  newer: "This isn't a Velobahn backup.",
+  newer: "This backup is from a newer Velobahn. Reload this page and try again.",
+  nothing: "This backup holds no saved places, trips or settings.",
   failed: "This browser wouldn't keep the data: its storage is full or blocked.",
 };
 
