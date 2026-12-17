@@ -2,6 +2,13 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.15 (2026-12-17)
+
+Fewer calls to BRouter, the free public service behind "Fewer cobblestones", with no way round lost that rides clearly fewer cobblestones than the list.
+
+- **Asked only when it can help.** The way round was asked for the earliest option with a cobbled stretch, often one far down the list, while a card near it already rode few cobblestones. Now it isn't asked when another option listed has under 300 m of cobblestones and arrives at most 5 min after it. Bike only always asks, and dirt tracks keep their own rule. On 30 searches between public squares in Mitte, Prenzlauer Berg, Friedrichshain, Kreuzberg and Neukölln, BRouter was asked 16 times instead of 29. Every way round with 300 m fewer cobblestones than all the options listed was still shown (10 of 10).
+- **An outage costs one call.** When BRouter times out or fails, the app waits 2 min before asking again, instead of asking on every search. Meanwhile, searches simply have no "Fewer cobblestones" option.
+
 ## v0.5.14 (2026-12-17)
 
 A backup of the rider's data. Trips, saved places and settings live only on the phone, and deleting the app's icon or clearing the browser's data deletes them.
