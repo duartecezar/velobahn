@@ -55,7 +55,9 @@ let routes: Promise<ReturnType<typeof syncRoutes> | null> | undefined;
 export function syncServer(): Promise<ReturnType<typeof syncRoutes> | null> {
   if (routes === undefined) {
     const c = config();
-    routes = c ? supabaseDeps(c.url, c.key).then(syncRoutes) : Promise.resolve(null);
+    // Development's stand-in, never in a build: `next build` sets NODE_ENV to production.
+    if (process.env.SYNC_MOCK === "1" && process.env.NODE_ENV === "development") routes = import("@/lib/server/sync-mock").then((m) => syncRoutes(m.mockDeps));
+    else routes = c ? supabaseDeps(c.url, c.key).then(syncRoutes) : Promise.resolve(null);
   }
   return routes;
 }
