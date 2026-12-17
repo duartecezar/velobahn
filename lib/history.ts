@@ -397,6 +397,8 @@ function parseRecord(v: unknown): TripRecord | null {
     typeof r.id !== "string" ||
     typeof r.from !== "string" ||
     typeof r.to !== "string" ||
+    typeof r.startedAt !== "string" ||
+    typeof r.endedAt !== "string" ||
     !Number.isFinite(Date.parse(r.startedAt ?? "")) ||
     !Number.isFinite(Date.parse(r.endedAt ?? "")) ||
     !num(r.bikeM) ||

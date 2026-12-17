@@ -96,6 +96,14 @@ test("what the banner says", () => {
   assert.equal(otherTrainText(null), "You're on another train: new route");
 });
 
+test("another train needs 300 m beyond even a precise fix's error", () => {
+  const position = onS7(0.5);
+  const p = locate(track, position, 1, 14, 30);
+  assert.equal(onAnotherTrain(track, { ...p, offRouteM: 320 }, position, FIRM, 30), null);
+  assert.equal(onAnotherTrain(track, { ...p, offRouteM: 331 }, position, FIRM, 30), 1);
+  assert.equal(onAnotherTrain(track, { ...p, offRouteM: 350 }, position, FIRM, 50), null);
+});
+
 function setup(t: TestContext) {
   const plans: PlanRequest[] = [];
   const screen = tripScreen(t, {

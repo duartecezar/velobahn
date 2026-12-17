@@ -277,3 +277,23 @@ test("the old address's line: shown once the code is copied, until closed", () =
   assert.equal(movedNoticeShown(store), false);
   assert.equal(store.getItem(MOVED_KEY), "dismissed");
 });
+
+test("malformed imported dates are dropped without rejecting the good trips", async () => {
+  const bad = { ...trip("bad", 19), startedAt: { toString: null, valueOf: null } };
+  const keys = { [HISTORY_KEY]: [bad, trip("good", 20)] };
+  const result = await decode(`velobahn:j:${btoa(JSON.stringify({ v: 1, keys }))}`);
+  assert.ok(result.ok);
+  assert.deepEqual(result.moved.history?.map((r) => r.id), ["good"]);
+  assert.deepEqual(parseHistory(keys[HISTORY_KEY]).map((r) => r.id), ["good"]);
+});
+
+test("imported places keep only valid place fields, as a normal storage load does", async () => {
+  const places = {
+    places: [{ id: "alex", name: "Alexanderplatz", place: { ...ALEX, kind: {}, detail: { text: "bad" }, address: ["bad"], extra: "unused" } }],
+    lists: [],
+  };
+  const result = await decode(`velobahn:j:${btoa(JSON.stringify({ v: 1, keys: { [SAVED_PLACES_KEY]: places } }))}`);
+  assert.ok(result.ok);
+  assert.deepEqual(result.moved.places?.places[0].place, ALEX);
+  assert.deepEqual(parseSavedPlaces(places)?.places[0].place, ALEX);
+});

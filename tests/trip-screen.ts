@@ -2,7 +2,7 @@
 // handlers and effects (tests/component-harness.ts), the BVG answering with a given list of trains.
 import type { TestContext } from "node:test";
 import { ApiRequestError } from "../lib/api-client";
-import type { ElevatorOut, Itinerary, OtherTrain, Place, PlanRequest, StationCheck, StationLeg } from "../lib/contract";
+import type { ElevatorOut, Itinerary, OtherTrain, Place, PlanRequest, PlanResponse, StationCheck, StationLeg } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import type { Station } from "../lib/stayed-on";
@@ -21,6 +21,8 @@ export function tripScreen(
     elevatorStatus?: (legs: StationLeg[]) => Promise<StationCheck[] | null>;
     /** The S-Bahn and U-Bahn stations (public/transit-berlin.json); none by default. */
     stations?: Station[];
+    transitStations?: () => Promise<Station[]>;
+    plan?: (req: PlanRequest, signal?: AbortSignal) => Promise<PlanResponse>;
     /** Each new route asked for; the answer never comes. */
     onPlan?: (req: PlanRequest) => void;
   },
@@ -55,11 +57,11 @@ export function tripScreen(
   const host = componentHarness("TripPanel", "TripPanel", {
     "@/lib/api-client": {
       ApiRequestError,
-      plan: (req: PlanRequest) => {
+      plan: (req: PlanRequest, signal?: AbortSignal) => {
         o.onPlan?.(req);
-        return new Promise(() => {});
+        return o.plan ? o.plan(req, signal) : new Promise(() => {});
       },
-      transitStations: () => Promise.resolve(o.stations ?? []),
+      transitStations: () => o.transitStations ? o.transitStations() : Promise.resolve(o.stations ?? []),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
       trainStatus: () => Promise.resolve({ status: "running" }),
       elevatorStatus: (legs: StationLeg[], signal?: AbortSignal) => {
@@ -88,6 +90,7 @@ export function tripScreen(
   const liftChecks: { atMs: number; legs: StationLeg[]; signal?: AbortSignal }[] = [];
   const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
+  const rerouted: Itinerary[] = [];
   const props = {
     itinerary: o.itinerary,
     settings: o.settings ?? DEFAULT_SETTINGS,
@@ -108,7 +111,10 @@ export function tripScreen(
       ended++;
     },
     onRecenter() {},
-    onReroute() {},
+    onReroute(itinerary: Itinerary) {
+      rerouted.push(itinerary);
+      props.itinerary = itinerary;
+    },
     onElevatorsOut(elevators: ElevatorOut[]) {
       outOnMap.push(elevators);
     },
@@ -132,6 +138,9 @@ export function tripScreen(
   };
   return {
     arrived,
+    rerouted,
+    settle,
+    route(itinerary: Itinerary) { props.itinerary = itinerary; render(); },
     spoken,
     speech,
     event,

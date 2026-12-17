@@ -138,3 +138,94 @@ test("trip screen: a poor or old fix past the station asks for nothing", async (
   await h.fix(beyond(0.3), 150, 14);
   assert.equal(h.plans.length, 0);
 });
+
+for (const action of ["pause", "route", "end", "unmount", "stale"] as const) {
+  test(`a pending next-station lookup is discarded after ${action}`, async (t) => {
+    let answer!: (stations: Station[]) => void;
+    const plans: PlanRequest[] = [];
+    const h = tripScreen(t, {
+      itinerary: route,
+      destination: { ...station("S Wuhlheide", WUHLHEIDE), id: "end", kind: "stop" },
+      startMs: clock("15:35:50"),
+      transitStations: () => new Promise((resolve) => { answer = resolve; }),
+      onPlan: (req) => plans.push(req),
+    });
+    await h.fix(KARLSHORST, 10, 0);
+    await h.fix(beyond(0.3), 10, 14);
+    if (action === "pause") {
+      await h.click("Pause trip");
+      await h.click("Resume");
+    } else if (action === "route") h.route({ ...route });
+    else if (action === "end") {
+      await h.click("End");
+      await h.click("End now");
+    } else if (action === "unmount") h.unmount();
+    else await h.at(clock("15:36:15"));
+    answer(STATIONS);
+    await h.settle();
+    assert.equal(plans.length, 0);
+    if (action === "pause" || action === "stale") {
+      await h.fix(beyond(0.4), 10, 14);
+      answer(STATIONS);
+      await h.settle();
+      assert.equal(plans.length, 1, "an abandoned lookup does not consume this train's reroute");
+    }
+  });
+}
+
+for (const action of ["pause", "end", "unmount"] as const) {
+  test(`a new-route answer cannot revive a trip after ${action}`, async (t) => {
+    let answer!: (response: { itineraries: Itinerary[] }) => void;
+    let signal: AbortSignal | undefined;
+    const h = tripScreen(t, {
+      itinerary: route,
+      destination: { ...station("S Wuhlheide", WUHLHEIDE), id: "end", kind: "stop" },
+      startMs: clock("15:35:50"),
+      stations: STATIONS,
+      plan: (_, s) => { signal = s; return new Promise((resolve) => { answer = resolve; }); },
+    });
+    await h.fix(KARLSHORST, 10, 0);
+    await h.fix(beyond(0.3), 10, 14);
+    assert.ok(signal);
+    if (action === "pause") {
+      await h.click("Pause trip");
+      await h.click("Resume");
+    } else if (action === "end") {
+      await h.click("End");
+      await h.click("End now");
+    } else h.unmount();
+    assert.equal(signal.aborted, true);
+    answer({ itineraries: [route] });
+    await h.settle();
+    assert.equal(h.rerouted.length, 0);
+  });
+}
+
+test("near overlapping station points, pick the closest in either file order", () => {
+  const platforms: Station[] = [{ name: "S Alexanderplatz", at: [13.411, 52.521] }, { name: "U Alexanderplatz", at: [13.412, 52.521] }];
+  for (const points of [platforms, [...platforms].reverse()]) {
+    assert.equal(nextStationAhead(points, OSTKREUZ, platforms[1].at)?.name, "U Alexanderplatz");
+  }
+});
+
+test("automatic train reroutes respect the shared cooldown after a route replacement", async (t) => {
+  const plans: PlanRequest[] = [];
+  const next = { ...route, legs: route.legs.map(l => l.mode === "TRANSIT" ? { ...l, startTime: iso("15:31:00") } : l) };
+  const h = tripScreen(t, {
+    itinerary: route,
+    destination: { ...station("S Wuhlheide", WUHLHEIDE), id: "end", kind: "stop" },
+    startMs: clock("15:35:50"),
+    stations: STATIONS,
+    onPlan: req => { plans.push(req); },
+    plan: async () => ({ itineraries: [next] }),
+  });
+  await h.fix(KARLSHORST, 10, 0);
+  await h.fix(beyond(0.3), 10, 14);
+  assert.equal(plans.length, 1);
+  await h.at(clock("15:35:55"));
+  await h.fix(beyond(0.4), 10, 14);
+  assert.equal(plans.length, 1);
+  await h.at(clock("15:36:20"));
+  await h.fix(beyond(0.5), 10, 14);
+  assert.equal(plans.length, 2);
+});

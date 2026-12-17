@@ -427,19 +427,25 @@ export function TripPanel({
    * The rider stayed on past the station to get off at, or is on another train: a new route from the
    * next station, for when the train reaches it. `behind`: a point the train has passed, for which way it goes.
    */
-  async function rerouteFromNextStation(why: "stayed-on" | "other-train", behind: LonLat, at: LonLat) {
+  async function rerouteFromNextStation(key: string, why: "stayed-on" | "other-train", behind: LonLat, at: LonLat) {
+    const epoch = resumeEpochRef.current;
+    const current = trackRef.current;
+    const fix = lastFixRef.current;
     const next = nextStationAhead(await transitStations(), behind, at);
-    if (endedRef.current || pausedRef.current) return;
+    if (endedRef.current || pausedRef.current || resumeEpochRef.current !== epoch || trackRef.current !== current || !gpsOf(fix, Date.now()).firm) {
+      stayedOnRef.current.delete(key);
+      return;
+    }
     setStayedOnNote((why === "stayed-on" ? stayedOnText : otherTrainText)(next?.name ?? null));
     const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
-    await findNewRouteRef.current(true, origin);
+    if (!(await findNewRouteRef.current(false, origin))) stayedOnRef.current.delete(key);
   }
 
-  /** `asked`: the rider tapped New route (or stayed on). `origin`: from there and then, instead of here and now. */
+  /** `asked`: the rider tapped New route. `origin`: from there and then, instead of here and now. */
   async function findNewRoute(asked = false, origin?: { from: LonLat; timeMs: number }) {
     const r = reroutesRef.current;
     const from = origin?.from ?? positionRef.current;
-    if (pausedRef.current || endedRef.current || !from || !mayReroute(r, Date.now(), asked)) return;
+    if (pausedRef.current || endedRef.current || !from || !mayReroute(r, Date.now(), asked)) return false;
     const controller = new AbortController();
     rerouteAbortRef.current = controller;
     r.inFlight = true;
@@ -466,11 +472,11 @@ export function TripPanel({
       const next = rerouteOption(rerouteOptions(res.itineraries, settings.elevators));
       if (!next) throw new Error("no route");
       // The trip ended or was paused while searching: a late answer must not bring it back.
-      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return;
+      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return true;
       latest.current.onReroute(next);
       setReroute({ kind: "found" });
     } catch (caught) {
-      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return;
+      if (endedRef.current || pausedRef.current || reroutesRef.current !== r) return true;
       // The day's routes are used up on our server: no use asking again on this trip.
       if (caught instanceof ApiRequestError && caught.code === "rate_limited") r.noneLeft = true;
       setReroute({ kind: "failed" });
@@ -478,6 +484,7 @@ export function TripPanel({
       r.inFlight = false;
       if (rerouteAbortRef.current === controller) rerouteAbortRef.current = null;
     }
+    return true;
   }
   const findNewRouteRef = useRef(findNewRoute);
   findNewRouteRef.current = findNewRoute;
@@ -595,7 +602,7 @@ export function TripPanel({
             stayedOnRef.current.add(key);
             // Which way the train goes: away from the station passed; on another train, from the fix before.
             const behind: LonLat = stayed !== null ? [train.to.lon, train.to.lat] : (before ?? raw);
-            void rerouteFromNextStation(stayed !== null ? "stayed-on" : "other-train", behind, raw);
+            void rerouteFromNextStation(key, stayed !== null ? "stayed-on" : "other-train", behind, raw);
           }
         }
         setNow(Date.now());

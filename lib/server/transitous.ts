@@ -534,8 +534,8 @@ export async function plan(request: PlanRequest): Promise<PlanResponse> {
  * The options with their last train staying on to a later stop, in place or added after (lib/later-stop.ts),
  * from both answers; a new or changed option has its fare zone found again.
  */
-function stayingOn(options: Itinerary[], pool: Itinerary[]): Itinerary[] {
-  return withLaterStops(options, pool).map((it) => {
+function stayingOn(options: Itinerary[], pool: Itinerary[], deadlineMs: number): Itinerary[] {
+  return withLaterStops(options, pool, deadlineMs).map((it) => {
     if (options.includes(it)) return it;
     const { fareZone: _old, ...rest } = it;
     return routeWithFareZone(rest);
@@ -572,9 +572,10 @@ async function search(request: PlanRequest): Promise<PlanResponse> {
     params.set("maxDirectTime", String(BIKE_ONLY_MAX_SEC));
     return { itineraries: await planCall(params, "plan") };
   }
+  const deadlineMs = request.arriveBy ? Date.parse(params.get("time")!) : Infinity;
   if (!request.profiles) {
     const found = await planCall(params, "plan");
-    return { itineraries: stayingOn(found, found) };
+    return { itineraries: stayingOn(found, found, deadlineMs) };
   }
 
   const least = new URLSearchParams(params);
@@ -584,8 +585,8 @@ async function search(request: PlanRequest): Promise<PlanResponse> {
   least.set("maxDirectTime", "0");
   const [found, foundLeast] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
   const pool = [...found, ...(foundLeast ?? [])];
-  const itineraries = stayingOn(found, pool);
-  const leastCycling = foundLeast && stayingOn(foundLeast, pool);
+  const itineraries = stayingOn(found, pool, deadlineMs);
+  const leastCycling = foundLeast && stayingOn(foundLeast, pool, deadlineMs);
   const response: PlanResponse = { itineraries, ...(leastCycling ? { leastCycling } : {}) };
   if (!wantsBikesUnknown(itineraries, leastCycling)) return response;
   // Only the ride all the way came back: once more without the bike condition, for trains the
