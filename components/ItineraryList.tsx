@@ -36,8 +36,10 @@ interface Props {
   onNewRoute: () => void;
   /** Show one leg of the selected route on the map. */
   onFocusLeg: (legIndex: number) => void;
-  /** "My bike ticket" from Settings, for the route's ticket line (lib/bike-ticket.ts). */
+  /** "My bike ticket" from Settings, for the route's ticket line (lib/bike-ticket.ts); none once it has ended. */
   ticket: BikeTicket;
+  /** Its last day, when its dates are set: a trip on a later day is told so. */
+  ticketTo?: string;
   /** Train types the rider leaves out: never offered in a leg's lists. */
   avoid: readonly TrainType[];
   /** How much elevators matter (lib/elevator-mode.ts): what each route says about its stations. */
@@ -332,13 +334,24 @@ function LegDetail({
 
 /** A warning about the bike ticket's zones, for the compact card's 🎫: not the plain "required" within AB. */
 function zoneWarning(itinerary: Itinerary, ticket: BikeTicket): boolean {
+  // Zones only: a ticket ending before the trip is said in the card's ticket line.
   const note = ticketNote(itinerary, ticket);
   return note !== null && (!note.none || (itinerary.fareZone !== undefined && itinerary.fareZone !== "AB"));
 }
 
 /** The route's bike ticket, once for the whole route (P7): what it needs, or what the rider's ticket lacks. */
-function TicketLine({ itinerary, ticket, onOpenSettings }: { itinerary: Itinerary; ticket: BikeTicket; onOpenSettings: () => void }) {
-  const note = ticketNote(itinerary, ticket);
+function TicketLine({
+  itinerary,
+  ticket,
+  ticketTo,
+  onOpenSettings,
+}: {
+  itinerary: Itinerary;
+  ticket: BikeTicket;
+  ticketTo?: string;
+  onOpenSettings: () => void;
+}) {
+  const note = ticketNote(itinerary, ticket, ticketTo);
   if (!note) return null;
   return (
     <div className="ticket-note">
@@ -404,6 +417,7 @@ export function ItineraryList({
   onNewRoute,
   onFocusLeg,
   ticket,
+  ticketTo,
   avoid,
   elevators,
   onOpenSettings,
@@ -535,7 +549,7 @@ export function ItineraryList({
               )}
             </button>
             {isOpen && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
-            {isOpen && <TicketLine itinerary={it} ticket={ticket} onOpenSettings={onOpenSettings} />}
+            {isOpen && <TicketLine itinerary={it} ticket={ticket} ticketTo={ticketTo} onOpenSettings={onOpenSettings} />}
             {isOpen && stationLines.length > 0 && (
               <ul className="elevator-notes">
                 {stationLines.map((line) => (

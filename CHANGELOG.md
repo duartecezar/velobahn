@@ -2,6 +2,15 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.13 (2026-12-17)
+
+The bike ticket's dates, and a reminder before it ends. A monthly bike ticket doesn't renew by itself.
+
+- **Valid from … to …** In Settings → My bike ticket, with AB or ABC, the ticket's dates can be set, if wanted: "Valid until Sat 2 Jan · 12 days left". A new start date fills in the end of a monthly ticket: the day before the same date next month (16 Dec → 15 Jan; 31 Jan → 27 Feb). All dates are Berlin dates. Without dates, nothing changes.
+- **Before and after the end.** From 3 days before, the planner says "Your bike ticket ends on Sat 2 Jan". After it: "Your bike ticket ended on Sat 2 Jan. Bought a new one?", with "Yes, from today" (a new month from today) and "Not now" (no ticket).
+- **In the calendar.** "Add a reminder to my calendar" makes a calendar file on the phone, with no server: an all-day event on the last day, with an alert the day before.
+- **On the routes.** A trip after the ticket's end says "🎫 Your bike ticket ends before this trip (Fri 15 Jan)", and an ended ticket counts as none.
+
 ## v0.5.12 (2026-12-17)
 
 A review of v0.5.5 to v0.5.11: ten bug fixes, each with a regression test, and no new features.

@@ -2600,7 +2600,7 @@ footer {
   color: var(--accent-text);
 }
 
-.moved-note button {
+.moved-note > button {
   flex: none;
   border: none;
   background: none;
@@ -2609,6 +2609,48 @@ footer {
   line-height: 1;
   color: var(--muted);
   cursor: pointer;
+}
+
+/* The bike ticket's reminder after its end: Yes, from today and Not now (components/TicketReminder.tsx). */
+.ticket-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* The bike ticket's dates in Settings (components/SettingsSheet.tsx). */
+.ticket-dates {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ticket-dates-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 15px;
+}
+
+.ticket-dates-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-dates-range input {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
 }
 
 /* Export CSV: the period, which trips, then the file (components/HistorySheet.tsx). */

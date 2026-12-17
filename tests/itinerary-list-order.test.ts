@@ -57,3 +57,19 @@ test("Other options begins at the first later train, not at the first card witho
   // Nothing later: no heading at all.
   assert.equal(rendered([least, middle, fastest, ride]).includes("heading"), false);
 });
+
+test("a ticket ending before the trip doesn't make the card's zone chip say Zone C", () => {
+  const host = componentHarness("ItineraryList", "ItineraryList", { "./PlatformBadge": { PlatformBadge: "PlatformBadge" } });
+  const textOf = (node: any): string =>
+    node === null || node === undefined || typeof node === "boolean"
+      ? ""
+      : typeof node === "string" || typeof node === "number"
+        ? String(node)
+        : Array.isArray(node)
+          ? node.map(textOf).join("")
+          : textOf(node.props?.children);
+  const props = { selected: 0, open: null, onOpen() {}, onStart() {}, onNewRoute() {}, onFocusLeg() {}, avoid: [], elevators: "any", onOpenSettings() {} };
+  // Within zone AB, an AB ticket whose last day is before the trip.
+  const text = textOf(host.render({ ...props, itineraries: [card("S9", 20, { fareZone: "AB" })], ticket: "AB", ticketTo: "2026-12-16" }));
+  assert.doesNotMatch(text, /Zone C/);
+});

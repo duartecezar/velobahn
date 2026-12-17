@@ -19,6 +19,7 @@ import {
   type ElevatorMode,
   type Settings,
 } from "@/lib/settings";
+import { addReminderToCalendar, ticketStatus, validUntilText, withoutTicket, withTicketDates } from "@/lib/bike-ticket";
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
 import { MoveData } from "./MoveData";
@@ -168,12 +169,13 @@ export function SettingsSheet({
                 role="radio"
                 aria-checked={settings.ticket === t.id}
                 className={settings.ticket === t.id ? "on" : undefined}
-                onClick={() => onChange({ ...settings, ticket: t.id })}
+                onClick={() => onChange(t.id === "none" ? withoutTicket(settings) : { ...settings, ticket: t.id })}
               >
                 {t.label}
               </button>
             ))}
           </div>
+          {settings.ticket !== "none" && <TicketDates settings={settings} onChange={onChange} />}
           <p className="muted small">
             Routes say when your bike ticket isn&apos;t enough for their zones. The Deutschlandticket doesn&apos;t include a bike.
           </p>
@@ -204,5 +206,33 @@ export function SettingsSheet({
         <MoveData onCopied={onCopied} onAdded={onAdded} />
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * The bike ticket's dates (owner, 2026-12-03), optional: the monthly one doesn't renew by itself.
+ * From today to a month on unless changed, to match the printed ticket; Berlin dates (lib/bike-ticket.ts).
+ */
+function TicketDates({ settings, onChange }: { settings: Settings; onChange: (next: Settings) => void }) {
+  const now = Date.now();
+  const status = ticketStatus(settings, now);
+  const change = (dates: { from?: string; to?: string }) => onChange(withTicketDates(settings, dates, Date.now()));
+  return (
+    <div className="ticket-dates">
+      <p className="ticket-dates-range">
+        <label>
+          Valid from <input type="date" value={settings.ticketFrom ?? ""} onChange={(e) => change({ from: e.target.value })} />
+        </label>{" "}
+        <label>
+          to <input type="date" value={settings.ticketTo ?? ""} min={settings.ticketFrom} onChange={(e) => change({ to: e.target.value })} />
+        </label>
+      </p>
+      {(status.kind === "valid" || status.kind === "ending") && <p className="muted small">{validUntilText(status.to, now)}</p>}
+      {settings.ticketTo && (
+        <button type="button" className="pill" onClick={() => addReminderToCalendar(settings.ticketTo!)}>
+          Add a reminder to my calendar
+        </button>
+      )}
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { placeAddress } from "@/lib/address";
 import { RIDE_MODE_KEY } from "@/lib/device-prefs";
 import { hereSide, movedNoticeShown, NEW_URL, setMovedNotice } from "@/lib/move-data";
 import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
+import { ticketOnRoute } from "@/lib/bike-ticket";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
@@ -51,6 +52,7 @@ import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { SettingsSheet } from "./SettingsSheet";
+import { TicketReminder } from "./TicketReminder";
 import { stationPlace, type StationTap } from "./station-card";
 import { StationSheet } from "./StationSheet";
 import { TimeControl, type TimeMode } from "./TimeControl";
@@ -769,6 +771,8 @@ export function Planner() {
             </p>
           )}
 
+          <TicketReminder settings={settings} nowMs={Date.now()} onChange={changeSettings} />
+
           <form onSubmit={search} className="form">
             <AddressInput
               label="From"
@@ -853,7 +857,8 @@ export function Planner() {
                   startCheck={startCheck}
                   onNewRoute={() => void search()}
                   onFocusLeg={(legIndex) => setFocusLeg((f) => ({ legIndex, count: (f?.count ?? 0) + 1 }))}
-                  ticket={settings.ticket}
+                  ticket={ticketOnRoute(settings, Date.now())}
+                  ticketTo={settings.ticketTo}
                   avoid={settings.avoid}
                   elevators={settings.elevators}
                   onOpenSettings={() => setSettingsOpen(true)}
