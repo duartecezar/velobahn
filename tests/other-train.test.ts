@@ -9,6 +9,7 @@ import type { Itinerary, Leg, PlanRequest } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
 import { otherTrainText, type Station } from "../lib/stayed-on";
 import { buildTrack, locate, onAnotherTrain, type Gps } from "../lib/trip";
+import { trainKey } from "../lib/train-status";
 import { tripScreen } from "./trip-screen";
 
 const WARSCHAUER: LonLat = [13.4491, 52.5059];
@@ -104,7 +105,7 @@ test("another train needs 300 m beyond even a precise fix's error", () => {
   assert.equal(onAnotherTrain(track, { ...p, offRouteM: 350 }, position, FIRM, 50), null);
 });
 
-function setup(t: TestContext) {
+function setup(t: TestContext, extra: Partial<Parameters<typeof tripScreen>[1]> = {}) {
   const plans: PlanRequest[] = [];
   const screen = tripScreen(t, {
     itinerary: route,
@@ -112,6 +113,7 @@ function setup(t: TestContext) {
     startMs: clock("15:24:00"),
     stations: STATIONS,
     onPlan: (req) => plans.push(req),
+    ...extra,
   });
   return { ...screen, plans, at: (hhmmss: string) => screen.at(clock(hhmmss)) };
 }
@@ -147,4 +149,42 @@ test("trip screen: a poor fix off the line asks for nothing", async (t) => {
   await h.at("15:33:40");
   await h.fix(onS7(0.5), 150, 14);
   assert.equal(h.plans.length, 0);
+});
+
+// Once per train, across a reload (roadmap, 2026-12-17): the trip is saved with the trains that already
+// asked (components/Planner.tsx, the saved trip's `rerouted`), and the trip screen starts from them.
+// The first ride's answer fails, as when the planner has no route: still a new route asked, not to ask again.
+const DOWN = { plan: () => Promise.reject(new Error("no route")) };
+
+async function onTheS7(h: ReturnType<typeof setup>) {
+  await h.at("15:29:50");
+  await h.fix(WARSCHAUER, 10, 0);
+  await h.at("15:31:00");
+  await h.fix([13.459, 52.5045], 10, 15);
+  await h.at("15:33:30");
+  await h.fix(onS7(0.3), 10, 14);
+  await h.at("15:33:40");
+  await h.fix(onS7(0.5), 10, 14);
+  await h.settle();
+  await h.settle();
+}
+
+test("trip screen: on another train, once per train across a reload; another train still asks once", async (t) => {
+  await t.test("the train that asked is reported, for the saved trip", async (t) => {
+    const h = setup(t, DOWN);
+    await onTheS7(h);
+    assert.equal(h.plans.length, 1);
+    assert.deepEqual(h.trainsRerouted, [trainKey(s3)]);
+  });
+  await t.test("after the reload, the same train off the line asks nothing", async (t) => {
+    const h = setup(t, { rerouted: [trainKey(s3)] });
+    await onTheS7(h);
+    assert.equal(h.plans.length, 0);
+    assert.doesNotMatch(h.text(), /another train/);
+  });
+  await t.test("another train saved on the trip doesn't stop this one", async (t) => {
+    const h = setup(t, { ...DOWN, rerouted: ["U5@2026-12-07T14:10:00.000Z"] });
+    await onTheS7(h);
+    assert.equal(h.plans.length, 1);
+  });
 });

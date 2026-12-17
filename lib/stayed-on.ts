@@ -64,3 +64,23 @@ export function stayedOnText(station: string | null): string {
 export function otherTrainText(station: string | null): string {
   return station ? `You're on another train: new route from ${station}` : "You're on another train: new route";
 }
+
+/** The trains kept with a saved trip that already asked for a new route: the latest this many. */
+const REROUTED_KEPT = 20;
+
+/**
+ * The trains a saved trip says already asked for a new route (stayed on, another train), by
+ * trainKey: so a reload, or an iPhone reopening the page, doesn't ask again for the same mistake.
+ * Strings only, the latest 20; anything else, or none left, is none.
+ */
+export function readRerouted(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const keys = value.filter((key): key is string => typeof key === "string").slice(-REROUTED_KEPT);
+  return keys.length > 0 ? keys : undefined;
+}
+
+/** The trains with one more that asked, each once, the latest 20. */
+export function withRerouted(keys: readonly string[] | undefined, key: string): string[] {
+  const all = keys ?? [];
+  return all.includes(key) ? [...all] : [...all, key].slice(-REROUTED_KEPT);
+}

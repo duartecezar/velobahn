@@ -125,6 +125,10 @@ interface Props {
   onResume: () => void;
   /** Elevators out of service found on the way (DB FaSta), for the map; empty again with a new route. */
   onElevatorsOut?: (elevators: ElevatorOut[]) => void;
+  /** The trains that already asked for a new route on this trip, as saved with it (a reload). */
+  rerouted?: readonly string[];
+  /** A train asked for a new route (stayed on, another train): to save with the trip. */
+  onTrainRerouted?: (key: string) => void;
 }
 
 /** iPhones only give compass readings after asking, and only from a tap. */
@@ -268,6 +272,8 @@ export function TripPanel({
   onPause,
   onResume,
   onElevatorsOut,
+  rerouted,
+  onTrainRerouted,
 }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
@@ -279,8 +285,9 @@ export function TripPanel({
   // "You stayed on: new route from X" or "You're on another train: …", while that new route is sought
   // and just after (lib/stayed-on.ts).
   const [stayedOnNote, setStayedOnNote] = useState<string | null>(null);
-  // The trains the rider was found staying on, or not on, by trainKey: one new route each.
-  const stayedOnRef = useRef(new Set<string>());
+  // The trains the rider was found staying on, or not on, by trainKey: one new route each, across a
+  // reload too (the saved trip keeps those that asked).
+  const stayedOnRef = useRef(new Set<string>(rerouted));
   const compass = useCompass();
 
   // Refs, so the GPS watch keeps running when a new route arrives.
@@ -341,8 +348,8 @@ export function TripPanel({
       root.removeProperty("--trip-question-space");
     };
   }, []);
-  const latest = useRef({ onPosition, onReroute, onArrive, onFix, destination, itinerary, settings });
-  latest.current = { onPosition, onReroute, onArrive, onFix, destination, itinerary, settings };
+  const latest = useRef({ onPosition, onReroute, onArrive, onFix, onTrainRerouted, destination, itinerary, settings });
+  latest.current = { onPosition, onReroute, onArrive, onFix, onTrainRerouted, destination, itinerary, settings };
 
   useEffect(() => {
     trackRef.current = track;
@@ -438,7 +445,9 @@ export function TripPanel({
     }
     setStayedOnNote((why === "stayed-on" ? stayedOnText : otherTrainText)(next?.name ?? null));
     const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
-    if (!(await findNewRouteRef.current(false, origin))) stayedOnRef.current.delete(key);
+    // Asked (whatever the answer): this train is done, also after a reload. Not asked: it may ask again.
+    if (await findNewRouteRef.current(false, origin)) latest.current.onTrainRerouted?.(key);
+    else stayedOnRef.current.delete(key);
   }
 
   /** `asked`: the rider tapped New route. `origin`: from there and then, instead of here and now. */

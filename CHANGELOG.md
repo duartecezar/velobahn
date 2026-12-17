@@ -2,6 +2,12 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.17 (2026-12-17)
+
+A reload no longer asks again for a new route for the same train.
+
+- **Once per train, also after a reload.** When the rider stays on past their station or takes another train, the trip asks for a new route once for that train. That limit was lost when the page reloaded, which an iPhone does often after the app was in the background, so the same train could ask again and show a second "new route" message. The trip now remembers those trains while it lasts, and End clears them. Trips saved before this version load as they were.
+
 ## v0.5.16 (2026-12-17)
 
 A short BRouter outage no longer hides the elevator join for the rest of the day.

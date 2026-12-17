@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import type { Itinerary, Leg, PlanRequest } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
 import { nextStationAhead, stationsOf, stayedOnText, type Station } from "../lib/stayed-on";
+import { trainKey } from "../lib/train-status";
 import { tripScreen } from "./trip-screen";
 
 const OSTKREUZ: LonLat = [13.469221, 52.503116];
@@ -89,7 +90,7 @@ const route: Itinerary = {
   legs: [bike(START, OSTKREUZ, "15:24:00", "15:28:00"), s3, bike(KARLSHORST, END, "15:36:00", "15:44:00")],
 };
 
-function setup(t: TestContext) {
+function setup(t: TestContext, extra: Partial<Parameters<typeof tripScreen>[1]> = {}) {
   const plans: PlanRequest[] = [];
   const screen = tripScreen(t, {
     itinerary: route,
@@ -97,6 +98,7 @@ function setup(t: TestContext) {
     startMs: clock("15:24:00"),
     stations: STATIONS,
     onPlan: (req) => plans.push(req),
+    ...extra,
   });
   return { ...screen, plans, at: (hhmmss: string) => screen.at(clock(hhmmss)) };
 }
@@ -228,4 +230,44 @@ test("automatic train reroutes respect the shared cooldown after a route replace
   await h.at(clock("15:36:20"));
   await h.fix(beyond(0.5), 10, 14);
   assert.equal(plans.length, 2);
+});
+
+// Once per train, across a reload (roadmap, 2026-12-17): the trip is saved with the trains that already
+// asked (components/Planner.tsx, the saved trip's `rerouted`), and the trip screen starts from them.
+// The first ride's answer fails, as when the planner has no route: still a new route asked, not to ask again.
+const DOWN = { plan: () => Promise.reject(new Error("no route")) };
+
+async function stayOn(h: ReturnType<typeof setup>) {
+  await h.at("15:29:00");
+  await h.fix(OSTKREUZ, 10, 0);
+  await h.at("15:33:00");
+  await h.fix([13.50, 52.491], 15, 15);
+  await h.at("15:35:50");
+  await h.fix(KARLSHORST, 10, 0);
+  await h.at("15:36:45");
+  await h.fix(beyond(0.3), 10, 14);
+  await h.settle();
+  await h.settle();
+}
+
+test("trip screen: stayed on, once per train across a reload; another train still asks once", async (t) => {
+  await t.test("the train that asked is reported, for the saved trip", async (t) => {
+    const h = setup(t, DOWN);
+    await stayOn(h);
+    assert.equal(h.plans.length, 1);
+    assert.deepEqual(h.trainsRerouted, [trainKey(s3)]);
+  });
+  await t.test("after the reload, the same train past the same point asks nothing", async (t) => {
+    const h = setup(t, { rerouted: [trainKey(s3)] });
+    await stayOn(h);
+    assert.equal(h.plans.length, 0);
+    assert.doesNotMatch(h.text(), /You stayed on/);
+    assert.deepEqual(h.trainsRerouted, []);
+  });
+  await t.test("another train saved on the trip doesn't stop this one", async (t) => {
+    const h = setup(t, { ...DOWN, rerouted: ["U5@2026-12-07T14:10:00.000Z"] });
+    await stayOn(h);
+    assert.equal(h.plans.length, 1);
+    assert.deepEqual(h.trainsRerouted, [trainKey(s3)]);
+  });
 });
