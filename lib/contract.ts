@@ -15,7 +15,7 @@ export interface LatLon {
 /** Error body returned by every API route with a non-2xx status. */
 export interface ApiError {
   error: {
-    code: "bad_request" | "rate_limited" | "upstream_error" | "upstream_timeout" | "not_found" | "internal";
+    code: "bad_request" | "rate_limited" | "upstream_error" | "upstream_timeout" | "not_found" | "internal" | "unauthorized" | "conflict" | "too_large" | "unavailable";
     message: string;
   };
 }
@@ -438,4 +438,33 @@ export interface CompareResponse {
 
 export function compareQuery(req: CompareRequest): string {
   return new URLSearchParams({ from: `${req.from.lat},${req.from.lon}`, to: `${req.to.lat},${req.to.lon}`, time: req.time }).toString();
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/sync, PUT /api/sync, DELETE /api/sync/account (v0.6): the locked copy for sync, behind the
+// sign-in's token (Authorization: Bearer). The server never sees inside it.
+
+/** The locked copy as our server keeps it; `version` counts the puts, from 1. */
+export interface SyncBlob {
+  version: number;
+  /** The 12-byte IV, in base64. */
+  iv: string;
+  /** The locked bytes, in base64. */
+  ciphertext: string;
+  updatedAt: string;
+}
+
+export interface SyncGetResponse {
+  blob: SyncBlob | null;
+}
+
+/** `ifVersion`: the version this copy was merged from; 0 when there was none. */
+export interface SyncPutRequest {
+  ifVersion: number;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface SyncPutResponse {
+  version: number;
 }
