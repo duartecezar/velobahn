@@ -2,6 +2,16 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.14 (2026-12-17)
+
+A backup of the rider's data. Trips, saved places and settings live only on the phone, and deleting the app's icon or clearing the browser's data deletes them.
+
+- **Save a backup.** Settings has a new Backup group. "Save a backup" makes velobahn-backup-YYYY-MM-DD.json on the phone: the share sheet where the browser can share it (Save to Files, iCloud Drive), otherwise a download. Then "Saved: 34 trips, 5 places.", and "Last backup: …" below.
+- **Restore from a backup.** It reads a saved file and adds what isn't on the phone yet, as a paste from the old address does: nothing is replaced, and a trip or place already there is never doubled. A file that isn't a backup, one from a newer Velobahn, and one that holds nothing each say so.
+- **A reminder.** From 5 trips, with no backup or one over 30 days old, the History sheet says "Your trips live only on this phone. Save a backup". × hides it for 30 days.
+- **Asking the browser to keep the data.** Once there is a trip, a saved place or a ticket date, the app asks the browser once not to clear its storage when space runs low. Nothing is shown.
+- The file never goes over the network, and there is no account.
+
 ## v0.5.13 (2026-12-17)
 
 The bike ticket's dates, and a reminder before it ends. A monthly bike ticket doesn't renew by itself.

@@ -1,5 +1,6 @@
 "use client";
 
+import { BackupReminder } from "./Backup";
 import { Sheet } from "./Sheet";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import {
   type TripRecord,
 } from "@/lib/history";
 import { allSaved, loadSavedPlaces } from "@/lib/saved-places";
+import type { Settings } from "@/lib/settings";
 import { exportLookup, findAddresses, type Found } from "@/lib/trip-addresses";
 import { EXPORT_PERIODS, tripsCsv, tripsInPeriod, type ExportPeriod } from "@/lib/trips-csv";
 import { shareOrDownload } from "@/lib/share-csv";
@@ -299,9 +301,9 @@ function TripDetail({
 
 /**
  * The trips ridden on this device: the week's and the month's totals, then every trip,
- * newest first. Kept only in this browser (lib/history.ts).
+ * newest first. Kept only in this browser (lib/history.ts): from 5 trips, a line to save a backup.
  */
-export function HistorySheet({ onClose }: { onClose: () => void }) {
+export function HistorySheet({ settings, onChange, onClose }: { settings: Settings; onChange: (next: Settings) => void; onClose: () => void }) {
   const [records, setRecords] = useState<TripRecord[]>(() => loadHistory());
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ id: string; what: Asking } | null>(null);
@@ -337,6 +339,7 @@ export function HistorySheet({ onClose }: { onClose: () => void }) {
               <h2>History</h2>
               <span />
             </header>
+            <BackupReminder settings={settings} trips={records.length} onChange={onChange} />
             <div className="history-totals-row">
               <TotalsCard title="This week" totals={totalsSince(records, weekStart(now))} />
               <TotalsCard title="This month" totals={totalsSince(records, monthStart(now))} />

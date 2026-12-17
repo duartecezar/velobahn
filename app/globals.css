@@ -3044,3 +3044,10 @@ footer {
 .ride-mode {
   margin-bottom: 8px;
 }
+
+/* The backup's two buttons in Settings (components/Backup.tsx); on a narrow phone, one under the other. */
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

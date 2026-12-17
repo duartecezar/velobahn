@@ -30,6 +30,10 @@ export interface Settings {
   elevatorsByHand?: true;
   /** Spoken get-off alerts on trains (v0.5.3): on unless switched off, so settings stored before have them. */
   spokenAlerts?: false;
+  /** The day of the last backup saved (lib/backup.ts), as a Berlin calendar date. */
+  lastBackupAt?: string;
+  /** The day the History sheet's backup reminder was closed: hidden for 30 days from then. */
+  backupReminderClosedAt?: string;
 }
 
 export const SETTINGS_KEY = "bike-project:settings:v1";
@@ -111,6 +115,8 @@ export function parseSettings(v: unknown): Settings {
       ? { elevators: s.elevators, elevatorsByHand: true as const }
       : { elevators: DEFAULT_ELEVATORS[bike] }),
     ...(s.spokenAlerts === false ? { spokenAlerts: false as const } : {}),
+    ...(isCalendarDate(s.lastBackupAt) ? { lastBackupAt: s.lastBackupAt } : {}),
+    ...(isCalendarDate(s.backupReminderClosedAt) ? { backupReminderClosedAt: s.backupReminderClosedAt } : {}),
   };
 }
 
