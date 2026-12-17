@@ -207,3 +207,25 @@ test("near overlapping station points, pick the closest in either file order", (
     assert.equal(nextStationAhead(points, OSTKREUZ, platforms[1].at)?.name, "U Alexanderplatz");
   }
 });
+
+test("automatic train reroutes respect the shared cooldown after a route replacement", async (t) => {
+  const plans: PlanRequest[] = [];
+  const next = { ...route, legs: route.legs.map(l => l.mode === "TRANSIT" ? { ...l, startTime: iso("15:31:00") } : l) };
+  const h = tripScreen(t, {
+    itinerary: route,
+    destination: { ...station("S Wuhlheide", WUHLHEIDE), id: "end", kind: "stop" },
+    startMs: clock("15:35:50"),
+    stations: STATIONS,
+    onPlan: req => { plans.push(req); },
+    plan: async () => ({ itineraries: [next] }),
+  });
+  await h.fix(KARLSHORST, 10, 0);
+  await h.fix(beyond(0.3), 10, 14);
+  assert.equal(plans.length, 1);
+  await h.at(clock("15:35:55"));
+  await h.fix(beyond(0.4), 10, 14);
+  assert.equal(plans.length, 1);
+  await h.at(clock("15:36:20"));
+  await h.fix(beyond(0.5), 10, 14);
+  assert.equal(plans.length, 2);
+});

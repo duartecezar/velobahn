@@ -438,10 +438,10 @@ export function TripPanel({
     }
     setStayedOnNote((why === "stayed-on" ? stayedOnText : otherTrainText)(next?.name ?? null));
     const origin = next ? { from: next.at, timeMs: Date.now() + (distanceM(at, next.at) / TRAIN_MPS) * 1000 } : undefined;
-    if (!(await findNewRouteRef.current(true, origin))) stayedOnRef.current.delete(key);
+    if (!(await findNewRouteRef.current(false, origin))) stayedOnRef.current.delete(key);
   }
 
-  /** `asked`: the rider tapped New route (or stayed on). `origin`: from there and then, instead of here and now. */
+  /** `asked`: the rider tapped New route. `origin`: from there and then, instead of here and now. */
   async function findNewRoute(asked = false, origin?: { from: LonLat; timeMs: number }) {
     const r = reroutesRef.current;
     const from = origin?.from ?? positionRef.current;
