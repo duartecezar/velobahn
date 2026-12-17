@@ -87,8 +87,8 @@ export function isEmpty(moved: Moved): boolean {
   return !moved.settings && !moved.places && !moved.history && Object.keys(moved.prefs).length === 0;
 }
 
-/** As the code holds it: the version, then the stored keys and their values. */
-function toPayload(moved: Moved): { v: number; keys: Record<string, unknown> } {
+/** As the code (and a backup file, lib/backup.ts) holds it: the version, then the stored keys and their values. */
+export function toPayload(moved: Moved): { v: number; keys: Record<string, unknown> } {
   const keys: Record<string, unknown> = { ...moved.prefs };
   if (moved.settings) keys[SETTINGS_KEY] = moved.settings;
   if (moved.places) keys[SAVED_PLACES_KEY] = moved.places;
@@ -123,11 +123,7 @@ export async function encode(moved: Moved): Promise<string> {
 /** Why a code can't be read: blank, not one of ours (or damaged), from a later version, or holding nothing. */
 export type CodeError = "empty" | "not-a-code" | "newer" | "nothing";
 
-/**
- * The code read back and checked as the app checks its own storage. A key that isn't what the
- * app writes makes the whole code wrong, and nothing of it is used; a damaged trip or place
- * inside is dropped, as on loading.
- */
+/** The code read back, then checked as a backup file is (fromPayload). */
 export async function decode(code: string): Promise<{ ok: true; moved: Moved } | { ok: false; error: CodeError }> {
   const text = code.replace(/\s+/g, "");
   if (text === "") return { ok: false, error: "empty" };
@@ -141,6 +137,15 @@ export async function decode(code: string): Promise<{ ok: true; moved: Moved } |
   } catch {
     return { ok: false, error: "not-a-code" };
   }
+  return fromPayload(payload);
+}
+
+/**
+ * What a code or a backup file holds, once read as JSON, checked as the app checks its own
+ * storage. A key that isn't what the app writes makes the whole of it wrong, and nothing of it is
+ * used; a damaged trip or place inside is dropped, as on loading.
+ */
+export function fromPayload(payload: unknown): { ok: true; moved: Moved } | { ok: false; error: Exclude<CodeError, "empty"> } {
   if (!isRecord(payload) || typeof payload.v !== "number" || !isRecord(payload.keys)) return { ok: false, error: "not-a-code" };
   if (payload.v > CODE_VERSION) return { ok: false, error: "newer" };
   if (payload.v !== CODE_VERSION) return { ok: false, error: "not-a-code" };

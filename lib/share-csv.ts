@@ -1,8 +1,14 @@
-import type { CsvFile } from "./trips-csv";
+/** A file made on the phone: the CSV export (lib/trips-csv.ts), or a backup (lib/backup.ts). */
+export interface MadeFile {
+  name: string;
+  text: string;
+  /** Its MIME type; a CSV without one. */
+  type?: string;
+}
 
 /** Share the file when supported, otherwise download it; cancelling shares makes no download. */
-export async function shareOrDownload(csv: CsvFile): Promise<"shared" | "downloaded" | "cancelled"> {
-  const file = new File([csv.text], csv.name, { type: "text/csv;charset=utf-8" });
+export async function shareOrDownload(csv: MadeFile): Promise<"shared" | "downloaded" | "cancelled"> {
+  const file = new File([csv.text], csv.name, { type: csv.type ?? "text/csv;charset=utf-8" });
   try {
     if (navigator.share && navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], title: csv.name });
