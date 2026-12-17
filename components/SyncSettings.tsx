@@ -279,12 +279,14 @@ export function SignedIn({ status }: { status: SyncStatus }) {
         </button>
       </div>
       {shown && key && (
-        <div className="backup-actions">
+        <>
           <input className="move-code sync-key" type="text" readOnly aria-label="Your sync key" value={groupedKey(key)} onFocus={(e) => e.currentTarget.select()} />
-          <button type="button" className="pill" onClick={async () => setCopied(await copyText(groupedKey(key)))}>
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
+          <div className="backup-actions">
+            <button type="button" className="pill" onClick={async () => setCopied(await copyText(groupedKey(key)))}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        </>
       )}
       <div className="backup-actions">
         <button type="button" className="pill" onClick={() => setConfirm("sign-out")} disabled={busy}>

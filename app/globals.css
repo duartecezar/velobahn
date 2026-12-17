@@ -3058,6 +3058,13 @@ footer {
   gap: 8px;
 }
 
+/* As the backup's and the move's: buttons as wide as their words. */
+.sync-group > .pill {
+  justify-self: start;
+  font-size: 15px;
+  padding-inline: 14px;
+}
+
 .sync-form > label:not(.settings-toggle) {
   font-size: 15px;
 }
@@ -3076,13 +3083,7 @@ footer {
 }
 
 .sync-key {
-  resize: none;
   letter-spacing: 0.04em;
-}
-
-.backup-actions .sync-key {
-  flex: 1 1 16em;
-  min-width: 0;
 }
 
 .sync-status {
