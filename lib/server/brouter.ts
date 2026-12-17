@@ -25,9 +25,10 @@ const BROUTER_DAILY_LIMIT = 150;
 export const ELEVATOR_DAILY_LIMIT = 100;
 const MAX_CACHE_ENTRIES = 300;
 /**
- * After brouter.de fails (a timeout, a network error, a 5xx, or a failed profile upload), no way round
- * is asked for this long (roadmap, 2026-12-17): an outage costs at most one call per 2 min, not
- * one or two per search. In memory, as FaSta's back-off; an answer without a route isn't a failure.
+ * After brouter.de fails (a timeout, a network error, a 5xx, or a failed profile upload), neither a
+ * way round nor an elevator piece is asked for this long (roadmap, 2026-12-17): an outage costs at most
+ * one call per 2 min, not one or two per search, and a failure is never kept as a day's "no route".
+ * In memory, as FaSta's back-off; an answer without a route isn't a failure.
  */
 export const BROUTER_RETRY_AFTER_MS = 2 * 60_000;
 /** A piece to an elevator is kept a day: the streets round a station seldom change. */
@@ -40,7 +41,7 @@ let profile: { id: string; until: number } | null = null;
 /** When the ways round last failed. */
 let failedAt = -Infinity;
 
-/** brouter.de failing: nothing asked for a way round until BROUTER_RETRY_AFTER_MS has passed. */
+/** brouter.de failing: nothing asked of it until BROUTER_RETRY_AFTER_MS has passed. */
 function failed(why: unknown): null {
   failedAt = Date.now();
   console.warn(`[brouter] failing (${why}): no way round for ${BROUTER_RETRY_AFTER_MS / 60_000} min`);
@@ -134,6 +135,7 @@ export async function elevatorRoute(from: LatLon, to: LatLon): Promise<BikeRoute
   const key = `${from.lat.toFixed(5)},${from.lon.toFixed(5)}>${to.lat.toFixed(5)},${to.lon.toFixed(5)}`;
   const hit = elevatorCache.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
+  if (Date.now() - failedAt < BROUTER_RETRY_AFTER_MS) return null;
   const params = new URLSearchParams({
     lonlats: `${from.lon.toFixed(6)},${from.lat.toFixed(6)}|${to.lon.toFixed(6)},${to.lat.toFixed(6)}`,
     profile: "trekking",
@@ -142,7 +144,9 @@ export async function elevatorRoute(from: LatLon, to: LatLon): Promise<BikeRoute
     timode: "2",
   });
   const res = await brouter(`${BROUTER_URL}?${params}`, undefined, "elevator");
-  if (!res || res === "failed") return null;
+  if (!res) return null;
+  // A failure isn't BRouter's "no route": not kept for the day, and the same pause as the ways round.
+  if (res === "failed" || res.status >= 500) return failed(`elevator piece ${res === "failed" ? "" : res.status}`.trim());
   const value = res.ok ? readBrouter(await res.json().catch(() => null)) : null;
   elevatorCache.delete(key);
   elevatorCache.set(key, { value, expiresAt: Date.now() + ELEVATOR_TTL_MS });

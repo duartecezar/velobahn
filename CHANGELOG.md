@@ -2,6 +2,12 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.5.16 (2026-12-17)
+
+A short BRouter outage no longer hides the elevator join for the rest of the day.
+
+- **Failures aren't "no route".** When BRouter timed out or failed on the short ride from a bike leg to a station's elevator, the app kept that as "no route" for 24 hours, so a 30-second outage could drop the elevator join from routes for the whole day. Now only BRouter's own "no route" answer is kept for the day. A failure starts the same 2-minute pause as "Fewer cobblestones": one outage, one pause. Meanwhile, routes keep their leg as given and show no error.
+
 ## v0.5.15 (2026-12-17)
 
 Fewer calls to BRouter, the free public service behind "Fewer cobblestones", with no way round lost that rides clearly fewer cobblestones than the list.
