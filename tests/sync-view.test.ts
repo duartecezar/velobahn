@@ -91,11 +91,17 @@ test("signed out: what sync is, then the email, the code, and the new key; Turn 
   await all(tree, "form")[0].onSubmit(submit);
   tree = host.render({});
 
-  // The new key, for Passwords: the account's email hidden beside it.
+  // The new key as text to write down, and in a password field beside the account's email, so
+  // submitting the form makes an iPhone offer to save it in Passwords.
   assert.match(textOf(tree), /Your sync key/);
+  assert.match(textOf(tree), new RegExp(SHOWN));
   const [username, key, saved] = all(tree, "input");
-  assert.deepEqual([username.autoComplete, username.value, username.hidden], ["username", EMAIL, true]);
-  assert.deepEqual([key.autoComplete, key.value, key.readOnly], ["new-password", SHOWN, true]);
+  assert.deepEqual([username.type, username.autoComplete, username.value, username.className], ["email", "username", EMAIL, "sr-only"]);
+  assert.equal(username.hidden, undefined, "present for Passwords, only out of sight");
+  assert.deepEqual([key.type, key.autoComplete, key.value], ["password", "new-password", SHOWN]);
+  key.onChange({ target: { value: "edited" } });
+  tree = host.render({});
+  assert.equal(all(tree, "input")[1].value, SHOWN, "the key can't be edited away");
   assert.match(
     textOf(tree),
     /You need this key to see your data on a new phone or after this phone's data is cleared\. Save it in Passwords or somewhere safe\. Without it, nobody can unlock your data, not even us\./,
@@ -139,10 +145,12 @@ test("an account that already has data: the key typed in; the wrong one says so"
   tree = host.render({});
   assert.match(textOf(tree), /Enter your sync key/);
   const [username, field] = all(tree, "input");
-  assert.equal(username.autoComplete, "username");
-  assert.equal(field.autoComplete, "current-password");
-  field.onChange({ target: { value: "AAAA-BBBB" } });
+  assert.deepEqual([username.autoComplete, username.value, username.className], ["username", EMAIL, "sr-only"]);
+  assert.deepEqual([field.type, field.autoComplete], ["password", "current-password"]);
+  field.onChange({ target: { value: "aaaa bbbb" } });
   tree = host.render({});
+  // Typed by hand, what was typed shows as text, in groups.
+  assert.match(textOf(tree), /AAAA-BBBB/);
   await all(tree, "form")[0].onSubmit(submit);
   tree = host.render({});
   assert.match(textOf(tree), /This key doesn't unlock your data\. Check it and try again\./);

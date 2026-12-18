@@ -3090,3 +3090,13 @@ footer {
   margin: 0;
   font-size: 15px;
 }
+
+/* The sync key as text, to write down or check (components/SyncSettings.tsx). */
+.sync-key-text {
+  margin: 0;
+  font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}

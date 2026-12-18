@@ -125,8 +125,9 @@ export function TurnOn() {
       Cancel
     </button>
   );
-  // Hidden, for Passwords: the account the key belongs to.
-  const username = <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />;
+  // For Passwords: the account the key belongs to. Out of sight but present: a hidden field isn't
+  // offered to Passwords.
+  const username = <input className="sr-only" type="email" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" value={email} readOnly />;
 
   switch (step.kind) {
     case "off":
@@ -188,7 +189,10 @@ export function TurnOn() {
         <form className="sync-form" onSubmit={(e) => turnOnNew(e, step.key)}>
           {username}
           <label htmlFor="sync-key-new">Your sync key</label>
-          <input id="sync-key-new" className="move-code sync-key" type="text" name="password" autoComplete="new-password" readOnly value={groupedKey(step.key)} />
+          <p className="sync-key-text">{groupedKey(step.key)}</p>
+          {/* The key again, as a new password: submitting this form makes an iPhone offer to save it
+              in Passwords. Not read-only, which Passwords may pass over; edits are ignored. */}
+          <input id="sync-key-new" className="move-code sync-key" type="password" name="password" autoComplete="new-password" value={groupedKey(step.key)} onChange={() => {}} />
           <div className="backup-actions">
             <button type="button" className="pill" onClick={async () => setCopied(await copyText(groupedKey(step.key)))}>
               {copied ? "Copied" : "Copy"}
@@ -216,10 +220,11 @@ export function TurnOn() {
         <form className="sync-form" onSubmit={turnOnExisting}>
           {username}
           <label htmlFor="sync-key-enter">Enter your sync key</label>
+          {/* A password field, so Passwords fills it in. */}
           <input
             id="sync-key-enter"
             className="move-code sync-key"
-            type="text"
+            type="password"
             name="password"
             autoComplete="current-password"
             autoCapitalize="characters"
@@ -228,6 +233,8 @@ export function TurnOn() {
             value={typedKey}
             onChange={(e) => setTypedKey(e.target.value)}
           />
+          {/* Typed by hand, what was typed, in groups, to check against the written-down key. */}
+          {typedKey.trim() !== "" && <p className="sync-key-text">{groupedKey(typedKey.toUpperCase().replace(/[\s-]+/g, ""))}</p>}
           {noteLine}
           <div className="move-actions">
             <button type="submit" className="pill primary" disabled={busy}>
