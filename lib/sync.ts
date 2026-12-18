@@ -10,7 +10,7 @@ import { SETTINGS_KEY } from "./settings";
 import { stableJson } from "./stable-json";
 import { lock, unlock, type Locked } from "./sync-crypto";
 import { EMPTY_SYNC, fromSyncPayload, mergeSync, toSyncPayload, type SyncData } from "./sync-merge";
-import { writeSyncState, type SyncState } from "./sync-state";
+import { readTombstones, writeSyncState, writeTombstones, type SyncState } from "./sync-state";
 
 /** The largest copy our server takes (the routes check it again). */
 export const MAX_BLOB_BYTES = 5_000_000;
@@ -34,13 +34,13 @@ export type SyncResult = { ok: true; changedHere: boolean; at: number } | { ok: 
 type Storage3 = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** This phone's data as sync sees it: what a backup holds, without the choices, and the deletions. */
-export function readLocal(storage: Storage3, state: SyncState): SyncData {
+export function readLocal(storage: Storage3, state: SyncState, nowMs: number): SyncData {
   const moved = collect(storage);
   return {
     ...(moved.settings ? { settings: moved.settings } : {}),
     ...(moved.places ? { places: moved.places } : {}),
     history: moved.history ?? [],
-    tombstones: state.tombstones,
+    tombstones: readTombstones(storage, state.userId, nowMs),
   };
 }
 
@@ -91,7 +91,7 @@ export async function syncOnce({
         if (!read.ok) return { ok: false, error: read.error === "newer" ? "newer" : "wrong-key" };
         there = read.data;
       }
-      const here = readLocal(storage, state);
+      const here = readLocal(storage, state, nowMs);
       const merged = mergeSync(here, there, nowMs);
       const payload = toSyncPayload(merged);
       let version = remote?.version ?? 0;
@@ -101,15 +101,15 @@ export async function syncOnce({
         if (locked.size > MAX_BLOB_BYTES) return { ok: false, error: "too-big" };
         // Written here first: a 409 merges again from this, and a merge twice changes nothing.
         changedHere = writeLocal(storage, here, merged) || changedHere;
-        state = { ...state, tombstones: merged.tombstones };
-        writeSyncState(storage, state);
+        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
         const put = await api.put(locked, version);
         if (!put.ok) continue;
         version = put.version;
       } else {
         changedHere = writeLocal(storage, here, merged) || changedHere;
+        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
       }
-      writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs, tombstones: merged.tombstones });
+      writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs });
       return { ok: true, changedHere, at: nowMs };
     }
     return { ok: false, error: "busy" };

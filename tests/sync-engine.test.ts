@@ -10,7 +10,8 @@ import { SAVED_PLACES_KEY, type SavedPlaces } from "../lib/saved-places";
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from "../lib/settings";
 import { syncOnce, type Remote, type SyncApi } from "../lib/sync";
 import { cryptoKeyFor, newSyncKey, unlock } from "../lib/sync-crypto";
-import { addTombstones, clearSyncState, readSyncState, SYNC_KEY, writeSyncState, type SyncState } from "../lib/sync-state";
+import { removedTrips } from "../lib/sync-merge";
+import { addTombstones, clearSyncState, readSyncState, readTombstones, startSync, SYNC_KEY, TOMBSTONES_KEY, type SyncState } from "../lib/sync-state";
 
 const T = Date.parse("2026-12-18T09:00:00Z");
 const USER = "8a7d1c2e-0000-4000-8000-000000000001";
@@ -60,8 +61,8 @@ class Server {
 
 const SYNC_KEY_TEXT = newSyncKey();
 function turnOn(phone: Phone): SyncState {
-  const state: SyncState = { userId: USER, email: "rider@example.com", key: SYNC_KEY_TEXT, lastVersion: 0, tombstones: [] };
-  writeSyncState(phone, state);
+  const state: SyncState = { userId: USER, email: "rider@example.com", key: SYNC_KEY_TEXT, lastVersion: 0 };
+  startSync(phone, state);
   return state;
 }
 async function sync(phone: Phone, server: Server, nowMs: number, tripRunning = false) {
@@ -165,7 +166,7 @@ test("the wrong key: nothing is written here and nothing goes up", async () => {
   await sync(a, server, T);
   const b = new Phone();
   b.put(HISTORY_KEY, [trip("b1", 2)]);
-  writeSyncState(b, { userId: USER, email: "rider@example.com", key: newSyncKey(), lastVersion: 0, tombstones: [] });
+  startSync(b, { userId: USER, email: "rider@example.com", key: newSyncKey(), lastVersion: 0 });
   const before = new Map(b.data);
   assert.deepEqual(await sync(b, server, T + 1000), { ok: false, error: "wrong-key" });
   assert.deepEqual(b.data, before);
@@ -221,17 +222,43 @@ test("sign out: only the sync entry goes; the trips, places and settings stay on
   assert.equal(readSyncState(a), null);
   // No sync: deletions aren't kept.
   addTombstones(a, ["place:x"], T);
-  assert.equal(a.getItem(SYNC_KEY), null);
+  assert.equal(a.getItem(TOMBSTONES_KEY), null);
 });
 
 test("the sync entry: anything damaged in it is dropped; a damaged key means sync is off", () => {
   const a = new Phone();
-  a.setItem(SYNC_KEY, JSON.stringify({ userId: USER, email: "rider@example.com", key: SYNC_KEY_TEXT, lastVersion: "x", tombstones: [{ id: "place:x", at: T }, 7] }));
-  const state = readSyncState(a)!;
-  assert.equal(state.lastVersion, 0);
-  assert.deepEqual(state.tombstones, [{ id: "place:x", at: T }]);
-  a.setItem(SYNC_KEY, JSON.stringify({ userId: USER, email: "rider@example.com", key: "nope", lastVersion: 3, tombstones: [] }));
+  a.setItem(SYNC_KEY, JSON.stringify({ userId: USER, email: "rider@example.com", key: SYNC_KEY_TEXT, lastVersion: "x" }));
+  assert.equal(readSyncState(a)!.lastVersion, 0);
+  // The deletions: damaged ones dropped; another account's not this one's.
+  a.setItem(TOMBSTONES_KEY, JSON.stringify({ userId: USER, tombstones: [{ id: "place:x", at: T }, 7, { id: "", at: T }] }));
+  assert.deepEqual(readTombstones(a, USER, T), [{ id: "place:x", at: T }]);
+  assert.deepEqual(readTombstones(a, "someone-else", T), []);
+  a.setItem(TOMBSTONES_KEY, "{");
+  assert.deepEqual(readTombstones(a, USER, T), []);
+  a.setItem(SYNC_KEY, JSON.stringify({ userId: USER, email: "rider@example.com", key: "nope", lastVersion: 3 }));
   assert.equal(readSyncState(a), null);
   a.setItem(SYNC_KEY, "{");
   assert.equal(readSyncState(a), null);
+});
+
+test("a trip deleted in History stays deleted on the other phone", async () => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  a.put(HISTORY_KEY, [trip("a2", 2), trip("a1", 1)]);
+  turnOn(a);
+  turnOn(b);
+  await sync(a, server, T);
+  await sync(b, server, T + 1000);
+  assert.deepEqual(JSON.parse(b.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2", "a1"]);
+  // Deleted on A, as the History sheet does it.
+  const before = JSON.parse(a.getItem(HISTORY_KEY)!);
+  const after = before.filter((r: { id: string }) => r.id !== "a1");
+  assert.deepEqual(removedTrips(before, after), ["trip:a1"]);
+  a.put(HISTORY_KEY, after);
+  addTombstones(a, removedTrips(before, after), T + 2000);
+  await sync(a, server, T + 3000);
+  await sync(b, server, T + 4000);
+  assert.deepEqual(JSON.parse(b.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
+  assert.deepEqual(JSON.parse(a.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
 });

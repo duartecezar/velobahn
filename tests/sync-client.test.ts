@@ -8,14 +8,17 @@ import { HISTORY_KEY } from "../lib/history";
 import { SAVED_PLACES_KEY } from "../lib/saved-places";
 import { createSyncClient, type SyncAuth } from "../lib/sync-client";
 import { groupedKey } from "../lib/sync-crypto";
-import { readSyncState, SYNC_KEY } from "../lib/sync-state";
+import { TOMBSTONE_DAYS } from "../lib/sync-merge";
+import { addTombstones, readSyncState, SYNC_KEY, TOMBSTONES_KEY } from "../lib/sync-state";
 
 const T = Date.parse("2026-12-18T09:00:00Z");
 const EMAIL = "rider@example.com";
 const USER = "8a7d1c2e-0000-4000-8000-000000000001";
 const trip = (id: string) => ({ id, from: "Start", to: "End", startedAt: "2026-12-01T08:00:00Z", endedAt: "2026-12-01T08:30:00Z", arrived: true, bikeM: 3000, transitM: 0, transitMin: 0, lines: [] });
 
-function setup(t: TestContext, server = { blob: null as null | { version: number; iv: string; ciphertext: string }, status: 200, calls: [] as string[] }) {
+type FakeServer = { blob: null | { version: number; iv: string; ciphertext: string }; status: number; calls: string[]; down?: boolean; hold?: (() => void)[] };
+
+function setup(t: TestContext, server: FakeServer = { blob: null, status: 200, calls: [] }) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T });
   const data = new Map<string, string>();
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) };
@@ -29,6 +32,9 @@ function setup(t: TestContext, server = { blob: null as null | { version: number
   const fetch = async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     server.calls.push(`${method} ${url}`);
+    if (server.down) throw new TypeError("Failed to fetch");
+    // Held: answered only when the test lets it go.
+    if (server.hold) await new Promise<void>((go) => server.hold!.push(go));
     if (server.status !== 200) return new Response("{}", { status: server.status });
     if (url === "/api/sync/account") return Response.json({ deleted: true });
     if (method === "GET") return Response.json({ blob: server.blob && { ...server.blob, updatedAt: new Date(T).toISOString() } });
@@ -38,10 +44,11 @@ function setup(t: TestContext, server = { blob: null as null | { version: number
     return Response.json({ version: server.blob.version });
   };
   let tripRunning = false;
-  const client = createSyncClient({ storage, auth, fetch, tripRunning: () => tripRunning });
+  let online = true;
+  const client = createSyncClient({ storage, auth, fetch, tripRunning: () => tripRunning, online: () => online });
   const changed: number[] = [];
   client.onChanged(() => changed.push(Date.now()));
-  return { client, data, storage, server, changed, setTrip: (on: boolean) => (tripRunning = on), flush: async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); } };
+  return { client, data, storage, server, changed, setTrip: (on: boolean) => (tripRunning = on), setOnline: (on: boolean) => (online = on), flush: async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); } };
 }
 
 async function signIn(h: ReturnType<typeof setup>) {
@@ -163,4 +170,95 @@ test("Sign out and Delete my account: only sync's entry goes; the trips stay on 
   assert.ok(h.server.calls.includes("DELETE /api/sync/account"));
   assert.equal(h.data.has(SYNC_KEY), false);
   assert.equal(h.data.has(HISTORY_KEY), true);
+});
+
+const placeEntry = (id: string, name: string) => ({ id, name, place: { id: `p-${id}`, kind: "address", name: "Musterweg 1", lat: 52.5, lon: 13.4 } });
+const placeIds = (h: { data: Map<string, string> }) => JSON.parse(h.data.get(SAVED_PLACES_KEY)!).places.map((e: { id: string }) => e.id);
+
+test("a place deleted here, then signed out with no connection: signed in again, it stays deleted, here and on the next phone", async (t) => {
+  const h = setup(t);
+  h.data.set(SAVED_PLACES_KEY, JSON.stringify({ places: [placeEntry("x", "Café"), placeEntry("y", "Park")], lists: [] }));
+  await signIn(h);
+  const key = h.client.newKey();
+  await h.client.turnOnNew(key);
+  // Deleted as the Planner does it: the place gone, and its tombstone.
+  h.data.set(SAVED_PLACES_KEY, JSON.stringify({ places: [placeEntry("y", "Park")], lists: [] }));
+  addTombstones(h.storage, ["place:x"], Date.now());
+  h.server.down = true;
+  h.setOnline(false);
+  await h.client.signOut();
+  assert.equal(h.data.has(SYNC_KEY), false);
+  assert.equal(h.data.has(TOMBSTONES_KEY), true, "the deletion outlives sign out");
+
+  h.server.down = false;
+  h.setOnline(true);
+  await signIn(h);
+  assert.deepEqual(await h.client.turnOnExisting(key), { ok: true });
+  assert.deepEqual(placeIds(h), ["y"]);
+  t.mock.timers.reset();
+  const next = setup(t, h.server);
+  await signIn(next);
+  assert.deepEqual(await next.client.turnOnExisting(key), { ok: true });
+  assert.deepEqual(placeIds(next), ["y"], "the server's copy lost it too");
+});
+
+test("sign out: one last round first, only when online, and never longer than 5 s", async (t) => {
+  const h = setup(t);
+  await signIn(h);
+  const key = h.client.newKey();
+  await h.client.turnOnNew(key);
+  h.data.set(HISTORY_KEY, JSON.stringify([trip("b")]));
+  await h.client.signOut();
+  assert.equal(h.server.calls.at(-1), "PUT /api/sync", "the change went up before signing out");
+  assert.equal(h.client.status().kind, "off");
+
+  // Offline: no round tried.
+  await signIn(h);
+  await h.client.turnOnExisting(key);
+  const calls = h.server.calls.length;
+  h.setOnline(false);
+  await h.client.signOut();
+  assert.equal(h.server.calls.length, calls);
+
+  // A server that doesn't answer: signed out after 5 s anyway, and the round answered late turns nothing back on.
+  h.setOnline(true);
+  await signIn(h);
+  await h.client.turnOnExisting(key);
+  h.data.set(HISTORY_KEY, JSON.stringify([trip("b"), trip("c")]));
+  h.server.hold = [];
+  let done = false;
+  const out = h.client.signOut().then(() => (done = true));
+  await h.flush();
+  t.mock.timers.tick(4_900);
+  await h.flush();
+  assert.equal(done, false);
+  t.mock.timers.tick(100);
+  await out;
+  assert.equal(h.client.status().kind, "off");
+  assert.equal(readSyncState(h.storage), null);
+  const held = h.server.hold;
+  h.server.hold = undefined;
+  held.forEach((go) => go());
+  // Its unlocking and locking are real WebCrypto work: event-loop turns, not only microtasks.
+  for (let i = 0; i < 200 && h.server.calls.at(-1) !== "PUT /api/sync"; i++) await new Promise((go) => setImmediate(go));
+  assert.equal(h.server.calls.at(-1), "PUT /api/sync", "the late round did finish");
+  for (let i = 0; i < 20; i++) await new Promise((go) => setImmediate(go));
+  assert.equal(readSyncState(h.storage), null, "and sync stays off");
+  assert.equal(h.data.has(SYNC_KEY), false);
+});
+
+test("deletions: kept only while sync is on, for 90 days, and for this account; Delete my account removes them", async (t) => {
+  const h = setup(t);
+  addTombstones(h.storage, ["place:x"], Date.now());
+  assert.equal(h.data.has(TOMBSTONES_KEY), false, "sync off: no one to tell");
+  await signIn(h);
+  await h.client.turnOnNew(h.client.newKey());
+  addTombstones(h.storage, ["place:old"], Date.now() - (TOMBSTONE_DAYS + 1) * 86_400_000);
+  addTombstones(h.storage, ["place:x"], Date.now());
+  const kept = JSON.parse(h.data.get(TOMBSTONES_KEY)!);
+  assert.equal(kept.userId, readSyncState(h.storage)!.userId);
+  assert.deepEqual(kept.tombstones.map((t: { id: string }) => t.id), ["place:x"]);
+  assert.deepEqual(await h.client.deleteAccount(), { ok: true });
+  assert.equal(h.data.has(TOMBSTONES_KEY), false);
+  assert.equal(h.server.calls.at(-1), "DELETE /api/sync/account", "no round before deleting");
 });

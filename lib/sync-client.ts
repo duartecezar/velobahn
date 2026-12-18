@@ -5,7 +5,7 @@
 
 import { normalizeSyncKey, cryptoKeyFor, newSyncKey, unlock } from "./sync-crypto";
 import { syncOnce, type Remote, type SyncApi, type SyncResult } from "./sync";
-import { clearSyncState, patchSyncEntry, readSyncEntry, readSyncState, writeSyncState } from "./sync-state";
+import { clearSyncState, clearTombstones, patchSyncEntry, readSyncEntry, readSyncState, startSync } from "./sync-state";
 
 /** A change here starts a round after this long, so a burst of changes is one round. */
 export const AFTER_CHANGE_MS = 10_000;
@@ -13,6 +13,8 @@ export const AFTER_CHANGE_MS = 10_000;
 export const FOREGROUND_EVERY_MS = 5 * 60_000;
 /** How long a request to our server may take. */
 const REQUEST_WAIT_MS = 20_000;
+/** Signing out waits this long at most for a last round. */
+export const SIGN_OUT_WAIT_MS = 5_000;
 
 export type AuthError = "wrong-code" | "offline" | "wait" | "failed";
 
@@ -34,7 +36,20 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 class SignedOut extends Error {}
 
-export function createSyncClient({ storage, auth, fetch, tripRunning }: { storage: Store; auth: SyncAuth; fetch: Fetch; tripRunning: () => boolean }) {
+export function createSyncClient({
+  storage,
+  auth,
+  fetch,
+  tripRunning,
+  online = () => globalThis.navigator?.onLine !== false,
+}: {
+  storage: Store;
+  auth: SyncAuth;
+  fetch: Fetch;
+  tripRunning: () => boolean;
+  /** Whether the phone has a connection, as far as it knows. */
+  online?: () => boolean;
+}) {
   let status: SyncStatus | null = null;
   const listeners = new Set<() => void>();
   const changedListeners = new Set<() => void>();
@@ -104,6 +119,8 @@ export function createSyncClient({ storage, auth, fetch, tripRunning }: { storag
 
   async function signOutHere() {
     clearTimeout(timer);
+    // A round still running can't turn sync back on (writeSyncState), and the next starts afresh.
+    running = null;
     try {
       await auth.signOut();
     } catch {
@@ -144,7 +161,12 @@ export function createSyncClient({ storage, auth, fetch, tripRunning }: { storag
   /** A round now; one at a time. */
   function syncNow(): Promise<void> {
     clearTimeout(timer);
-    running ??= round().finally(() => (running = null));
+    if (!running) {
+      const started: Promise<void> = round().finally(() => {
+        if (running === started) running = null;
+      });
+      running = started;
+    }
     return running;
   }
 
@@ -208,7 +230,7 @@ export function createSyncClient({ storage, auth, fetch, tripRunning }: { storag
     async turnOnNew(key: string): Promise<{ ok: true } | { ok: false; error: PauseReason }> {
       const entry = readSyncEntry(storage);
       if (typeof entry.userId !== "string" || typeof entry.email !== "string" || !normalizeSyncKey(key)) return { ok: false, error: "offline" };
-      writeSyncState(storage, { userId: entry.userId, email: entry.email, key: normalizeSyncKey(key)!, lastVersion: 0, tombstones: [] });
+      startSync(storage, { userId: entry.userId, email: entry.email, key: normalizeSyncKey(key)!, lastVersion: 0 });
       await syncNow();
       const now = current();
       return now.kind === "paused" ? { ok: false, error: now.reason } : { ok: true };
@@ -226,14 +248,24 @@ export function createSyncClient({ storage, auth, fetch, tripRunning }: { storag
         if (!found) return this.turnOnNew(key);
       }
       if (!(await unlock(await cryptoKey(key, entry.userId), found)).ok) return { ok: false, error: "wrong-key" };
-      writeSyncState(storage, { userId: entry.userId, email: entry.email, key, lastVersion: 0, tombstones: [] });
+      startSync(storage, { userId: entry.userId, email: entry.email, key, lastVersion: 0 });
       await syncNow();
       const now = current();
       return now.kind === "paused" ? { ok: false, error: now.reason } : { ok: true };
     },
 
-    /** Sign out: sync's entry goes, with the session; the data stays on this phone. */
-    signOut: signOutHere,
+    /**
+     * Sign out: first one last round, when online and for 5 s at most, so changes made here go up;
+     * then sync's entry goes, with the session. The data and the deletions stay on this phone.
+     */
+    async signOut(): Promise<void> {
+      if (readSyncState(storage) && online()) {
+        let wait: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([syncNow(), new Promise<void>((done) => (wait = setTimeout(done, SIGN_OUT_WAIT_MS)))]);
+        clearTimeout(wait);
+      }
+      await signOutHere();
+    },
 
     /** The copy on our server and the account deleted; then signed out here. The data stays on this phone. */
     async deleteAccount(): Promise<{ ok: true } | { ok: false; error: "offline" }> {
@@ -247,6 +279,7 @@ export function createSyncClient({ storage, auth, fetch, tripRunning }: { storag
         if (!(caught instanceof SignedOut)) return { ok: false, error: "offline" };
       }
       await signOutHere();
+      clearTombstones(storage);
       return { ok: true };
     },
 

@@ -115,6 +115,12 @@ function mergeTombstones(here: readonly Tombstone[], there: readonly Tombstone[]
   return [...latest].filter(([, at]) => at >= from).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id, at]) => ({ id, at }));
 }
 
+/** The tombstone ids of the trips the rider deleted: in `before`, not in `next`. */
+export function removedTrips(before: readonly TripRecord[], next: readonly TripRecord[]): string[] {
+  const left = new Set(next.map((r) => r.id));
+  return before.filter((r) => !left.has(r.id)).map((r) => `trip:${r.id}`);
+}
+
 /** This phone's data (`here`) and the synced copy (`there`) as one. */
 export function mergeSync(here: SyncData, there: SyncData, nowMs: number): SyncData {
   const tombstones = mergeTombstones(here.tombstones, there.tombstones, nowMs);
