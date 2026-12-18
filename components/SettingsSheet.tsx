@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { installHintShown, phoneNow, type OpenTarget } from "@/lib/pwa";
 import {
   BIKE_TICKETS,
   BIKE_TYPES,
@@ -23,6 +24,8 @@ import { addReminderToCalendar, ticketStatus, validUntilText, withoutTicket, wit
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
 import { BackupSettings } from "./Backup";
+import { SyncSettings } from "./SyncSettings";
+import { TicketPush } from "./TicketPush";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
 
@@ -41,12 +44,15 @@ const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
  */
 export function SettingsSheet({
   settings,
+  focus = null,
   onChange,
   onClose,
   onCopied,
   onAdded,
 }: {
   settings: Settings;
+  /** Opened at My bike ticket (its notification). */
+  focus?: OpenTarget | null;
   onChange: (next: Settings) => void;
   onClose: () => void;
   onCopied: () => void;
@@ -57,6 +63,11 @@ export function SettingsSheet({
   // Switching off the last type of train: why it stays on.
   const [lastOn, setLastOn] = useState(false);
   const fallback = DEFAULT_SPEED_KMH[settings.bike];
+  // An iPhone in the browser: how to add the app, and that it keeps its own data (v0.6).
+  const [installHint] = useState(() => installHintShown(phoneNow()));
+  useEffect(() => {
+    if (focus === "ticket") document.getElementById("settings-ticket")?.scrollIntoView({ block: "start" });
+  }, [focus]);
   return (
     <Sheet label="Settings" onClose={onClose}>
       <div className="sheet-body">
@@ -205,6 +216,13 @@ export function SettingsSheet({
           </section>
         )}
 
+        {installHint && (
+          <div className="settings-note install-hint" role="note">
+            <p>Add Velobahn to your Home Screen: tap Share, then Add to Home Screen.</p>
+            <p>The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there.</p>
+          </div>
+        )}
+        <SyncSettings />
         <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} />
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
@@ -237,6 +255,7 @@ function TicketDates({ settings, onChange }: { settings: Settings; onChange: (ne
           Add a reminder to my calendar
         </button>
       )}
+      {settings.ticketTo && <TicketPush ticketTo={settings.ticketTo} />}
     </div>
   );
 }

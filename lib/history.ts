@@ -4,6 +4,7 @@
 // is sent anywhere.
 
 import type { Itinerary, Leg } from "./contract";
+import { isTime } from "./stable-json";
 import { cumulativeDistances, distanceM, lineUpTo, simplify, type LonLat } from "./geo";
 import { lineStyle } from "./line-colors";
 
@@ -93,6 +94,8 @@ export interface TripRecord {
   track?: TrackPart[];
   /** Marked by the rider as a work trip, for the CSV export (lib/trips-csv.ts); absent otherwise. */
   work?: true;
+  /** When it was last marked or unmarked as a work trip, for sync (v0.6); absent before. */
+  workAt?: number;
   /** Minutes the trip was paused, left out of its duration; absent means none. */
   pausedMin?: number;
   /** Street addresses for the CSV export: found at Start, or at an export for older trips; absent until known. */
@@ -378,7 +381,8 @@ export function mergeHistory(here: TripRecord[], other: TripRecord[]): { records
   return { records: fresh.length > 0 ? kept([...here, ...fresh]) : here, added: fresh.length, same: other.length - fresh.length };
 }
 
-function kept(records: TripRecord[]): TripRecord[] {
+/** Newest first, at most MAX_RECORDS, only the newest MAX_TRACKS with their trace. Sorts `records` itself. */
+export function kept(records: TripRecord[]): TripRecord[] {
   return records
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .slice(0, MAX_RECORDS)
@@ -421,6 +425,7 @@ function parseRecord(v: unknown): TripRecord | null {
     ...(num(r.savedMin) ? { savedMin: r.savedMin } : {}),
     ...withTrack(parseTrack(r.track)),
     ...(r.work === true ? { work: true as const } : {}),
+    ...(isTime(r.workAt) ? { workAt: r.workAt } : {}),
     ...(num(r.pausedMin) && r.pausedMin! > 0 ? { pausedMin: r.pausedMin } : {}),
     ...(isAddress(r.fromAddress) ? { fromAddress: r.fromAddress } : {}),
     ...(isAddress(r.toAddress) ? { toAddress: r.toAddress } : {}),
@@ -469,16 +474,17 @@ export function parseHistory(v: unknown): TripRecord[] {
 }
 
 /** The history with one trip marked as a work trip, or not. */
-export function markWork(records: TripRecord[], id: string, work: boolean): TripRecord[] {
-  return markWorkAll(records, new Set([id]), work);
+export function markWork(records: TripRecord[], id: string, work: boolean, atMs = Date.now()): TripRecord[] {
+  return markWorkAll(records, new Set([id]), work, atMs);
 }
 
 /** The history with these trips marked as work trips, or not (Export CSV's list). */
-export function markWorkAll(records: TripRecord[], ids: ReadonlySet<string>, work: boolean): TripRecord[] {
+export function markWorkAll(records: TripRecord[], ids: ReadonlySet<string>, work: boolean, atMs = Date.now()): TripRecord[] {
   return records.map((r) => {
     if (!ids.has(r.id) || (r.work === true) === work) return r;
     const { work: _old, ...rest } = r;
-    return work ? { ...rest, work: true } : rest;
+    // When, so that sync knows which phone marked it last (v0.6).
+    return work ? { ...rest, work: true, workAt: atMs } : { ...rest, workAt: atMs };
   });
 }
 

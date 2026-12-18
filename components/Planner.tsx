@@ -15,7 +15,11 @@ import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfi
 import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/format";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
-import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, storeSettings, type Settings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
+import { openTarget, registerServiceWorker, type OpenTarget } from "@/lib/pwa";
+import { appSync, setTripProbe } from "@/lib/sync-app";
+import { ticketPush } from "@/lib/ticket-push";
+import { addTombstones } from "@/lib/sync-state";
 import { primeSpeech } from "@/lib/speech";
 import { readRerouted, withRerouted } from "@/lib/stayed-on";
 import { withBoardingPlatform } from "@/lib/platform";
@@ -43,6 +47,7 @@ import {
   newId,
   NO_SAVED_PLACES,
   setSlot,
+  stampPlaces,
   storeSavedPlaces,
   type SavedPlaces,
   type SavedSlot,
@@ -226,6 +231,8 @@ export function Planner() {
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Where Settings opens: at My bike ticket from its notification. */
+  const [settingsFocus, setSettingsFocus] = useState<OpenTarget | null>(null);
   /** On the old address, once its data is copied: where the app lives now, until closed (lib/move-data.ts). */
   const [movedNote, setMovedNote] = useState(false);
   /** Data from the old address added here: the page loads again on leaving Settings, so every part reads it. */
@@ -296,6 +303,10 @@ export function Planner() {
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
   useEffect(() => setMovedNote(hereSide() === "old" && movedNoticeShown(localStorage)), []);
   useEffect(() => setSettings(loadSettings()), []);
+  // The ticket's notifications follow its end date (v0.6): renewed or edited here or by sync, our
+  // server's row is updated; set to None or its dates cleared, deleted. Read from storage, not from
+  // this state, which starts without a ticket before the stored settings load.
+  useEffect(() => void ticketPush()?.follow(loadSettings().ticketTo), [settings.ticket, settings.ticketTo]);
   // Once there is a trip, a saved place or a ticket date: ask the browser to keep them (lib/backup.ts).
   useEffect(() => keepDataIfWorth(localStorage), [saved, settings.ticketTo, trip]);
 
@@ -303,8 +314,11 @@ export function Planner() {
   function changeSettings(next: Settings) {
     // The elevator mode decides which routes show: a new search, as for the speed and the trains.
     const replan = next.speedKmh !== settings.speedKmh || next.avoid.join() !== settings.avoid.join() || next.elevators !== settings.elevators;
-    setSettings(next);
-    storeSettings(next);
+    // When, for sync (v0.6): the last change wins on the other phones.
+    const stamped = stampSettings(settings, next, Date.now());
+    setSettings(stamped);
+    storeSettings(stamped);
+    appSync()?.changedHere();
     if (replan) clearResults();
   }
 
@@ -381,6 +395,49 @@ export function Planner() {
     setTrip(true);
   }, []);
 
+  // Sync (v0.6), when it's on: a round on opening, back in the foreground after 5 min, never during a
+  // trip; what a round brings is read again. After the trip resumed above, so it counts as running.
+  useEffect(() => {
+    setTripProbe(() => tripRef.current !== null);
+    const sync = appSync();
+    if (!sync) return;
+    void sync.syncNow();
+    const off = sync.onChanged(() => {
+      setSaved(loadSavedPlaces());
+      setSettings(loadSettings());
+    });
+    const back = () => {
+      if (document.visibilityState === "visible") void sync.syncIfStale();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+
+  // The installable app (v0.6): its service worker, and a notification's tap. Opened from one
+  // ("/?settings=ticket"), Settings at My bike ticket; already open, the worker says where, and
+  // nothing reloads (a trip may be running).
+  useEffect(() => {
+    registerServiceWorker();
+    const open = (address: string) => {
+      if (openTarget(address) !== "ticket") return;
+      setSettingsFocus("ticket");
+      setSettingsOpen(true);
+    };
+    const address = window.location?.href;
+    if (address && openTarget(address)) {
+      open(address);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    const told = (e: MessageEvent) => {
+      if (e.data?.type === "velobahn:open" && typeof e.data.url === "string") open(e.data.url);
+    };
+    navigator.serviceWorker?.addEventListener("message", told);
+    return () => navigator.serviceWorker?.removeEventListener("message", told);
+  }, []);
+
   // If location is already allowed, show "Your location" on the map and bias the search around it.
   useEffect(() => {
     void locateHereIfAllowed().then((here) => {
@@ -388,9 +445,14 @@ export function Planner() {
     });
   }, []);
 
-  function updateSaved(next: SavedPlaces) {
+  function updateSaved(changed: SavedPlaces) {
+    // When each changed, and what is gone, for sync (v0.6).
+    const now = Date.now();
+    const { saved: next, removed } = stampPlaces(saved, changed, now);
     setSaved(next);
     storeSavedPlaces(next);
+    addTombstones(localStorage, removed, now);
+    appSync()?.changedHere();
     // A place in the address fields follows its new name.
     const renamed = (place: Place | null) => {
       const entry = findByPlace(next, place?.id);
@@ -715,6 +777,8 @@ export function Planner() {
     logRef.current = null;
     tripRef.current = null;
     storeTrip(null);
+    // The trip just ridden, to the other phones: right after it, as sync waits during a trip.
+    void appSync()?.syncNow();
     setPausedAt(null);
     setTrip(false);
     setOutOnTrip([]);
@@ -953,9 +1017,11 @@ export function Planner() {
           {settingsOpen && (
             <SettingsSheet
               settings={settings}
+              focus={settingsFocus}
               onChange={changeSettings}
               onClose={() => {
                 setSettingsOpen(false);
+                setSettingsFocus(null);
                 if (movedInRef.current) window.location.reload();
               }}
               onCopied={() => {
@@ -963,6 +1029,7 @@ export function Planner() {
                 setMovedNote(true);
               }}
               onAdded={() => {
+                appSync()?.changedHere();
                 movedInRef.current = true;
                 // A change made before Done builds on the settings just added, not over them.
                 setSettings(loadSettings());

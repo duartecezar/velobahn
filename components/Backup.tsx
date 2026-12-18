@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { backupFile, backupReminderDue, lastBackupText, MAX_BACKUP_BYTES, restoreBackup, savedText, withBackupSaved, withReminderClosed, type BackupError } from "@/lib/backup";
 import type { Settings } from "@/lib/settings";
 import { shareOrDownload } from "@/lib/share-csv";
+import { readSyncState } from "@/lib/sync-state";
 
 const ERROR_TEXT: Record<BackupError, string> = {
   "not-a-backup": "This isn't a Velobahn backup.",
@@ -94,7 +95,8 @@ export function BackupReminder({ settings, trips, onChange }: { settings: Settin
         <span>{saved}</span>
       </p>
     );
-  if (!backupReminderDue(settings, trips, Date.now())) return null;
+  // With sync on, the trips are kept on our server too (v0.6).
+  if (readSyncState(window.localStorage) || !backupReminderDue(settings, trips, Date.now())) return null;
   return (
     <p className="moved-note" role="status">
       <span>

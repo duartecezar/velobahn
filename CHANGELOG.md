@@ -2,6 +2,16 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.6.0 (2026-12-18)
+
+Velobahn installs as an app, can keep your data in step across phones with an optional account encrypted end to end, and can remind you before your bike ticket ends.
+
+- **An optional account, encrypted end to end.** Settings has a new Account & sync group. Sign in with a 6-digit code sent by email; there is no password. Trips, saved places and lists, and the settings are locked on the phone with a sync key only you have, before they go anywhere, so the server keeps a copy it can't read, in Frankfurt (EU). Another phone signs in and types the key once. No account is needed: without one, the app works exactly as before.
+- **Sync that never gets in the way.** It runs on opening the app, shortly after a change, after a trip and on "Sync now", never during a trip. Any trouble pauses sync and says why; the phone keeps working with its own data. Deletions sync too, and a deletion made just before signing out is still sent next time. The planner's and the map's choices stay each phone's own.
+- **Your sync key with iPhone Passwords.** The key fields are password fields, so the phone can offer to save the key and fill it in on the next phone.
+- **Installable.** Add Velobahn to the Home Screen and it opens as an app, also offline after the first visit. A new version arrives the next time the app opens, never in the middle of a trip. On an iPhone in Safari, Settings says how to add it, and that the Home Screen app keeps its own data: turn on sync, or save a backup and restore it there.
+- **Notify me before my bike ticket ends.** In Settings → My bike ticket, with an end date set, a toggle sends a notification the day before the ticket ends and on its last day; a tap opens My bike ticket. It needs no account: the server keeps only the phone's push address and the end date, and deletes them when the toggle goes off or the ticket is set to None. On iPhone, notifications work in the Home Screen app.
+
 ## v0.5.17 (2026-12-17)
 
 A reload no longer asks again for a new route for the same train.

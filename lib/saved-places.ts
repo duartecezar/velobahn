@@ -2,6 +2,7 @@
 // Home stands alone, and so do Work, School and Gym once switched on; own places have a
 // name and an icon, and can be in a list.
 
+import { isTime, stableJson } from "./stable-json";
 import type { Place } from "./contract";
 
 export type SavedSlot = "home" | "work" | "school" | "gym";
@@ -16,12 +17,16 @@ export interface SavedPlace {
   icon?: string;
   listId?: string;
   place: Place;
+  /** When it was last changed here, for sync (v0.6); absent on places saved before. */
+  updatedAt?: number;
 }
 
 export interface SavedList {
   id: string;
   name: string;
   icon: string;
+  /** When it was last changed here, for sync (v0.6); absent on lists made before. */
+  updatedAt?: number;
 }
 
 export interface SavedPlaces {
@@ -31,6 +36,8 @@ export interface SavedPlaces {
   gym?: SavedPlace;
   /** Optional fixed places switched on. One switched off keeps its address, hidden, for when it comes back. */
   shownSlots?: OptionalSlot[];
+  /** When the fixed places shown last changed here, for sync (v0.6); absent before. */
+  shownUpdatedAt?: number;
   places: SavedPlace[];
   lists: SavedList[];
 }
@@ -102,12 +109,17 @@ function parseEntry(v: unknown, listIds: Set<string>): SavedPlace | null {
   if (!place) return null;
   const icon = typeof v.icon === "string" ? singleEmoji(v.icon) : null;
   const listId = typeof v.listId === "string" && listIds.has(v.listId) ? v.listId : null;
-  return { id: v.id, name: v.name, place, ...(icon ? { icon } : {}), ...(listId ? { listId } : {}) };
+  return { id: v.id, name: v.name, place, ...(icon ? { icon } : {}), ...(listId ? { listId } : {}), ...(isTime(v.updatedAt) ? { updatedAt: v.updatedAt } : {}) };
 }
 
 function parseList(v: unknown): SavedList | null {
   if (!isRecord(v) || !nonEmpty(v.id) || !nonEmpty(v.name)) return null;
-  return { id: v.id, name: v.name, icon: (typeof v.icon === "string" && singleEmoji(v.icon)) || DEFAULT_ICON };
+  return {
+    id: v.id,
+    name: v.name,
+    icon: (typeof v.icon === "string" && singleEmoji(v.icon)) || DEFAULT_ICON,
+    ...(isTime(v.updatedAt) ? { updatedAt: v.updatedAt } : {}),
+  };
 }
 
 /** Anything damaged is dropped one item at a time, so one bad entry doesn't cost the rest. */
@@ -122,7 +134,38 @@ export function parseSavedPlaces(v: unknown): SavedPlaces | null {
     if (entry) fixed[slot] = entry;
   }
   const shown = Array.isArray(v.shownSlots) ? OPTIONAL_SLOTS.filter((s) => (v.shownSlots as unknown[]).includes(s)) : [];
-  return { ...fixed, ...(shown.length > 0 ? { shownSlots: shown } : {}), places, lists };
+  return { ...fixed, ...(shown.length > 0 ? { shownSlots: shown } : {}), ...(isTime(v.shownUpdatedAt) ? { shownUpdatedAt: v.shownUpdatedAt } : {}), places, lists };
+}
+
+const unstamped = <T extends { updatedAt?: number }>({ updatedAt: _, ...rest }: T) => stableJson(rest);
+const shownOf = (saved: SavedPlaces) => [...(saved.shownSlots ?? [])].sort().join();
+
+/**
+ * The rider's change, stamped for sync (v0.6): each fixed place, place and list that is new or
+ * changed gets the time, and so do the fixed places shown; what is gone is named ("place:<id>",
+ * "list:<id>") for sync to pass on. Only for the rider's own changes: what a move, a backup or a
+ * sync writes keeps the times it came with.
+ */
+export function stampPlaces(before: SavedPlaces, next: SavedPlaces, nowMs: number): { saved: SavedPlaces; removed: string[] } {
+  const stamp = <T extends { id: string; updatedAt?: number }>(entry: T, old: T | undefined): T =>
+    old && unstamped(old) === unstamped(entry) ? entry : { ...entry, updatedAt: nowMs };
+  const removed: string[] = [];
+  const saved: SavedPlaces = { ...next };
+  for (const slot of SLOTS) {
+    const entry = next[slot];
+    if (entry) saved[slot] = stamp(entry, before[slot]);
+    else if (before[slot]) removed.push(`place:${slot}`);
+  }
+  const placesBefore = new Map(before.places.map((e) => [e.id, e]));
+  saved.places = next.places.map((e) => stamp(e, placesBefore.get(e.id)));
+  const listsBefore = new Map(before.lists.map((l) => [l.id, l]));
+  saved.lists = next.lists.map((l) => stamp(l, listsBefore.get(l.id)));
+  const kept = new Set(next.places.map((e) => e.id));
+  for (const e of before.places) if (!kept.has(e.id)) removed.push(`place:${e.id}`);
+  const keptLists = new Set(next.lists.map((l) => l.id));
+  for (const l of before.lists) if (!keptLists.has(l.id)) removed.push(`list:${l.id}`);
+  if (shownOf(before) !== shownOf(next)) saved.shownUpdatedAt = nowMs;
+  return { saved, removed };
 }
 
 /** Work was always on before it could be switched off: it stays on where it has an address, and starts off where it hasn't. */

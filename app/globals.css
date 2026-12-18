@@ -3051,3 +3051,61 @@ footer {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Account & sync in Settings (components/SyncSettings.tsx): the email, the code and the sync key. */
+.sync-form {
+  display: grid;
+  gap: 8px;
+}
+
+/* As the backup's and the move's: buttons as wide as their words. */
+.sync-group > .pill {
+  justify-self: start;
+  font-size: 15px;
+  padding-inline: 14px;
+}
+
+.sync-form > label:not(.settings-toggle) {
+  font-size: 15px;
+}
+
+/* 16px, or an iPhone zooms the page into the box. */
+.sync-field {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
+
+.sync-key {
+  letter-spacing: 0.04em;
+}
+
+.sync-status {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* The sync key as text, to write down or check (components/SyncSettings.tsx). */
+.sync-key-text {
+  margin: 0;
+  font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). */
+.install-hint p {
+  margin: 0;
+}
+
+.install-hint p + p {
+  margin-top: 6px;
+}
