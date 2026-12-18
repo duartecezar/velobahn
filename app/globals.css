@@ -3100,3 +3100,12 @@ footer {
   user-select: all;
   -webkit-user-select: all;
 }
+
+/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). */
+.install-hint p {
+  margin: 0;
+}
+
+.install-hint p + p {
+  margin-top: 6px;
+}

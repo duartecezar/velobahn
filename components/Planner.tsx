@@ -16,6 +16,7 @@ import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/form
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
+import { openTarget, registerServiceWorker, type OpenTarget } from "@/lib/pwa";
 import { appSync, setTripProbe } from "@/lib/sync-app";
 import { addTombstones } from "@/lib/sync-state";
 import { primeSpeech } from "@/lib/speech";
@@ -229,6 +230,8 @@ export function Planner() {
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Where Settings opens: at My bike ticket from its notification. */
+  const [settingsFocus, setSettingsFocus] = useState<OpenTarget | null>(null);
   /** On the old address, once its data is copied: where the app lives now, until closed (lib/move-data.ts). */
   const [movedNote, setMovedNote] = useState(false);
   /** Data from the old address added here: the page loads again on leaving Settings, so every part reads it. */
@@ -406,6 +409,28 @@ export function Planner() {
       off();
       document.removeEventListener("visibilitychange", back);
     };
+  }, []);
+
+  // The installable app (v0.6): its service worker, and a notification's tap. Opened from one
+  // ("/?settings=ticket"), Settings at My bike ticket; already open, the worker says where, and
+  // nothing reloads (a trip may be running).
+  useEffect(() => {
+    registerServiceWorker();
+    const open = (address: string) => {
+      if (openTarget(address) !== "ticket") return;
+      setSettingsFocus("ticket");
+      setSettingsOpen(true);
+    };
+    const address = window.location?.href;
+    if (address && openTarget(address)) {
+      open(address);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    const told = (e: MessageEvent) => {
+      if (e.data?.type === "velobahn:open" && typeof e.data.url === "string") open(e.data.url);
+    };
+    navigator.serviceWorker?.addEventListener("message", told);
+    return () => navigator.serviceWorker?.removeEventListener("message", told);
   }, []);
 
   // If location is already allowed, show "Your location" on the map and bias the search around it.
@@ -987,9 +1012,11 @@ export function Planner() {
           {settingsOpen && (
             <SettingsSheet
               settings={settings}
+              focus={settingsFocus}
               onChange={changeSettings}
               onClose={() => {
                 setSettingsOpen(false);
+                setSettingsFocus(null);
                 if (movedInRef.current) window.location.reload();
               }}
               onCopied={() => {
