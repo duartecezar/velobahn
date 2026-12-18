@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { addDays, berlinDate, dayText } from "@/lib/bike-ticket";
 import { error } from "@/lib/server/api-response";
@@ -177,10 +178,13 @@ export function pushRoutes(deps: PushDeps) {
 
 export function cronRoute(deps: PushDeps) {
   const now = deps.now ?? Date.now;
+  // Equal-length digests let the constant-time comparison handle every supplied header.
+  const digest = (text: string) => createHash("sha256").update(text).digest();
+  const expected = digest(`Bearer ${deps.cronSecret ?? ""}`);
   return {
     /** GET /api/cron/ticket-push, from Vercel Cron with its secret: this morning's notifications. */
     async GET(request: Request): Promise<Response> {
-      if (!deps.cronSecret || request.headers.get("authorization") !== `Bearer ${deps.cronSecret}`) return error(401, "unauthorized", "the cron's secret");
+      if (!deps.cronSecret || !timingSafeEqual(expected, digest(request.headers.get("authorization") ?? ""))) return error(401, "unauthorized", "the cron's secret");
       const days = ticketPushDays(now());
       // More than a day past its end: no one to tell.
       const ended = await deps.store.removeEndedBefore(addDays(days.today, -1));
