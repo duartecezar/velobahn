@@ -70,6 +70,14 @@ const subscriptionOf = (r: TicketPushRecord): Subscription => ({ endpoint: r.end
 
 export function createTicketPush(env: TicketPushEnv) {
   const { storage } = env;
+  let pending = Promise.resolve();
+
+  // A late renewal must finish before the subsequent change or deletion reaches the server.
+  function inOrder<T>(action: () => Promise<T>): Promise<T> {
+    const next = pending.then(action);
+    pending = next.then(() => {}, () => {});
+    return next;
+  }
 
   function save(record: TicketPushRecord | null) {
     try {
@@ -108,6 +116,17 @@ export function createTicketPush(env: TicketPushEnv) {
     }
   }
 
+  async function turnOff(): Promise<void> {
+    const record = readTicketPush(storage);
+    save(null);
+    if (record) await remove(record.endpoint);
+    try {
+      await env.unsubscribe();
+    } catch {
+      // Gone with the row when online; otherwise the cron eventually removes it.
+    }
+  }
+
   return {
     /** Whether to show the toggle: our server sends them, and this phone can get them (an iPhone in Safari too, to say how). */
     async offered(): Promise<boolean> {
@@ -121,44 +140,39 @@ export function createTicketPush(env: TicketPushEnv) {
     async turnOn(ticketEnd: string): Promise<TurnOnResult> {
       if (env.ios && !env.standalone) return { ok: false, why: "not-installed" };
       if (!env.supported) return { ok: false, why: "failed" };
-      let permission = env.permission();
+      const permission = env.permission();
       if (permission === "denied") return { ok: false, why: "denied" };
-      if (permission !== "granted") permission = await env.requestPermission();
-      if (permission !== "granted") return { ok: false, why: "denied" };
-      const key = await publicKey();
-      if (!key) return { ok: false, why: "failed" };
-      let subscription: Subscription | null = null;
-      try {
-        subscription = await env.subscribe(key);
-      } catch {
-        subscription = null;
-      }
-      if (!subscription || !(await put(subscription, ticketEnd))) return { ok: false, why: "failed" };
-      save({ endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth, ticketEnd });
-      return { ok: true };
+      // Permission must still be requested synchronously from the rider's tap.
+      const asked = permission === "granted" ? Promise.resolve(permission) : env.requestPermission();
+      return inOrder(async (): Promise<TurnOnResult> => {
+        if (await asked !== "granted") return { ok: false, why: "denied" };
+        const key = await publicKey();
+        if (!key) return { ok: false, why: "failed" };
+        let subscription: Subscription | null = null;
+        try {
+          subscription = await env.subscribe(key);
+        } catch {
+          subscription = null;
+        }
+        if (!subscription || !(await put(subscription, ticketEnd))) return { ok: false, why: "failed" };
+        save({ endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth, ticketEnd });
+        return { ok: true };
+      });
     },
 
     /** The toggle tapped off: the row deleted, the subscription dropped. */
-    async turnOff(): Promise<void> {
-      const record = readTicketPush(storage);
-      save(null);
-      if (record) await remove(record.endpoint);
-      try {
-        await env.unsubscribe();
-      } catch {
-        // Gone with the row anyway.
-      }
-    },
+    turnOff: () => inOrder(turnOff),
 
     /** The ticket's end date changed here or by sync: our server's row follows it. */
-    async follow(ticketTo: string | undefined): Promise<void> {
-      const record = readTicketPush(storage);
-      const change = ticketPushChange(record, ticketTo);
-      if (!record || !change) return;
-      if (change === "delete") {
-        save(null);
-        await remove(record.endpoint);
-      } else if (await put(subscriptionOf(record), change.put)) save({ ...record, ticketEnd: change.put });
+    follow(ticketTo: string | undefined): Promise<void> {
+      return inOrder(async () => {
+        const record = readTicketPush(storage);
+        const change = ticketPushChange(record, ticketTo);
+        if (!record || !change) return;
+        if (change === "delete") {
+          await turnOff();
+        } else if (await put(subscriptionOf(record), change.put)) save({ ...record, ticketEnd: change.put });
+      });
     },
   };
 }

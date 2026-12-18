@@ -143,3 +143,37 @@ test("Settings' None and cleared dates leave no end date, so the row is deleted"
   assert.equal(ticketPushChange(record, parseSettings(withoutTicket(ticket)).ticketTo), "delete");
   assert.equal(ticketPushChange(record, parseSettings(withTicketDates(ticket, { to: "" }, Date.parse("2026-12-18T09:00:00Z"))).ticketTo), "delete");
 });
+
+test("clearing a ticket waits for a pending renewal so it cannot recreate the row", async () => {
+  let release!: () => void;
+  let started!: () => void;
+  const pending = new Promise<void>((done) => (release = done));
+  const entered = new Promise<void>((done) => (started = done));
+  let row: string | null = null;
+  const p = phone({ fetch: async (_url, init = {}) => {
+    if (!init.method) return Response.json({ publicKey: "BKEY" });
+    if (init.method === "PUT") {
+      const { ticketEnd } = JSON.parse(String(init.body));
+      if (ticketEnd === "2027-02-14") { started(); await pending; }
+      row = ticketEnd;
+    } else row = null;
+    return Response.json({ ok: true });
+  } });
+  await p.push.turnOn("2027-01-15");
+  const renewal = p.push.follow("2027-02-14");
+  await entered;
+  const cleared = p.push.follow(undefined);
+  release();
+  await Promise.all([renewal, cleared]);
+  assert.equal(row, null);
+  assert.equal(p.push.isOn(), false);
+});
+
+test("clearing a ticket offline also unsubscribes so its old reminder cannot arrive", async () => {
+  const p = phone();
+  await p.push.turnOn("2027-01-15");
+  p.server.up = false;
+  await p.push.follow(undefined);
+  assert.equal(p.unsubscribed(), 1);
+  assert.equal(p.push.isOn(), false);
+});
