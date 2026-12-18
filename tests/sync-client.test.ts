@@ -239,10 +239,15 @@ test("sign out: one last round first, only when online, and never longer than 5 
   const held = h.server.hold;
   h.server.hold = undefined;
   held.forEach((go) => go());
-  // Its unlocking and locking are real WebCrypto work: event-loop turns, not only microtasks.
-  for (let i = 0; i < 200 && h.server.calls.at(-1) !== "PUT /api/sync"; i++) await new Promise((go) => setImmediate(go));
+  // Its unlocking and locking are real WebCrypto work on another thread, so it is waited for in real
+  // time (the clock here is mocked; performance.now isn't): up to 5 s, as a slow CI machine needs.
+  const turns = async (until: () => boolean, ms: number) => {
+    const end = performance.now() + ms;
+    while (!until() && performance.now() < end) await new Promise((go) => setImmediate(go));
+  };
+  await turns(() => h.server.calls.at(-1) === "PUT /api/sync", 5_000);
   assert.equal(h.server.calls.at(-1), "PUT /api/sync", "the late round did finish");
-  for (let i = 0; i < 20; i++) await new Promise((go) => setImmediate(go));
+  await turns(() => false, 200);
   assert.equal(readSyncState(h.storage), null, "and sync stays off");
   assert.equal(h.data.has(SYNC_KEY), false);
 });
