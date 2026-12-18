@@ -5,8 +5,13 @@ import type { MetadataRoute } from "next";
 // on the map. The layout's Apple home-screen title stays as it was, so an icon already on a Home
 // Screen keeps its name and its data.
 
-/** The app icon in its sizes, from the icon art in public/. None yet: there is no icon art. */
-const ICONS: MetadataRoute.Manifest["icons"] = [];
+/** The app icon, rendered from its SVG sources by scripts/build-icons.mjs; opaque, full-bleed. The
+ *  maskable one keeps the mark inside the safe circle, for launchers that crop to a shape. */
+const ICONS: MetadataRoute.Manifest["icons"] = [
+  { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+  { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+  { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+];
 
 export default function manifest(): MetadataRoute.Manifest {
   return {

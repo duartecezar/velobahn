@@ -203,7 +203,7 @@ sequenceDiagram
 
 ## Installable app
 
-Since v0.6.0. `app/manifest.ts` serves `/manifest.webmanifest`: Velobahn, `id`, `start_url` and `scope` "/", standalone, the dark background as theme and background colour. The iPhone's Home Screen name comes from `apple-mobile-web-app-title`, unchanged, so an existing Home Screen icon keeps its storage.
+Since v0.6.0. `app/manifest.ts` serves `/manifest.webmanifest`: Velobahn, `id`, `start_url` and `scope` "/", standalone, the dark background as theme and background colour. The iPhone's Home Screen name comes from `apple-mobile-web-app-title`, unchanged, so an existing Home Screen icon keeps its storage. The icons (192, 512 and a maskable 512 in `public/icons/`, `app/apple-icon.png` at 180, `app/icon.svg` and `app/favicon.ico`) are rendered, opaque, from the SVG sources in `.impeccable/design-decisions/2026-12-18-app-icon/` by `scripts/build-icons.mjs`.
 
 The service worker (`public/sw.js`) is registered in production builds only (`lib/pwa.ts`). Its routing rules (`routeOf`):
 
