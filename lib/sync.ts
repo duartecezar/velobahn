@@ -5,7 +5,7 @@
 
 import { storeHistory } from "./history";
 import { collect } from "./move-data";
-import { NO_SAVED_PLACES, SAVED_PLACES_KEY } from "./saved-places";
+import { NO_SAVED_PLACES, parseSavedPlaces, SAVED_PLACES_KEY } from "./saved-places";
 import { SETTINGS_KEY } from "./settings";
 import { stableJson } from "./stable-json";
 import { lock, unlock, type Locked } from "./sync-crypto";
@@ -36,6 +36,12 @@ type Storage3 = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** This phone's data as sync sees it: what a backup holds, without the choices, and the deletions. */
 export function readLocal(storage: Storage3, state: SyncState, nowMs: number): SyncData {
   const moved = collect(storage);
+  // A backup omits empty collections. Sync still needs their visibility timestamps.
+  try {
+    moved.places = parseSavedPlaces(JSON.parse(storage.getItem(SAVED_PLACES_KEY) ?? "null")) ?? moved.places;
+  } catch {
+    // Keep collect's checked fallback for old or damaged storage.
+  }
   return {
     ...(moved.settings ? { settings: moved.settings } : {}),
     ...(moved.places ? { places: moved.places } : {}),

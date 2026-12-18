@@ -297,3 +297,23 @@ test("a failed upload leaves the phone's data untouched", async () => {
   assert.deepEqual(await sync(b, server, T + 1), { ok: false, error: "offline" });
   assert.deepEqual(b.data, before);
 });
+
+test("fixed-place visibility syncs even with no saved addresses and converges", async () => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(SAVED_PLACES_KEY, { places: [], lists: [], shownSlots: ["gym"], shownUpdatedAt: T });
+  await sync(a, server, T);
+  await sync(b, server, T + 1);
+  assert.deepEqual(b.read<SavedPlaces>(SAVED_PLACES_KEY).shownSlots, ["gym"]);
+  b.put(SAVED_PLACES_KEY, { places: [], lists: [], shownUpdatedAt: T + 2 });
+  await sync(b, server, T + 3);
+  await sync(a, server, T + 4);
+  assert.equal(a.read<SavedPlaces>(SAVED_PLACES_KEY).shownSlots, undefined);
+  const puts = server.puts.length;
+  await sync(a, server, T + 5);
+  await sync(b, server, T + 6);
+  assert.equal(server.puts.length, puts, "empty places must not keep uploading");
+});
