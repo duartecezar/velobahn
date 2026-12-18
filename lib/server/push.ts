@@ -38,7 +38,7 @@ export interface PushDeps {
   /** The cron's secret (CRON_SECRET); null: the cron route never opens. */
   cronSecret: string | null;
   store: {
-    /** By endpoint: new, or its keys and date changed (a new date may be told again). */
+    /** By endpoint: new, or its keys and date changed; the day's reminder guard stays. */
     upsert(subscription: PushSubscriptionKeys, ticketEnd: string): Promise<void>;
     remove(endpoint: string): Promise<void>;
     /** Those ending today or tomorrow not yet told today, marked told in the same step: a second run finds none. */

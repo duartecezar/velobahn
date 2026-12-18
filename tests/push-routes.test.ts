@@ -52,7 +52,7 @@ function setup(nowIso = "2026-12-18T09:00:00Z", { secret = "cron-secret" as stri
     store: {
       async upsert(sub: { endpoint: string; p256dh: string; auth: string }, ticketEnd: string) {
         const row = rows.get(sub.endpoint);
-        rows.set(sub.endpoint, { id: row?.id ?? `r${++ids}`, ...sub, ticketEnd, lastSentOn: row && row.ticketEnd === ticketEnd ? row.lastSentOn : null });
+        rows.set(sub.endpoint, { id: row?.id ?? `r${++ids}`, ...sub, ticketEnd, lastSentOn: row?.lastSentOn ?? null });
       },
       async remove(ep: string) {
         rows.delete(ep);
