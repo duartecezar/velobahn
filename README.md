@@ -63,12 +63,23 @@ In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, 
 **Settings**
 - Your bike (normal or e-bike) and its average speed, used for every time shown.
 - The types of train to leave out, the elevator mode, your bike ticket, and spoken alerts.
+- A notification the day before your bike ticket ends and on its last day, with no account needed.
+
+**Account & sync (optional)**
+- No account is needed: everything works on the phone alone.
+- An optional account, with a 6-digit code by email and no password, keeps trips, saved places and settings in step across phones.
+- Encrypted end to end: the data is locked on the phone with a sync key only you have, so the server stores a copy it can't read (in Frankfurt, EU).
+- Deletions sync too, and a backup file still works without an account.
+
+**Installable**
+- Add Velobahn to the Home Screen and it opens as an app, also offline after the first visit.
+- New versions arrive on the next opening, never in the middle of a trip.
 
 **History and CSV**
 - Every trip with a drawing of the way taken.
 - This week's and month's km by bike and by train, and the time saved against going without the bike.
 - CSV export of a period (all trips or work trips only), with street addresses: the bike as a work expense.
-- Everything stays on the device.
+- Everything stays on the device, unless you turn on the optional encrypted sync.
 
 ## How it works
 
@@ -113,8 +124,8 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 | **MapLibre GL + OpenFreeMap tiles** | Vector maps with no API key or bill, styled per layer (our own S-Bahn and U-Bahn network) | Google Maps or Mapbox: keys, quotas, cost |
 | **OpenStreetMap data prebuilt to JSON** | Elevators, platforms, cobblestones, dirt tracks and the transit network: fast, deterministic, testable, no Overpass call while you wait | Live Overpass queries per search |
 | **Server-side caches and daily limits** | Stays inside each free service's fair use, keeps keys on the server and hides the phone's location | Calling the services from the browser |
-| **localStorage instead of accounts** | Settings, saved places and history stay on the phone: privacy by default, no database, €0 | Accounts with a database |
-| **A mobile web app, no native app** | One codebase for every phone, shipped many times a day; a home-screen name on iPhone | React Native or Swift (later, if ever). An installable PWA is on the roadmap |
+| **localStorage first, an optional encrypted account** | Settings, saved places and history live on the phone: privacy by default. Sync (Supabase, free plan) only keeps a copy locked on the phone with AES-GCM, which the server can't read | Required accounts; a server that can read the data |
+| **A mobile web app, installable (PWA), no native app** | One codebase for every phone, shipped many times a day; a manifest, a small service worker that never interrupts a trip, and web push for the bike ticket | React Native or Swift (later, if ever) |
 | **Node's built-in test runner** | `node:test` with type stripping: TypeScript tests with no build step and no test-framework dependency | Jest or Vitest |
 
 ## Engineering highlights
@@ -132,7 +143,7 @@ The phone never talks to an outside service directly, apart from the map tiles. 
 
 ## Quality and process
 
-- **515 tests in 62 files**, run in the local time zone and again with `TZ=UTC`.
+- **603 tests in 75 files**, run in the local time zone and again with `TZ=UTC`.
   - They cover route ranking, elevator modes, FaSta matching, boarding position, turn instructions, every trip-mode path (missed and earlier trains, pause, arrival, spoken alerts), server limits and caches, the CSV export, and the transfer code that moves a rider's data to the new address.
   - The trip screen is driven fix by fix with mocked timers.
 - **CI** on every pull request and push to `main`: `tsc --noEmit`, `npm test`, `TZ=UTC npm test` ([workflow](.github/workflows/ci.yml)).
@@ -177,6 +188,9 @@ Environment variables, all optional:
 |---|---|
 | `DB_CLIENT_ID`, `DB_API_KEY` | DB API Marketplace keys for FaSta's live elevator status. Without them, elevators come from OpenStreetMap alone. |
 | `NEXT_PUBLIC_MOCK_API=1` | Fake data for UI work, with no calls to Transitous. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `…_PUBLISHABLE_KEY`), `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`) | The optional account and sync, and the rows for the ticket push. Run the migrations in `supabase/migrations/`. Without them, the sync group and the notification toggle stay hidden. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `CRON_SECRET` | The bike ticket push and its daily job (`vercel.json` crons). |
+| `NEXT_PUBLIC_SYNC_MOCK=1`, `SYNC_MOCK=1` | In `next dev` only: stand-ins for sign-in, sync and push (the code is 123456), with no Supabase. |
 
 GPS (trip mode) needs HTTPS, so test it on a deployment rather than on `localhost` from a phone. `vercel.json` runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin.
 
@@ -186,10 +200,11 @@ GPS (trip mode) needs HTTPS, so test it on a deployment rather than on `localhos
 app/                 Next.js pages and API routes (app/api/*/route.ts)
 components/          Planner, route cards, trip screen, map, sheets
 lib/                 Shared logic: trip, elevators, boarding, turns, profiles, fare zones, history, CSV
-lib/server/          One module per outside service: cache, timeout, daily limit
+lib/server/          One module per outside service: cache, timeout, daily limit; sync and push
 lib/server/data/     Prebuilt OpenStreetMap and VBB data
 scripts/             Data builds (run by hand)
-public/              The S-Bahn and U-Bahn network, emoji list, MapLibre worker
+public/              The S-Bahn and U-Bahn network, emoji list, MapLibre worker, the service worker (sw.js)
+supabase/migrations/ The tables and SQL functions for sync and the ticket push
 tests/               node:test suites, harnesses and trimmed real fixtures
 docs/                decisions.md, architecture.md, images/
 ```
@@ -198,7 +213,7 @@ docs/                decisions.md, architecture.md, images/
 
 Next versions (from [docs/decisions.md §10](docs/decisions.md#10-roadmap)):
 
-- **v0.6 → v1.0:** disruption notices, installable on the phone (PWA), cookieless analytics, a "Report a problem" link, polish.
+- **v0.6 → v1.0:** disruption notices, cookieless analytics, a "Report a problem" link, polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0.
 - **v1.0 acceptance test:** on three real commutes, predicted and actual times stay within ±5 minutes.
 - **After v1.0:**
   - live elevator status for the U-Bahn (data pending);
