@@ -18,6 +18,7 @@ import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
 import { openTarget, registerServiceWorker, type OpenTarget } from "@/lib/pwa";
 import { appSync, setTripProbe } from "@/lib/sync-app";
+import { ticketPush } from "@/lib/ticket-push";
 import { addTombstones } from "@/lib/sync-state";
 import { primeSpeech } from "@/lib/speech";
 import { readRerouted, withRerouted } from "@/lib/stayed-on";
@@ -302,6 +303,10 @@ export function Planner() {
   useEffect(() => setFirstProfile(loadFirstProfile()), []);
   useEffect(() => setMovedNote(hereSide() === "old" && movedNoticeShown(localStorage)), []);
   useEffect(() => setSettings(loadSettings()), []);
+  // The ticket's notifications follow its end date (v0.6): renewed or edited here or by sync, our
+  // server's row is updated; set to None or its dates cleared, deleted. Read from storage, not from
+  // this state, which starts without a ticket before the stored settings load.
+  useEffect(() => void ticketPush()?.follow(loadSettings().ticketTo), [settings.ticket, settings.ticketTo]);
   // Once there is a trip, a saved place or a ticket date: ask the browser to keep them (lib/backup.ts).
   useEffect(() => keepDataIfWorth(localStorage), [saved, settings.ticketTo, trip]);
 

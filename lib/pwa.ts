@@ -9,8 +9,8 @@ export function isIos(userAgent: string, maxTouchPoints: number): boolean {
 /** Opened from the Home Screen, not in the browser. */
 export function isInstalled(): boolean {
   if (typeof window === "undefined") return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return nav.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true;
+  const nav = window.navigator as (Navigator & { standalone?: boolean }) | undefined;
+  return nav?.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true;
 }
 
 /** Settings' "Add Velobahn to your Home Screen": an iPhone or iPad in the browser. */

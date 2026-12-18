@@ -25,6 +25,7 @@ import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
 import { BackupSettings } from "./Backup";
 import { SyncSettings } from "./SyncSettings";
+import { TicketPush } from "./TicketPush";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
 
@@ -254,6 +255,7 @@ function TicketDates({ settings, onChange }: { settings: Settings; onChange: (ne
           Add a reminder to my calendar
         </button>
       )}
+      {settings.ticketTo && <TicketPush ticketTo={settings.ticketTo} />}
     </div>
   );
 }
