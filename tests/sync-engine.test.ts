@@ -317,3 +317,48 @@ test("fixed-place visibility syncs even with no saved addresses and converges", 
   await sync(b, server, T + 6);
   assert.equal(server.puts.length, puts, "empty places must not keep uploading");
 });
+
+test("edits made during an upload are preserved and sent by the next merge", async () => {
+  const server = new Server();
+  const a = new Phone();
+  turnOn(a);
+  a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 16, settingsUpdatedAt: T });
+  server.beforePut = async () => a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 22, settingsUpdatedAt: T + 1 });
+  assert.ok((await sync(a, server, T + 2)).ok);
+  const b = new Phone();
+  turnOn(b);
+  await sync(b, server, T + 3);
+  assert.equal(a.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+  assert.equal(b.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+});
+
+test("repeated conflicts stop after three attempts without changing local data", async () => {
+  const phone = new Phone();
+  const state = turnOn(phone);
+  const before = new Map(phone.data);
+  let gets = 0;
+  let puts = 0;
+  const api: SyncApi = {
+    get: async () => { gets++; return null; },
+    put: async () => { puts++; return { ok: false, conflict: true }; },
+  };
+  const result = await syncOnce({ storage: phone, api, state, cryptoKey: await cryptoKeyFor(state.key, USER), nowMs: T, tripRunning: false });
+  assert.deepEqual(result, { ok: false, error: "busy" });
+  assert.equal(gets, 3);
+  assert.equal(puts, 3);
+  assert.deepEqual(phone.data, before);
+});
+
+test("signing out during encryption prevents every subsequent write", async (t) => {
+  const phone = new Phone();
+  turnOn(phone);
+  const server = new Server();
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, "encrypt", (...args: Parameters<typeof encrypt>) => {
+    clearSyncState(phone);
+    return encrypt(...args);
+  });
+  assert.deepEqual(await sync(phone, server, T), { ok: false, error: "cancelled" });
+  assert.equal(phone.data.size, 0);
+  assert.equal(server.puts.length, 0);
+});

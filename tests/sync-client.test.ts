@@ -296,4 +296,8 @@ test("Delete my account cannot report success without a token to delete it", asy
   assert.deepEqual(await h.client.deleteAccount(), { ok: false, error: "offline" });
   assert.deepEqual(h.data, before, "keep the session and deletion history for retry");
   assert.ok(!h.server.calls.includes("DELETE /api/sync/account"));
+  t.mock.restoreAll();
+  h.server.status = 401;
+  assert.deepEqual(await h.client.deleteAccount(), { ok: false, error: "offline" });
+  assert.deepEqual(h.data, before, "an expired token is not proof of account deletion either");
 });
