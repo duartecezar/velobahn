@@ -148,7 +148,7 @@ const shownOf = (saved: SavedPlaces) => [...(saved.shownSlots ?? [])].sort().joi
  */
 export function stampPlaces(before: SavedPlaces, next: SavedPlaces, nowMs: number): { saved: SavedPlaces; removed: string[] } {
   const stamp = <T extends { id: string; updatedAt?: number }>(entry: T, old: T | undefined): T =>
-    old && unstamped(old) === unstamped(entry) ? entry : { ...entry, updatedAt: nowMs };
+    old && unstamped(old) === unstamped(entry) ? old : { ...entry, updatedAt: nowMs };
   const removed: string[] = [];
   const saved: SavedPlaces = { ...next };
   for (const slot of SLOTS) {

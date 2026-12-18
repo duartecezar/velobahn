@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { addDays, berlinDate, dayText } from "@/lib/bike-ticket";
 import { error } from "@/lib/server/api-response";
@@ -37,7 +38,7 @@ export interface PushDeps {
   /** The cron's secret (CRON_SECRET); null: the cron route never opens. */
   cronSecret: string | null;
   store: {
-    /** By endpoint: new, or its keys and date changed (a new date may be told again). */
+    /** By endpoint: new, or its keys and date changed; the day's reminder guard stays. */
     upsert(subscription: PushSubscriptionKeys, ticketEnd: string): Promise<void>;
     remove(endpoint: string): Promise<void>;
     /** Those ending today or tomorrow not yet told today, marked told in the same step: a second run finds none. */
@@ -177,10 +178,13 @@ export function pushRoutes(deps: PushDeps) {
 
 export function cronRoute(deps: PushDeps) {
   const now = deps.now ?? Date.now;
+  // Equal-length digests let the constant-time comparison handle every supplied header.
+  const digest = (text: string) => createHash("sha256").update(text).digest();
+  const expected = digest(`Bearer ${deps.cronSecret ?? ""}`);
   return {
     /** GET /api/cron/ticket-push, from Vercel Cron with its secret: this morning's notifications. */
     async GET(request: Request): Promise<Response> {
-      if (!deps.cronSecret || request.headers.get("authorization") !== `Bearer ${deps.cronSecret}`) return error(401, "unauthorized", "the cron's secret");
+      if (!deps.cronSecret || !timingSafeEqual(expected, digest(request.headers.get("authorization") ?? ""))) return error(401, "unauthorized", "the cron's secret");
       const days = ticketPushDays(now());
       // More than a day past its end: no one to tell.
       const ended = await deps.store.removeEndedBefore(addDays(days.today, -1));

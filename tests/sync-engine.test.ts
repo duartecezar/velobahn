@@ -262,3 +262,103 @@ test("a trip deleted in History stays deleted on the other phone", async () => {
   assert.deepEqual(JSON.parse(b.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
   assert.deepEqual(JSON.parse(a.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
 });
+
+test("edits made while encrypting are merged again instead of overwritten", async (t) => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 16, settingsUpdatedAt: T });
+  await sync(a, server, T);
+  b.put(HISTORY_KEY, [trip("b", 2)]);
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, "encrypt", (...args: Parameters<typeof encrypt>) => {
+    b.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 22, settingsUpdatedAt: T + 1 });
+    return encrypt(...args);
+  });
+  assert.ok((await sync(b, server, T + 2)).ok);
+  assert.equal(b.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+  await sync(a, server, T + 3);
+  assert.equal(a.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+});
+
+test("a failed upload leaves the phone's data untouched", async () => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(HISTORY_KEY, [trip("a", 1)]);
+  b.put(HISTORY_KEY, [trip("b", 2)]);
+  await sync(a, server, T);
+  const before = new Map(b.data);
+  server.beforePut = async () => { throw new Error("offline"); };
+  assert.deepEqual(await sync(b, server, T + 1), { ok: false, error: "offline" });
+  assert.deepEqual(b.data, before);
+});
+
+test("fixed-place visibility syncs even with no saved addresses and converges", async () => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(SAVED_PLACES_KEY, { places: [], lists: [], shownSlots: ["gym"], shownUpdatedAt: T });
+  await sync(a, server, T);
+  await sync(b, server, T + 1);
+  assert.deepEqual(b.read<SavedPlaces>(SAVED_PLACES_KEY).shownSlots, ["gym"]);
+  b.put(SAVED_PLACES_KEY, { places: [], lists: [], shownUpdatedAt: T + 2 });
+  await sync(b, server, T + 3);
+  await sync(a, server, T + 4);
+  assert.equal(a.read<SavedPlaces>(SAVED_PLACES_KEY).shownSlots, undefined);
+  const puts = server.puts.length;
+  await sync(a, server, T + 5);
+  await sync(b, server, T + 6);
+  assert.equal(server.puts.length, puts, "empty places must not keep uploading");
+});
+
+test("edits made during an upload are preserved and sent by the next merge", async () => {
+  const server = new Server();
+  const a = new Phone();
+  turnOn(a);
+  a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 16, settingsUpdatedAt: T });
+  server.beforePut = async () => a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 22, settingsUpdatedAt: T + 1 });
+  assert.ok((await sync(a, server, T + 2)).ok);
+  const b = new Phone();
+  turnOn(b);
+  await sync(b, server, T + 3);
+  assert.equal(a.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+  assert.equal(b.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+});
+
+test("repeated conflicts stop after three attempts without changing local data", async () => {
+  const phone = new Phone();
+  const state = turnOn(phone);
+  const before = new Map(phone.data);
+  let gets = 0;
+  let puts = 0;
+  const api: SyncApi = {
+    get: async () => { gets++; return null; },
+    put: async () => { puts++; return { ok: false, conflict: true }; },
+  };
+  const result = await syncOnce({ storage: phone, api, state, cryptoKey: await cryptoKeyFor(state.key, USER), nowMs: T, tripRunning: false });
+  assert.deepEqual(result, { ok: false, error: "busy" });
+  assert.equal(gets, 3);
+  assert.equal(puts, 3);
+  assert.deepEqual(phone.data, before);
+});
+
+test("signing out during encryption prevents every subsequent write", async (t) => {
+  const phone = new Phone();
+  turnOn(phone);
+  const server = new Server();
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, "encrypt", (...args: Parameters<typeof encrypt>) => {
+    clearSyncState(phone);
+    return encrypt(...args);
+  });
+  assert.deepEqual(await sync(phone, server, T), { ok: false, error: "cancelled" });
+  assert.equal(phone.data.size, 0);
+  assert.equal(server.puts.length, 0);
+});

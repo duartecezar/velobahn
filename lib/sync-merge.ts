@@ -6,7 +6,7 @@
 
 import { kept, type TripRecord } from "./history";
 import { fromPayload, toPayload, type Moved } from "./move-data";
-import { NO_SAVED_PLACES, OPTIONAL_SLOTS, parseSavedPlaces, SLOTS, type SavedPlaces } from "./saved-places";
+import { NO_SAVED_PLACES, OPTIONAL_SLOTS, parseSavedPlaces, SAVED_PLACES_KEY, SLOTS, type SavedPlaces } from "./saved-places";
 import type { Settings } from "./settings";
 import { isTime } from "./stable-json";
 
@@ -156,6 +156,8 @@ export function fromSyncPayload(payload: unknown): { ok: true; data: SyncData } 
   if (!read.ok && read.error !== "nothing") return { ok: false, error: read.error === "newer" ? "newer" : "not-a-copy" };
   // Any choices in it (step 1's build sent two) are left out: they stay each phone's own.
   const moved: Moved = read.ok ? read.moved : { prefs: {} };
+  // Empty collections still carry the last visibility change, including hiding every slot.
+  if (isRecord(payload.keys)) moved.places = parseSavedPlaces(payload.keys[SAVED_PLACES_KEY]) ?? moved.places;
   const tombstones = (Array.isArray(payload.tombstones) ? payload.tombstones : [])
     .filter((t): t is Tombstone => isRecord(t) && typeof t.id === "string" && t.id.length > 0 && t.id.length <= 300 && isTime(t.at))
     .map(({ id, at }) => ({ id, at }));

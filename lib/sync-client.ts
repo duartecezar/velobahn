@@ -58,6 +58,7 @@ export function createSyncClient({
   let keyFor: { text: string; userId: string; key: Promise<CryptoKey> } | null = null;
   /** The copy found at sign-in, to check a typed key against. */
   let found: Remote | null = null;
+  let generation = 0;
 
   function setStatus(next: SyncStatus) {
     status = next;
@@ -119,7 +120,8 @@ export function createSyncClient({
 
   async function signOutHere() {
     clearTimeout(timer);
-    // A round still running can't turn sync back on (writeSyncState), and the next starts afresh.
+    generation++;
+    // Cancel rounds immediately, but retain the session until auth has used it to sign out.
     running = null;
     try {
       await auth.signOut();
@@ -132,7 +134,7 @@ export function createSyncClient({
     setStatus({ kind: "off" });
   }
 
-  const PAUSED: Record<Exclude<Extract<SyncResult, { ok: false }>["error"], "trip">, PauseReason> = {
+  const PAUSED: Record<Exclude<Extract<SyncResult, { ok: false }>["error"], "trip" | "cancelled">, PauseReason> = {
     offline: "offline",
     busy: "offline",
     "wrong-key": "wrong-key",
@@ -144,18 +146,25 @@ export function createSyncClient({
     const state = readSyncState(storage);
     if (!state) return setStatus({ kind: "off" });
     if (tripRunning()) return;
+    const started = generation;
+    const isCurrent = () => {
+      const current = readSyncState(storage);
+      return generation === started && current?.userId === state.userId && current.key === state.key;
+    };
     const before = current();
     setStatus({ kind: "syncing" });
     const token = await auth.token().catch(() => null);
+    if (!isCurrent()) return;
     if (!token) return setStatus({ kind: "paused", reason: "offline" });
     const server = api(token);
-    const result = await syncOnce({ storage, api: server, state, cryptoKey: await cryptoKey(state.key, state.userId), nowMs: Date.now(), tripRunning: tripRunning() });
+    const result = await syncOnce({ storage, api: server, state, cryptoKey: await cryptoKey(state.key, state.userId), nowMs: Date.now(), tripRunning, isCurrent });
+    if (!isCurrent() || (!result.ok && result.error === "cancelled")) return;
     if (server.signedOut) return signOutHere();
     if (result.ok) {
       setStatus({ kind: "synced", at: result.at });
       if (result.changedHere) for (const fn of changedListeners) fn();
     } else if (result.error === "trip") setStatus(before);
-    else setStatus({ kind: "paused", reason: PAUSED[result.error] });
+    else if (result.error !== "cancelled") setStatus({ kind: "paused", reason: PAUSED[result.error] });
   }
 
   /** A round now; one at a time. */
@@ -270,13 +279,13 @@ export function createSyncClient({
     /** The copy on our server and the account deleted; then signed out here. The data stays on this phone. */
     async deleteAccount(): Promise<{ ok: true } | { ok: false; error: "offline" }> {
       const token = await auth.token().catch(() => null);
+      if (!token) return { ok: false, error: "offline" };
       try {
-        if (token) {
-          const res = await request(token, "/api/sync/account", { method: "DELETE" });
-          if (!res.ok) return { ok: false, error: "offline" };
-        }
-      } catch (caught) {
-        if (!(caught instanceof SignedOut)) return { ok: false, error: "offline" };
+        const res = await request(token, "/api/sync/account", { method: "DELETE" });
+        if (!res.ok) return { ok: false, error: "offline" };
+      } catch {
+        // A missing or expired session does not prove that the account was deleted.
+        return { ok: false, error: "offline" };
       }
       await signOutHere();
       clearTombstones(storage);

@@ -5,12 +5,12 @@
 
 import { storeHistory } from "./history";
 import { collect } from "./move-data";
-import { NO_SAVED_PLACES, SAVED_PLACES_KEY } from "./saved-places";
+import { NO_SAVED_PLACES, parseSavedPlaces, SAVED_PLACES_KEY } from "./saved-places";
 import { SETTINGS_KEY } from "./settings";
 import { stableJson } from "./stable-json";
 import { lock, unlock, type Locked } from "./sync-crypto";
 import { EMPTY_SYNC, fromSyncPayload, mergeSync, toSyncPayload, type SyncData } from "./sync-merge";
-import { readTombstones, writeSyncState, writeTombstones, type SyncState } from "./sync-state";
+import { readSyncState, readTombstones, writeSyncState, writeTombstones, type SyncState } from "./sync-state";
 
 /** The largest copy our server takes (the routes check it again). */
 export const MAX_BLOB_BYTES = 5_000_000;
@@ -28,7 +28,7 @@ export interface SyncApi {
   put(locked: Locked & { size: number }, ifVersion: number): Promise<{ ok: true; version: number } | { ok: false; conflict: true }>;
 }
 
-export type SyncError = "trip" | "offline" | "wrong-key" | "newer" | "too-big" | "busy";
+export type SyncError = "cancelled" | "trip" | "offline" | "wrong-key" | "newer" | "too-big" | "busy";
 export type SyncResult = { ok: true; changedHere: boolean; at: number } | { ok: false; error: SyncError };
 
 type Storage3 = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -36,6 +36,12 @@ type Storage3 = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /** This phone's data as sync sees it: what a backup holds, without the choices, and the deletions. */
 export function readLocal(storage: Storage3, state: SyncState, nowMs: number): SyncData {
   const moved = collect(storage);
+  // A backup omits empty collections. Sync still needs their visibility timestamps.
+  try {
+    moved.places = parseSavedPlaces(JSON.parse(storage.getItem(SAVED_PLACES_KEY) ?? "null")) ?? moved.places;
+  } catch {
+    // Keep collect's checked fallback for old or damaged storage.
+  }
   return {
     ...(moved.settings ? { settings: moved.settings } : {}),
     ...(moved.places ? { places: moved.places } : {}),
@@ -70,22 +76,37 @@ export async function syncOnce({
   cryptoKey,
   nowMs,
   tripRunning,
+  isCurrent = () => true,
 }: {
   storage: Storage3;
   api: SyncApi;
   state: SyncState;
   cryptoKey: CryptoKey;
   nowMs: number;
-  tripRunning: boolean;
+  tripRunning: boolean | (() => boolean);
+  /** Invalidated by sign-out, even if the same account signs back in. */
+  isCurrent?: () => boolean;
 }): Promise<SyncResult> {
-  if (tripRunning) return { ok: false, error: "trip" };
+  function stopped(): SyncResult | null {
+    const current = readSyncState(storage);
+    if (!isCurrent() || current?.userId !== state.userId || current.key !== state.key) return { ok: false, error: "cancelled" };
+    return (typeof tripRunning === "function" ? tripRunning() : tripRunning) ? { ok: false, error: "trip" } : null;
+  }
+  const initial = stopped();
+  if (initial) return initial;
   let changedHere = false;
   try {
     for (let i = 0; i < MAX_TRIES; i++) {
+      const beforeFetch = stopped();
+      if (beforeFetch) return beforeFetch;
       const remote = await api.get();
+      const afterFetch = stopped();
+      if (afterFetch) return afterFetch;
       let there: SyncData = EMPTY_SYNC;
       if (remote) {
         const opened = await unlock(cryptoKey, remote);
+        const afterUnlock = stopped();
+        if (afterUnlock) return afterUnlock;
         if (!opened.ok) return { ok: false, error: "wrong-key" };
         const read = fromSyncPayload(opened.data);
         if (!read.ok) return { ok: false, error: read.error === "newer" ? "newer" : "wrong-key" };
@@ -98,17 +119,21 @@ export async function syncOnce({
       const up = !remote || stableJson(payload) !== stableJson(toSyncPayload(there));
       if (up) {
         const locked = await lock(cryptoKey, payload);
+        const afterLock = stopped();
+        if (afterLock) return afterLock;
         if (locked.size > MAX_BLOB_BYTES) return { ok: false, error: "too-big" };
-        // Written here first: a 409 merges again from this, and a merge twice changes nothing.
-        changedHere = writeLocal(storage, here, merged) || changedHere;
-        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
+        // Encryption yields to the UI: an edit or deletion meanwhile needs a fresh merge.
+        if (stableJson(readLocal(storage, state, nowMs)) !== stableJson(here)) continue;
         const put = await api.put(locked, version);
+        const afterPut = stopped();
+        if (afterPut) return afterPut;
         if (!put.ok) continue;
         version = put.version;
-      } else {
-        changedHere = writeLocal(storage, here, merged) || changedHere;
-        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
+        // The upload can yield too. Never replace a newer local edit with its old snapshot.
+        if (stableJson(readLocal(storage, state, nowMs)) !== stableJson(here)) continue;
       }
+      changedHere = writeLocal(storage, here, merged) || changedHere;
+      writeTombstones(storage, state.userId, merged.tombstones, nowMs);
       writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs });
       return { ok: true, changedHere, at: nowMs };
     }

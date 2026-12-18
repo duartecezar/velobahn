@@ -6,8 +6,31 @@
 import "./server-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 
 const { pushRoutes, cronRoute, ticketPushDays, ticketMessage, PUSH_WRITES_PER_IP } = await import("../lib/server/push");
+
+test("the cron compares credentials with the constant-time primitive", async (t) => {
+  const compare = crypto.timingSafeEqual;
+  const checked: number[] = [];
+  t.mock.method(crypto, "timingSafeEqual", (a: NodeJS.ArrayBufferView, b: NodeJS.ArrayBufferView) => {
+    assert.equal(a.byteLength, b.byteLength);
+    checked.push(a.byteLength);
+    return compare(a, b);
+  });
+  syncBuiltinESMExports();
+  try {
+    const s = setup();
+    for (const header of ["Bearer cron-secret", "Bearer cron-secrex", "Bearer x", null]) {
+      assert.equal((await s.runCron(header)).status, header === "Bearer cron-secret" ? 200 : 401);
+    }
+    assert.equal(checked.length, 4);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
 
 const P256DH = "B" + "a".repeat(86);
 const AUTH = "c".repeat(22);
@@ -29,7 +52,7 @@ function setup(nowIso = "2026-12-18T09:00:00Z", { secret = "cron-secret" as stri
     store: {
       async upsert(sub: { endpoint: string; p256dh: string; auth: string }, ticketEnd: string) {
         const row = rows.get(sub.endpoint);
-        rows.set(sub.endpoint, { id: row?.id ?? `r${++ids}`, ...sub, ticketEnd, lastSentOn: row && row.ticketEnd === ticketEnd ? row.lastSentOn : null });
+        rows.set(sub.endpoint, { id: row?.id ?? `r${++ids}`, ...sub, ticketEnd, lastSentOn: row?.lastSentOn ?? null });
       },
       async remove(ep: string) {
         rows.delete(ep);

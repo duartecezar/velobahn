@@ -37,42 +37,37 @@ async function trim(cache) {
   for (const old of keys.slice(0, Math.max(0, keys.length - STATIC_MAX))) await cache.delete(old);
 }
 
-async function page(request) {
-  const cache = await caches.open(SHELL);
+async function networkFirst(request, key, fallback) {
+  const cache = await caches.open(SHELL).catch(() => null);
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put(pageKey(request.url), response.clone());
+    // Storage is optional: a cache failure must never replace a good network response.
+    if (response.ok) await cache?.put(key, response.clone()).catch(() => {});
     return response;
   } catch (offline) {
-    const copy = (await cache.match(pageKey(request.url))) ?? (await cache.match(pageKey(self.location.origin)));
+    const copy = (await cache?.match(key).catch(() => null)) ?? (fallback && await cache?.match(fallback).catch(() => null));
     if (copy) return copy;
     throw offline;
   }
 }
+
+const page = (request) => networkFirst(request, pageKey(request.url), pageKey(self.location.origin));
+const file = (request) => networkFirst(request, request);
 
 async function built(request) {
-  const cache = await caches.open(STATIC);
-  const copy = await cache.match(request);
+  const cache = await caches.open(STATIC).catch(() => null);
+  const copy = await cache?.match(request).catch(() => null);
   if (copy) return copy;
   const response = await fetch(request);
-  if (response.ok) {
-    await cache.put(request, response.clone());
-    await trim(cache);
+  if (response.ok && cache) {
+    try {
+      await cache.put(request, response.clone());
+      await trim(cache);
+    } catch {
+      // Full or blocked storage: the fetched build file still works online.
+    }
   }
   return response;
-}
-
-async function file(request) {
-  const cache = await caches.open(SHELL);
-  try {
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
-    return response;
-  } catch (offline) {
-    const copy = await cache.match(request);
-    if (copy) return copy;
-    throw offline;
-  }
 }
 
 /** The planner's page and the build files it names, so the app opens offline after one visit. */

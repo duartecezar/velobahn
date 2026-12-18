@@ -16,7 +16,7 @@ export async function mockPushDeps(): Promise<PushDeps> {
     store: {
       async upsert(sub, ticketEnd) {
         const row = rows.get(sub.endpoint);
-        rows.set(sub.endpoint, { id: row?.id ?? String(++ids), ...sub, ticketEnd, lastSentOn: row?.ticketEnd === ticketEnd ? row.lastSentOn : null });
+        rows.set(sub.endpoint, { id: row?.id ?? String(++ids), ...sub, ticketEnd, lastSentOn: row?.lastSentOn ?? null });
       },
       remove: async (endpoint) => void rows.delete(endpoint),
       async claimDue(today, tomorrow) {

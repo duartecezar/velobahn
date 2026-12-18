@@ -99,3 +99,17 @@ test("trips: marking one as a work trip, or not, keeps when", () => {
   // Already so: unchanged, the same record.
   assert.equal(markWork(marked, "t1", true, T + 2000)[0], marked[0]);
 });
+
+test("saving unchanged editor values preserves the last change time for places and lists", () => {
+  const before = parseSavedPlaces({
+    ...OLD_PLACES,
+    home: { ...OLD_PLACES.home, updatedAt: T },
+    places: [{ ...OLD_PLACES.places[0], updatedAt: T }],
+    lists: [{ ...OLD_PLACES.lists[0], updatedAt: T }],
+  })!;
+  // The forms submit their fields, without sync's metadata.
+  let next = putPlace(before, { ...OLD_PLACES.home });
+  next = putPlace(next, { ...OLD_PLACES.places[0] });
+  next = putList(next, { ...OLD_PLACES.lists[0] });
+  assert.deepEqual(stampPlaces(before, next, T + 1), { saved: before, removed: [] });
+});
