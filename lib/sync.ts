@@ -116,18 +116,18 @@ export async function syncOnce({
         const afterLock = stopped();
         if (afterLock) return afterLock;
         if (locked.size > MAX_BLOB_BYTES) return { ok: false, error: "too-big" };
-        // Written here first: a 409 merges again from this, and a merge twice changes nothing.
-        changedHere = writeLocal(storage, here, merged) || changedHere;
-        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
+        // Encryption yields to the UI: an edit or deletion meanwhile needs a fresh merge.
+        if (stableJson(readLocal(storage, state, nowMs)) !== stableJson(here)) continue;
         const put = await api.put(locked, version);
         const afterPut = stopped();
         if (afterPut) return afterPut;
         if (!put.ok) continue;
         version = put.version;
-      } else {
-        changedHere = writeLocal(storage, here, merged) || changedHere;
-        writeTombstones(storage, state.userId, merged.tombstones, nowMs);
+        // The upload can yield too. Never replace a newer local edit with its old snapshot.
+        if (stableJson(readLocal(storage, state, nowMs)) !== stableJson(here)) continue;
       }
+      changedHere = writeLocal(storage, here, merged) || changedHere;
+      writeTombstones(storage, state.userId, merged.tombstones, nowMs);
       writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs });
       return { ok: true, changedHere, at: nowMs };
     }

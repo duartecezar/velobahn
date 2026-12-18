@@ -262,3 +262,38 @@ test("a trip deleted in History stays deleted on the other phone", async () => {
   assert.deepEqual(JSON.parse(b.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
   assert.deepEqual(JSON.parse(a.getItem(HISTORY_KEY)!).map((r: { id: string }) => r.id), ["a2"]);
 });
+
+test("edits made while encrypting are merged again instead of overwritten", async (t) => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 16, settingsUpdatedAt: T });
+  await sync(a, server, T);
+  b.put(HISTORY_KEY, [trip("b", 2)]);
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, "encrypt", (...args: Parameters<typeof encrypt>) => {
+    b.put(SETTINGS_KEY, { ...DEFAULT_SETTINGS, speedKmh: 22, settingsUpdatedAt: T + 1 });
+    return encrypt(...args);
+  });
+  assert.ok((await sync(b, server, T + 2)).ok);
+  assert.equal(b.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+  await sync(a, server, T + 3);
+  assert.equal(a.read<{ speedKmh: number }>(SETTINGS_KEY).speedKmh, 22);
+});
+
+test("a failed upload leaves the phone's data untouched", async () => {
+  const server = new Server();
+  const a = new Phone();
+  const b = new Phone();
+  turnOn(a);
+  turnOn(b);
+  a.put(HISTORY_KEY, [trip("a", 1)]);
+  b.put(HISTORY_KEY, [trip("b", 2)]);
+  await sync(a, server, T);
+  const before = new Map(b.data);
+  server.beforePut = async () => { throw new Error("offline"); };
+  assert.deepEqual(await sync(b, server, T + 1), { ok: false, error: "offline" });
+  assert.deepEqual(b.data, before);
+});
