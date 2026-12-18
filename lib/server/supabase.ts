@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cronRoute, pushRoutes, type PushDeps } from "@/lib/server/push";
 import { syncRoutes, type SyncDeps } from "@/lib/server/sync";
 
 // Supabase (Frankfurt, eu-central-1) behind our sync routes: the sign-in checks each token, and the
@@ -66,4 +67,81 @@ export function syncServer(): Promise<ReturnType<typeof syncRoutes> | null> {
     else routes = c ? supabaseDeps(c.url, c.key).then(syncRoutes) : Promise.resolve(null);
   }
   return routes;
+}
+
+// The bike ticket's notifications (lib/server/push.ts): the table push_subscriptions, and web-push
+// with the project's VAPID keys. Without the database or the keys, no notifications are offered.
+
+function pushKeys() {
+  const publicKey = process.env.VAPID_PUBLIC_KEY;
+  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  return publicKey && privateKey ? { publicKey, privateKey } : null;
+}
+
+async function pushDeps(url: string, key: string, vapid: { publicKey: string; privateKey: string }): Promise<PushDeps> {
+  const [{ createClient }, webpush] = await Promise.all([import("@supabase/supabase-js"), import("web-push")]);
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return {
+    publicKey: vapid.publicKey,
+    cronSecret: process.env.CRON_SECRET || null,
+    store: {
+      async upsert(sub, ticketEnd) {
+        const { error } = await db.rpc("push_upsert", { p_endpoint: sub.endpoint, p_p256dh: sub.p256dh, p_auth: sub.auth, p_ticket_end: ticketEnd });
+        if (error) throw error;
+      },
+      async remove(endpoint) {
+        const { error } = await db.from("push_subscriptions").delete().eq("endpoint", endpoint);
+        if (error) throw error;
+      },
+      async claimDue(today, tomorrow) {
+        const { data, error } = await db.rpc("push_claim", { p_today: today, p_tomorrow: tomorrow });
+        if (error) throw error;
+        return ((data ?? []) as { id: string; endpoint: string; p256dh: string; auth: string; ticket_end: string }[]).map((r) => ({
+          id: r.id,
+          endpoint: r.endpoint,
+          p256dh: r.p256dh,
+          auth: r.auth,
+          ticketEnd: r.ticket_end,
+        }));
+      },
+      async removeById(id) {
+        const { error } = await db.from("push_subscriptions").delete().eq("id", id);
+        if (error) throw error;
+      },
+      async removeEndedBefore(date) {
+        const { count, error } = await db.from("push_subscriptions").delete({ count: "exact" }).lt("ticket_end", date);
+        if (error) throw error;
+        return count ?? 0;
+      },
+    },
+    async send(row, payload) {
+      try {
+        await webpush.default.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, {
+          vapidDetails: { subject: "mailto:hello@velobahn.app", publicKey: vapid.publicKey, privateKey: vapid.privateKey },
+          // Told in the morning; worth showing until the evening.
+          TTL: 12 * 3600,
+        });
+        return { ok: true };
+      } catch (caught) {
+        const status = (caught as { statusCode?: number }).statusCode;
+        return { ok: false, gone: status === 404 || status === 410 };
+      }
+    },
+  };
+}
+
+type PushServer = { routes: ReturnType<typeof pushRoutes>; cron: ReturnType<typeof cronRoute> };
+let push: Promise<PushServer | null> | undefined;
+
+/** The push routes and the cron, or null without the database or the VAPID keys. One set per server instance, for the day's counts. */
+export function pushServer(): Promise<PushServer | null> {
+  if (push === undefined) {
+    const c = config();
+    const vapid = pushKeys();
+    const both = (deps: PushDeps): PushServer => ({ routes: pushRoutes(deps), cron: cronRoute(deps) });
+    // Development's stand-in, never in a build (as syncServer).
+    if (process.env.SYNC_MOCK === "1" && process.env.NODE_ENV === "development") push = import("@/lib/server/push-mock").then((m) => m.mockPushDeps()).then(both);
+    else push = c && vapid ? pushDeps(c.url, c.key, vapid).then(both) : Promise.resolve(null);
+  }
+  return push;
 }
