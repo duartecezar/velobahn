@@ -58,6 +58,7 @@ export function createSyncClient({
   let keyFor: { text: string; userId: string; key: Promise<CryptoKey> } | null = null;
   /** The copy found at sign-in, to check a typed key against. */
   let found: Remote | null = null;
+  let generation = 0;
 
   function setStatus(next: SyncStatus) {
     status = next;
@@ -119,6 +120,8 @@ export function createSyncClient({
 
   async function signOutHere() {
     clearTimeout(timer);
+    generation++;
+    clearSyncState(storage);
     // A round still running can't turn sync back on (writeSyncState), and the next starts afresh.
     running = null;
     try {
@@ -132,7 +135,7 @@ export function createSyncClient({
     setStatus({ kind: "off" });
   }
 
-  const PAUSED: Record<Exclude<Extract<SyncResult, { ok: false }>["error"], "trip">, PauseReason> = {
+  const PAUSED: Record<Exclude<Extract<SyncResult, { ok: false }>["error"], "trip" | "cancelled">, PauseReason> = {
     offline: "offline",
     busy: "offline",
     "wrong-key": "wrong-key",
@@ -144,18 +147,25 @@ export function createSyncClient({
     const state = readSyncState(storage);
     if (!state) return setStatus({ kind: "off" });
     if (tripRunning()) return;
+    const started = generation;
+    const isCurrent = () => {
+      const current = readSyncState(storage);
+      return generation === started && current?.userId === state.userId && current.key === state.key;
+    };
     const before = current();
     setStatus({ kind: "syncing" });
     const token = await auth.token().catch(() => null);
+    if (!isCurrent()) return;
     if (!token) return setStatus({ kind: "paused", reason: "offline" });
     const server = api(token);
-    const result = await syncOnce({ storage, api: server, state, cryptoKey: await cryptoKey(state.key, state.userId), nowMs: Date.now(), tripRunning: tripRunning() });
+    const result = await syncOnce({ storage, api: server, state, cryptoKey: await cryptoKey(state.key, state.userId), nowMs: Date.now(), tripRunning, isCurrent });
+    if (!isCurrent() || (!result.ok && result.error === "cancelled")) return;
     if (server.signedOut) return signOutHere();
     if (result.ok) {
       setStatus({ kind: "synced", at: result.at });
       if (result.changedHere) for (const fn of changedListeners) fn();
     } else if (result.error === "trip") setStatus(before);
-    else setStatus({ kind: "paused", reason: PAUSED[result.error] });
+    else if (result.error !== "cancelled") setStatus({ kind: "paused", reason: PAUSED[result.error] });
   }
 
   /** A round now; one at a time. */

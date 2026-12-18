@@ -228,6 +228,7 @@ test("sign out: one last round first, only when online, and never longer than 5 
   h.server.hold = [];
   let done = false;
   const out = h.client.signOut().then(() => (done = true));
+  const lateRound = h.client.syncNow();
   await h.flush();
   t.mock.timers.tick(4_900);
   await h.flush();
@@ -239,17 +240,34 @@ test("sign out: one last round first, only when online, and never longer than 5 
   const held = h.server.hold;
   h.server.hold = undefined;
   held.forEach((go) => go());
-  // Its unlocking and locking are real WebCrypto work on another thread, so it is waited for in real
-  // time (the clock here is mocked; performance.now isn't): up to 5 s, as a slow CI machine needs.
-  const turns = async (until: () => boolean, ms: number) => {
-    const end = performance.now() + ms;
-    while (!until() && performance.now() < end) await new Promise((go) => setImmediate(go));
-  };
-  await turns(() => h.server.calls.at(-1) === "PUT /api/sync", 5_000);
-  assert.equal(h.server.calls.at(-1), "PUT /api/sync", "the late round did finish");
-  await turns(() => false, 200);
+  const dataAfterSignOut = new Map(h.data);
+  await lateRound;
+  assert.equal(h.server.calls.at(-1), "GET /api/sync", "the late round must not upload after sign out");
+  assert.deepEqual(h.data, dataAfterSignOut, "the late round must not write any local data");
+  assert.equal(h.client.status().kind, "off");
   assert.equal(readSyncState(h.storage), null, "and sync stays off");
   assert.equal(h.data.has(SYNC_KEY), false);
+});
+
+test("a trip starting while a fetch is pending prevents its merge and upload", async (t) => {
+  const h = setup(t);
+  await signIn(h);
+  await h.client.turnOnNew(h.client.newKey());
+  h.data.set(HISTORY_KEY, JSON.stringify([trip("new")]));
+  h.server.hold = [];
+  const round = h.client.syncNow();
+  await h.flush();
+  h.setTrip(true);
+  const before = new Map(h.data);
+  const held = h.server.hold;
+  h.server.hold = undefined;
+  held.forEach((go) => go());
+  await round;
+  assert.deepEqual(h.data, before);
+  assert.equal(h.server.calls.at(-1), "GET /api/sync");
+  h.setTrip(false);
+  await h.client.syncNow();
+  assert.equal(h.server.calls.at(-1), "PUT /api/sync");
 });
 
 test("deletions: kept only while sync is on, for 90 days, and for this account; Delete my account removes them", async (t) => {
