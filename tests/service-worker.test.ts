@@ -163,6 +163,20 @@ test("the app's other files (map worker, emoji, train lines): the network first,
   assert.equal(await (await w.request("/transit-berlin.json")).response!.text(), "file /transit-berlin.json");
 });
 
+test("blocked caches and full storage do not break successful online responses", async (t) => {
+  for (const blocked of [true, false]) {
+    const w = worker({ pages: { "/": "<html>current</html>" } });
+    if (blocked) t.mock.method(w.caches, "open", async () => { throw new Error("storage blocked"); });
+    else t.mock.method(FakeCache.prototype, "put", async () => { throw new Error("quota exceeded"); });
+    for (const [path, init] of [["/", { mode: "navigate" }], ["/_next/static/chunks/current.js", {}], ["/transit-berlin.json", {}]] as const) {
+      const response = (await w.request(path, init)).response!;
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), path === "/" ? "<html>current</html>" : `file ${path}`);
+    }
+    t.mock.restoreAll();
+  }
+});
+
 test("activating: this version's caches stay, older ones of ours go, others' are left alone; open pages are claimed, not reloaded", async () => {
   const w = worker({ pages: { "/": SHELL_HTML } });
   await w.caches.open("velobahn-shell-v0");
