@@ -30,16 +30,22 @@ async function supabaseDeps(url: string, key: string): Promise<SyncDeps> {
       },
     },
     store: {
-      async get(userId) {
-        const { data, error } = await db.from("sync_blobs").select("version, iv, ciphertext, size, updated_at").eq("user_id", userId).maybeSingle();
+      async get(userId, limit) {
+        // Counted and read in one call (sync_get): one row, `limited` or the copy (version null: none).
+        const { data, error } = await db.rpc("sync_get", { p_user: userId, p_limit: limit });
         if (error) throw error;
-        return data && { version: Number(data.version), iv: data.iv, ciphertext: data.ciphertext, size: data.size, updatedAt: new Date(data.updated_at).toISOString() };
+        const row = (Array.isArray(data) ? data[0] : data) as { limited: boolean; version: number | null; iv: string; ciphertext: string; size: number; updated_at: string } | null;
+        if (row?.limited) return "limited";
+        return row && row.version !== null
+          ? { version: Number(row.version), iv: row.iv, ciphertext: row.ciphertext, size: row.size, updatedAt: new Date(row.updated_at).toISOString() }
+          : null;
       },
-      async put(userId, blob, ifVersion) {
-        // In one statement in the database (sync_put): two phones can't both win the same version.
-        const { data, error } = await db.rpc("sync_put", { p_user: userId, p_if_version: ifVersion, p_iv: blob.iv, p_ciphertext: blob.ciphertext, p_size: blob.size });
+      async put(userId, blob, ifVersion, limit) {
+        // Counted and put in one call (sync_put): two phones can't both win the same version.
+        const { data, error } = await db.rpc("sync_put", { p_user: userId, p_if_version: ifVersion, p_iv: blob.iv, p_ciphertext: blob.ciphertext, p_size: blob.size, p_limit: limit });
         if (error) throw error;
-        return data === null ? null : Number(data);
+        // -1: over the day's limit; null: not the copy's version.
+        return data === null ? null : Number(data) === -1 ? "limited" : Number(data);
       },
       async remove(userId) {
         const { error } = await db.from("sync_blobs").delete().eq("user_id", userId);

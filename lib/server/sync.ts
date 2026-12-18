@@ -13,7 +13,7 @@ import { error } from "@/lib/server/api-response";
 export const MAX_BLOB_BYTES = 5_000_000;
 /** A put's body at most: the bytes in base64, with room for the rest. */
 const MAX_BODY_CHARS = 7_000_000;
-/** Per account and day (UTC), counted on this server. */
+/** Per account and day (UTC): counted on this server first, then in the database, which every instance shares. */
 export const SYNC_LIMITS = { get: 1000, put: 300 } as const;
 
 export interface StoredBlob {
@@ -32,9 +32,10 @@ export interface SyncDeps {
     deleteUser(id: string): Promise<void>;
   };
   store: {
-    get(userId: string): Promise<StoredBlob | null>;
-    /** The new version, or null when `ifVersion` isn't the copy's version (0: there is none). */
-    put(userId: string, blob: Pick<StoredBlob, "iv" | "ciphertext" | "size">, ifVersion: number): Promise<number | null>;
+    /** Counts the fetch; "limited" once the account is over `limit` today (UTC). */
+    get(userId: string, limit: number): Promise<StoredBlob | null | "limited">;
+    /** Counts the put, as get. The new version, or null when `ifVersion` isn't the copy's version (0: there is none). */
+    put(userId: string, blob: Pick<StoredBlob, "iv" | "ciphertext" | "size">, ifVersion: number, limit: number): Promise<number | null | "limited">;
     remove(userId: string): Promise<void>;
   };
   now?: () => number;
@@ -60,7 +61,7 @@ export function syncRoutes(deps: SyncDeps) {
   let day = "";
   const counts = new Map<string, { get: number; put: number }>();
 
-  /** Counts one; false once the account has used the day's. */
+  /** Counts one; false once the account has used the day's. A cheap first gate: the database's count is the one that holds. */
   function allowed(userId: string, kind: "get" | "put"): boolean {
     const today = new Date(now()).toISOString().slice(0, 10);
     if (today !== day) {
@@ -92,7 +93,8 @@ export function syncRoutes(deps: SyncDeps) {
       const userId = await account(request);
       if (!userId) return unauthorized();
       if (!allowed(userId, "get")) return limited();
-      const row = await deps.store.get(userId);
+      const row = await deps.store.get(userId, SYNC_LIMITS.get);
+      if (row === "limited") return limited();
       return NextResponse.json<SyncGetResponse>({ blob: row && { version: row.version, iv: row.iv, ciphertext: row.ciphertext, updatedAt: row.updatedAt } });
     },
 
@@ -115,7 +117,8 @@ export function syncRoutes(deps: SyncDeps) {
         return error(400, "bad_request", "ifVersion, a 12-byte iv and the ciphertext, in base64");
       }
       if (size > MAX_BLOB_BYTES) return error(413, "too_large", "at most 5 MB");
-      const version = await deps.store.put(userId, { iv: iv as string, ciphertext: ciphertext as string, size }, ifVersion);
+      const version = await deps.store.put(userId, { iv: iv as string, ciphertext: ciphertext as string, size }, ifVersion, SYNC_LIMITS.put);
+      if (version === "limited") return limited();
       if (version === null) return error(409, "conflict", "the copy changed: fetch, merge and put again");
       return NextResponse.json<SyncPutResponse>({ version });
     },

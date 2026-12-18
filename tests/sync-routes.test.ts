@@ -18,7 +18,14 @@ function setup(nowMs = Date.parse("2026-12-18T09:00:00Z")) {
   const rows = new Map<string, { version: number; iv: string; ciphertext: string; size: number; updatedAt: string }>();
   const deleted: string[] = [];
   let now = nowMs;
-  const routes = syncRoutes({
+  // The database's own count per account, kind and day (UTC), as sync_get and sync_put keep it.
+  const used = new Map<string, number>();
+  const counted = (kind: string, id: string, limit: number) => {
+    const key = `${kind}:${id}:${new Date(now).toISOString().slice(0, 10)}`;
+    used.set(key, (used.get(key) ?? 0) + 1);
+    return used.get(key)! <= limit;
+  };
+  const instance = () => syncRoutes({
     auth: {
       user: async (token) => (users.has(token) ? { id: users.get(token)! } : null),
       deleteUser: async (id) => {
@@ -28,8 +35,9 @@ function setup(nowMs = Date.parse("2026-12-18T09:00:00Z")) {
       },
     },
     store: {
-      get: async (id) => rows.get(id) ?? null,
-      put: async (id, blob, ifVersion) => {
+      get: async (id, limit) => (counted("get", id, limit) ? (rows.get(id) ?? null) : "limited"),
+      put: async (id, blob, ifVersion, limit) => {
+        if (!counted("put", id, limit)) return "limited";
         const row = rows.get(id);
         if ((row?.version ?? 0) !== ifVersion) return null;
         rows.set(id, { ...blob, version: ifVersion + 1, updatedAt: new Date(now).toISOString() });
@@ -39,6 +47,7 @@ function setup(nowMs = Date.parse("2026-12-18T09:00:00Z")) {
     },
     now: () => now,
   });
+  const routes = instance();
   const call = (method: string, token: string | null, body?: unknown, path = "/api/sync") =>
     new Request(`http://localhost${path}`, {
       method,
@@ -47,7 +56,7 @@ function setup(nowMs = Date.parse("2026-12-18T09:00:00Z")) {
     });
   const put = (token: string, ifVersion: number, ciphertext = bytes(100)) => routes.PUT(call("PUT", token, { ifVersion, iv: IV, ciphertext }));
   const get = (token: string | null) => routes.GET(call("GET", token));
-  return { routes, rows, deleted, call, put, get, advance: (ms: number) => (now += ms) };
+  return { routes, rows, deleted, call, put, get, instance, advance: (ms: number) => (now += ms) };
 }
 
 test("no token, or one the sign-in doesn't know: 401, and nothing is read or written", async () => {
@@ -111,6 +120,26 @@ test("the day's limits per account: 1000 fetches and 300 puts, then 429 until th
   s.advance(86_400_000);
   assert.equal((await s.get("token-a")).status, 200);
   assert.equal((await s.put("token-a", 300, bytes(10))).status, 200);
+});
+
+test("the day's limits hold across server instances: the database counts too, so a second instance can't add more", async () => {
+  const s = setup();
+  // Vercel may run several instances; each one's own count stays under the limit here.
+  const other = s.instance();
+  const otherPut = (ifVersion: number) => other.PUT(s.call("PUT", "token-a", { ifVersion, iv: IV, ciphertext: bytes(10) }));
+  let version = 0;
+  for (let i = 0; i < SYNC_LIMITS.put; i++) {
+    const res = await (i % 2 === 0 ? s.put("token-a", version, bytes(10)) : otherPut(version));
+    assert.equal(res.status, 200);
+    version = (await res.json()).version;
+  }
+  assert.equal((await s.put("token-a", version, bytes(10))).status, 429);
+  assert.equal((await otherPut(version)).status, 429);
+  for (let i = 0; i < SYNC_LIMITS.get; i++) assert.equal((await (i % 2 === 0 ? s.routes : other).GET(s.call("GET", "token-a"))).status, 200);
+  assert.equal((await other.GET(s.call("GET", "token-a"))).status, 429);
+  assert.equal((await s.get("token-b")).status, 200, "other accounts unaffected");
+  s.advance(86_400_000);
+  assert.equal((await other.GET(s.call("GET", "token-a"))).status, 200, "a new day (UTC)");
 });
 
 test("deleting the account removes the copy and the sign-in; the token then opens nothing", async () => {
