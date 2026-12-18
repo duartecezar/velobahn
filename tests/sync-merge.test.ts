@@ -68,12 +68,16 @@ test("settings: as one, the last change wins; this phone's backup dates stay its
   assert.equal(mergeSync(data({ settings: here }), data({}), T).settings!.speedKmh, 15);
 });
 
-test("the planner's first option and Bike only or Bike + train travel too; the map's 3D and network don't", () => {
-  const here = data({ prefs: { [DEVICE_PREFS.rideMode]: { value: "bike", at: T } } });
-  const there = data({ prefs: { [DEVICE_PREFS.rideMode]: { value: "any", at: T - 1 }, [DEVICE_PREFS.firstProfile]: { value: "least", at: T - 1 } } });
-  assert.deepEqual(mergeSync(here, there, T).prefs, { [DEVICE_PREFS.rideMode]: { value: "bike", at: T }, [DEVICE_PREFS.firstProfile]: { value: "least", at: T - 1 } });
-  const payload = toSyncPayload(data({ prefs: { [DEVICE_PREFS.map3d]: { value: "1", at: T } } })) as { keys: Record<string, unknown> };
-  assert.equal(DEVICE_PREFS.map3d in payload.keys, false);
+test("the planner's and the map's choices are each phone's own: never sent, and ignored in a copy that has them", () => {
+  const payload = toSyncPayload(data({ settings: { ...DEFAULT_SETTINGS }, history: [trip("a", "2026-12-01T08:00:00Z")] })) as Record<string, unknown> & { keys: Record<string, unknown> };
+  assert.deepEqual(Object.keys(payload.keys).sort(), ["bike-project:history:v1", "bike-project:settings:v1"]);
+  assert.equal("prefsAt" in payload, false);
+  // A copy put by step 1's build, with the choices in it: read without them.
+  const older = { ...payload, keys: { ...payload.keys, [DEVICE_PREFS.rideMode]: "bike", [DEVICE_PREFS.firstProfile]: "least", [DEVICE_PREFS.map3d]: "1" }, prefsAt: { [DEVICE_PREFS.rideMode]: T } };
+  const read = fromSyncPayload(older);
+  assert.ok(read.ok);
+  assert.equal("prefs" in read.data, false);
+  assert.deepEqual(read.data, fromSyncPayload(payload).ok && (fromSyncPayload(payload) as { data: SyncData }).data);
 });
 
 test("tombstones: a deletion beats an older record, even one with no time; a place saved again after it stays", () => {
@@ -100,7 +104,6 @@ test("merging twice changes nothing; the copy merged with itself is itself", () 
     settings: { ...DEFAULT_SETTINGS, speedKmh: 15, settingsUpdatedAt: T - 100 },
     places: places({ home: entry("home", "Home", T - 100), places: [entry("x", "Café", T - 50)], shownSlots: ["gym"] }),
     history: [trip("a", "2026-12-01T08:00:00Z"), trip("c", "2026-12-03T08:00:00Z", { work: true, workAt: T - 9 })],
-    prefs: { [DEVICE_PREFS.rideMode]: { value: "bike", at: T - 3 } },
     tombstones: [{ id: "place:q", at: T - 40 }],
   });
   const there = data({
@@ -120,7 +123,6 @@ test("the payload: the backup's own format plus tombstones, read back as it was;
     settings: { ...DEFAULT_SETTINGS, speedKmh: 15, settingsUpdatedAt: T - 100 },
     places: places({ home: entry("home", "Home", T - 100) }),
     history: [trip("a", "2026-12-01T08:00:00Z")],
-    prefs: { [DEVICE_PREFS.firstProfile]: { value: "least", at: T - 3 } },
     tombstones: [{ id: "place:q", at: T - 40 }],
   });
   const payload = toSyncPayload(sample) as { v: number; keys: object };

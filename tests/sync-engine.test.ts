@@ -191,25 +191,23 @@ test("no connection: a plain no, nothing changed here", async () => {
   assert.deepEqual(a.data, before);
 });
 
-test("the planner's choices: a change here since the last round wins over an older one there", async () => {
+test("the planner's and the map's choices stay each phone's own", async () => {
   const server = new Server();
   const a = new Phone();
   const b = new Phone();
   turnOn(a);
   turnOn(b);
   a.setItem(DEVICE_PREFS.rideMode, "bike");
+  a.setItem(DEVICE_PREFS.firstProfile, "least");
+  a.setItem(DEVICE_PREFS.map3d, "1");
+  b.setItem(DEVICE_PREFS.rideMode, "any");
   await sync(a, server, T);
   await sync(b, server, T + 1000);
-  assert.equal(b.getItem(DEVICE_PREFS.rideMode), "bike");
-  b.setItem(DEVICE_PREFS.rideMode, "any");
-  await sync(b, server, T + 2000);
-  await sync(a, server, T + 3000);
-  assert.equal(a.getItem(DEVICE_PREFS.rideMode), "any");
-  // The map's choices stay each phone's own.
-  a.setItem(DEVICE_PREFS.map3d, "1");
-  await sync(a, server, T + 4000);
-  await sync(b, server, T + 5000);
+  await sync(a, server, T + 2000);
+  assert.equal(b.getItem(DEVICE_PREFS.rideMode), "any");
+  assert.equal(b.getItem(DEVICE_PREFS.firstProfile), null);
   assert.equal(b.getItem(DEVICE_PREFS.map3d), null);
+  assert.equal(a.getItem(DEVICE_PREFS.rideMode), "bike");
 });
 
 test("sign out: only the sync entry goes; the trips, places and settings stay on this phone", () => {

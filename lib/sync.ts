@@ -3,14 +3,13 @@
 // put first (409): fetch, merge and put again. Never during a trip; on any trouble, nothing here
 // changes and the app goes on as without sync.
 
-import { PREF_DEFAULTS } from "./device-prefs";
 import { storeHistory } from "./history";
 import { collect } from "./move-data";
 import { NO_SAVED_PLACES, SAVED_PLACES_KEY } from "./saved-places";
 import { SETTINGS_KEY } from "./settings";
 import { stableJson } from "./stable-json";
 import { lock, unlock, type Locked } from "./sync-crypto";
-import { EMPTY_SYNC, fromSyncPayload, mergeSync, SYNCED_PREFS, toSyncPayload, type SyncData } from "./sync-merge";
+import { EMPTY_SYNC, fromSyncPayload, mergeSync, toSyncPayload, type SyncData } from "./sync-merge";
 import { writeSyncState, type SyncState } from "./sync-state";
 
 /** The largest copy our server takes (the routes check it again). */
@@ -34,21 +33,13 @@ export type SyncResult = { ok: true; changedHere: boolean; at: number } | { ok: 
 
 type Storage3 = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/** This phone's data as sync sees it: what a backup holds, the choices with when they last changed, the deletions. */
-export function readLocal(storage: Storage3, state: SyncState, nowMs: number): SyncData {
+/** This phone's data as sync sees it: what a backup holds, without the choices, and the deletions. */
+export function readLocal(storage: Storage3, state: SyncState): SyncData {
   const moved = collect(storage);
-  const prefs: SyncData["prefs"] = {};
-  for (const key of SYNCED_PREFS) {
-    const value = moved.prefs[key] ?? PREF_DEFAULTS[key];
-    const known = state.prefs?.[key];
-    // Changed here since the last round: now; as then: then; never synced: not known.
-    prefs[key] = { value, at: !known ? 0 : known.value === value ? known.at : nowMs };
-  }
   return {
     ...(moved.settings ? { settings: moved.settings } : {}),
     ...(moved.places ? { places: moved.places } : {}),
     history: moved.history ?? [],
-    prefs,
     tombstones: state.tombstones,
   };
 }
@@ -68,13 +59,6 @@ function writeLocal(storage: Storage3, before: SyncData, merged: SyncData): bool
   if (differs(before.history, merged.history)) {
     storeHistory(merged.history, storage);
     changed = true;
-  }
-  for (const key of SYNCED_PREFS) {
-    const value = merged.prefs[key]?.value;
-    if (value !== undefined && value !== (before.prefs[key]?.value ?? PREF_DEFAULTS[key])) {
-      storage.setItem(key, value);
-      changed = true;
-    }
   }
   return changed;
 }
@@ -107,7 +91,7 @@ export async function syncOnce({
         if (!read.ok) return { ok: false, error: read.error === "newer" ? "newer" : "wrong-key" };
         there = read.data;
       }
-      const here = readLocal(storage, state, nowMs);
+      const here = readLocal(storage, state);
       const merged = mergeSync(here, there, nowMs);
       const payload = toSyncPayload(merged);
       let version = remote?.version ?? 0;
@@ -117,7 +101,7 @@ export async function syncOnce({
         if (locked.size > MAX_BLOB_BYTES) return { ok: false, error: "too-big" };
         // Written here first: a 409 merges again from this, and a merge twice changes nothing.
         changedHere = writeLocal(storage, here, merged) || changedHere;
-        state = { ...state, tombstones: merged.tombstones, prefs: merged.prefs };
+        state = { ...state, tombstones: merged.tombstones };
         writeSyncState(storage, state);
         const put = await api.put(locked, version);
         if (!put.ok) continue;
@@ -125,7 +109,7 @@ export async function syncOnce({
       } else {
         changedHere = writeLocal(storage, here, merged) || changedHere;
       }
-      writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs, tombstones: merged.tombstones, prefs: merged.prefs });
+      writeSyncState(storage, { ...state, lastVersion: version, lastSyncedAt: nowMs, tombstones: merged.tombstones });
       return { ok: true, changedHere, at: nowMs };
     }
     return { ok: false, error: "busy" };

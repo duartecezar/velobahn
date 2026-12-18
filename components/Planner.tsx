@@ -319,7 +319,6 @@ export function Planner() {
     cancelStart();
     setFirstProfile(profile);
     storeFirstProfile(profile);
-    appSync()?.changedHere();
     if (status.kind !== "done" || tripRef.current) return;
     setSelected(cardOf(status.itineraries, profile));
     setOpenCard(null);
@@ -367,7 +366,6 @@ export function Planner() {
     } catch {
       // Storage blocked: the choice holds until the page closes.
     }
-    appSync()?.changedHere();
     clearResults();
   }
 
@@ -399,12 +397,6 @@ export function Planner() {
     const off = sync.onChanged(() => {
       setSaved(loadSavedPlaces());
       setSettings(loadSettings());
-      setFirstProfile(loadFirstProfile());
-      try {
-        setBikeOnly(localStorage.getItem(RIDE_MODE_KEY) === "bike");
-      } catch {
-        // Storage blocked: as it was.
-      }
     });
     const back = () => {
       if (document.visibilityState === "visible") void sync.syncIfStale();

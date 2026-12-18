@@ -1,10 +1,9 @@
 // What syncs, and how two copies become one (v0.6, roadmap 2026-12-18). The payload is the backup's
-// own format (lib/move-data.ts: toPayload, fromPayload), plus deletions as tombstones and when the
-// two planner choices changed. Trips merge by id; saved places, lists and fixed places by id, the
+// own format (lib/move-data.ts: toPayload, fromPayload), without the planner's and the map's
+// choices, which are each phone's own, plus deletions as tombstones. Trips merge by id; saved places, lists and fixed places by id, the
 // last change winning; the settings as one; a tombstone beats any record older than it and is kept
 // 90 days. On a tie, and for order, the synced copy wins, so phones agree after one round.
 
-import { DEVICE_PREFS } from "./device-prefs";
 import { kept, type TripRecord } from "./history";
 import { fromPayload, toPayload, type Moved } from "./move-data";
 import { NO_SAVED_PLACES, OPTIONAL_SLOTS, parseSavedPlaces, SLOTS, type SavedPlaces } from "./saved-places";
@@ -14,8 +13,6 @@ import { isTime } from "./stable-json";
 /** How long a deletion is remembered: a phone away longer than this may bring a deleted place back. */
 export const TOMBSTONE_DAYS = 90;
 const DAY_MS = 86_400_000;
-/** The planner's first option and Bike only or Bike + train travel; the map's 3D and network are this phone's. */
-export const SYNCED_PREFS: readonly string[] = [DEVICE_PREFS.firstProfile, DEVICE_PREFS.rideMode];
 
 /** A deletion: "place:<id>", "list:<id>" or "trip:<id>", and when. */
 export interface Tombstone {
@@ -28,12 +25,10 @@ export interface SyncData {
   places?: SavedPlaces;
   /** Newest first. */
   history: TripRecord[];
-  /** The synced choices by their key, with when they were last changed (0: not known). */
-  prefs: Record<string, { value: string; at: number }>;
   tombstones: Tombstone[];
 }
 
-export const EMPTY_SYNC: SyncData = Object.freeze({ history: [], prefs: {}, tombstones: [] }) as SyncData;
+export const EMPTY_SYNC: SyncData = Object.freeze({ history: [], tombstones: [] }) as SyncData;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const changedAt = (x: { updatedAt?: number }) => x.updatedAt ?? 0;
@@ -126,28 +121,24 @@ export function mergeSync(here: SyncData, there: SyncData, nowMs: number): SyncD
   const tombs = new Map(tombstones.map((t) => [t.id, t.at]));
   const settings = mergeSettings(here.settings, there.settings);
   const places = mergePlaces(here.places, there.places, tombs);
-  const prefs: SyncData["prefs"] = {};
-  for (const key of new Set([...Object.keys(there.prefs), ...Object.keys(here.prefs)])) prefs[key] = newer(here.prefs[key], there.prefs[key], (p) => p.at)!;
   return {
     ...(settings ? { settings } : {}),
     ...(places ? { places } : {}),
     history: mergeTrips(here.history, there.history, tombs),
-    prefs,
     tombstones,
   };
 }
 
-/** What goes inside the lock: the backup's format, without this phone's backup dates, plus tombstones and the choices' times. */
+/** What goes inside the lock: the backup's format, without this phone's backup dates or choices, plus tombstones. */
 export function toSyncPayload(data: SyncData): Record<string, unknown> {
-  const synced = Object.entries(data.prefs).filter(([key]) => SYNCED_PREFS.includes(key));
-  const moved: Moved = { prefs: Object.fromEntries(synced.map(([key, p]) => [key, p.value])) };
+  const moved: Moved = { prefs: {} };
   if (data.settings) {
     const { lastBackupAt: _l, backupReminderClosedAt: _b, ...settings } = data.settings;
     moved.settings = settings;
   }
   if (data.places) moved.places = data.places;
   if (data.history.length > 0) moved.history = data.history;
-  return { ...toPayload(moved), prefsAt: Object.fromEntries(synced.map(([key, p]) => [key, p.at])), tombstones: data.tombstones };
+  return { ...toPayload(moved), tombstones: data.tombstones };
 }
 
 export type PayloadError = "newer" | "not-a-copy";
@@ -157,13 +148,8 @@ export function fromSyncPayload(payload: unknown): { ok: true; data: SyncData } 
   if (!isRecord(payload)) return { ok: false, error: "not-a-copy" };
   const read = fromPayload(payload);
   if (!read.ok && read.error !== "nothing") return { ok: false, error: read.error === "newer" ? "newer" : "not-a-copy" };
+  // Any choices in it (step 1's build sent two) are left out: they stay each phone's own.
   const moved: Moved = read.ok ? read.moved : { prefs: {} };
-  const times = isRecord(payload.prefsAt) ? payload.prefsAt : {};
-  const prefs: SyncData["prefs"] = {};
-  for (const key of SYNCED_PREFS) {
-    const value = moved.prefs[key];
-    if (value) prefs[key] = { value, at: isTime(times[key]) ? times[key] : 0 };
-  }
   const tombstones = (Array.isArray(payload.tombstones) ? payload.tombstones : [])
     .filter((t): t is Tombstone => isRecord(t) && typeof t.id === "string" && t.id.length > 0 && t.id.length <= 300 && isTime(t.at))
     .map(({ id, at }) => ({ id, at }));
@@ -173,7 +159,6 @@ export function fromSyncPayload(payload: unknown): { ok: true; data: SyncData } 
       ...(moved.settings ? { settings: moved.settings } : {}),
       ...(moved.places ? { places: moved.places } : {}),
       history: moved.history ?? [],
-      prefs,
       tombstones,
     },
   };

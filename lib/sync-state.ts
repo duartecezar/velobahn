@@ -1,11 +1,11 @@
 // Sync's own entry in this browser's storage (v0.6): the one new key. It holds the account (id and
 // email), the sync key, the copy's version this phone last saw, when it last synced, the deletions
-// to pass on, the planner choices as last synced, and the sign-in session (lib/sync-auth.ts). Sign
+// to pass on, and the sign-in session (lib/sync-auth.ts). Sign
 // out removes this entry only: the trips, places and settings stay on the phone.
 
 import { normalizeSyncKey } from "./sync-crypto";
 import { isTime } from "./stable-json";
-import type { SyncData, Tombstone } from "./sync-merge";
+import type { Tombstone } from "./sync-merge";
 
 export const SYNC_KEY = "bike-project:sync:v1";
 
@@ -17,7 +17,6 @@ export interface SyncState {
   lastVersion: number;
   lastSyncedAt?: number;
   tombstones: Tombstone[];
-  prefs?: SyncData["prefs"];
 }
 
 type Get = Pick<Storage, "getItem">;
@@ -49,21 +48,11 @@ function readTombstones(v: unknown): Tombstone[] {
   return (Array.isArray(v) ? v : []).filter((t): t is Tombstone => isRecord(t) && typeof t.id === "string" && t.id.length > 0 && isTime(t.at)).map(({ id, at }) => ({ id, at }));
 }
 
-function readPrefs(v: unknown): SyncData["prefs"] | undefined {
-  if (!isRecord(v)) return undefined;
-  const prefs: SyncData["prefs"] = {};
-  for (const [key, p] of Object.entries(v)) {
-    if (isRecord(p) && typeof p.value === "string" && typeof p.at === "number" && Number.isFinite(p.at) && p.at >= 0) prefs[key] = { value: p.value, at: p.at };
-  }
-  return prefs;
-}
-
 /** Sync as kept here, checked; null while it is off (signed out, or no sync key yet). */
 export function readSyncState(storage: Get): SyncState | null {
   const e = readSyncEntry(storage);
   const key = typeof e.key === "string" ? normalizeSyncKey(e.key) : null;
   if (typeof e.userId !== "string" || e.userId === "" || typeof e.email !== "string" || !key) return null;
-  const prefs = readPrefs(e.prefs);
   return {
     userId: e.userId,
     email: e.email,
@@ -71,7 +60,6 @@ export function readSyncState(storage: Get): SyncState | null {
     lastVersion: typeof e.lastVersion === "number" && Number.isSafeInteger(e.lastVersion) && e.lastVersion >= 0 ? e.lastVersion : 0,
     ...(isTime(e.lastSyncedAt) ? { lastSyncedAt: e.lastSyncedAt } : {}),
     tombstones: readTombstones(e.tombstones),
-    ...(prefs ? { prefs } : {}),
   };
 }
 
