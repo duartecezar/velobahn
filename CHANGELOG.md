@@ -2,6 +2,17 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.6.1 (2026-12-18)
+
+Batch review of v0.5.12 through v0.6.0: sync preserves local changes, ticket reminders stay off when cleared, and cache failures no longer break an online app.
+
+- **Late sync rounds stop.** Signing out or starting a trip while a round waits prevents later uploads and local writes. A late answer cannot turn the sync status back on.
+- **Edits survive sync.** Changes made while encrypting or uploading are merged again. A failed upload leaves the phone data untouched. Empty saved-place collections retain their visibility timestamps, and saving an unchanged place or list keeps its previous change time.
+- **Account deletion must be confirmed.** A missing or rejected sign-in token no longer reports success or clears the session and deletion history while the server account remains.
+- **Ticket reminders follow the latest choice.** Subscription changes run in order, so a late renewal cannot undo a deletion. Clearing a ticket also unsubscribes the browser when the server is unreachable. A new database migration preserves the daily reminder guard when a ticket date is edited.
+- **Cron authentication and online loading.** The cron credential is compared with a constant-time primitive. A blocked or full cache no longer discards successful page, script or data responses.
+- Shared the page and file network fallback and the push unsubscribe path. Existing storage formats, approved wording, routing requests, limits and cache times stay unchanged.
+
 ## v0.6.0 (2026-12-18)
 
 Velobahn installs as an app, can keep your data in step across phones with an optional account encrypted end to end, and can remind you before your bike ticket ends.
