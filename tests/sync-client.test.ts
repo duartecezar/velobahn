@@ -158,7 +158,14 @@ test("Sign out and Delete my account: only sync's entry goes; the trips stay on 
   const key = h.client.newKey();
   await h.client.turnOnNew(key);
   h.data.set(HISTORY_KEY, JSON.stringify([trip("b")]));
+  const signOut = h.auth.signOut;
+  let sessionAvailable = false;
+  t.mock.method(h.auth, "signOut", async () => {
+    sessionAvailable = h.data.has(SYNC_KEY);
+    await signOut();
+  });
   await h.client.signOut();
+  assert.ok(sessionAvailable, "the auth adapter still needs its session to revoke it");
   assert.equal(h.data.has(SYNC_KEY), false);
   assert.equal(h.data.has(HISTORY_KEY), true);
   assert.equal(h.client.status().kind, "off");

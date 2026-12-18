@@ -121,8 +121,7 @@ export function createSyncClient({
   async function signOutHere() {
     clearTimeout(timer);
     generation++;
-    clearSyncState(storage);
-    // A round still running can't turn sync back on (writeSyncState), and the next starts afresh.
+    // Cancel rounds immediately, but retain the session until auth has used it to sign out.
     running = null;
     try {
       await auth.signOut();
