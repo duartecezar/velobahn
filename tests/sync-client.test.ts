@@ -48,7 +48,7 @@ function setup(t: TestContext, server: FakeServer = { blob: null, status: 200, c
   const client = createSyncClient({ storage, auth, fetch, tripRunning: () => tripRunning, online: () => online });
   const changed: number[] = [];
   client.onChanged(() => changed.push(Date.now()));
-  return { client, data, storage, server, changed, setTrip: (on: boolean) => (tripRunning = on), setOnline: (on: boolean) => (online = on), flush: async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); } };
+  return { client, data, storage, server, changed, auth, setTrip: (on: boolean) => (tripRunning = on), setOnline: (on: boolean) => (online = on), flush: async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); } };
 }
 
 async function signIn(h: ReturnType<typeof setup>) {
@@ -284,4 +284,16 @@ test("deletions: kept only while sync is on, for 90 days, and for this account; 
   assert.deepEqual(await h.client.deleteAccount(), { ok: true });
   assert.equal(h.data.has(TOMBSTONES_KEY), false);
   assert.equal(h.server.calls.at(-1), "DELETE /api/sync/account", "no round before deleting");
+});
+
+test("Delete my account cannot report success without a token to delete it", async (t) => {
+  const h = setup(t);
+  await signIn(h);
+  await h.client.turnOnNew(h.client.newKey());
+  addTombstones(h.storage, ["place:x"], T);
+  const before = new Map(h.data);
+  t.mock.method(h.auth, "token", async () => null);
+  assert.deepEqual(await h.client.deleteAccount(), { ok: false, error: "offline" });
+  assert.deepEqual(h.data, before, "keep the session and deletion history for retry");
+  assert.ok(!h.server.calls.includes("DELETE /api/sync/account"));
 });

@@ -280,13 +280,13 @@ export function createSyncClient({
     /** The copy on our server and the account deleted; then signed out here. The data stays on this phone. */
     async deleteAccount(): Promise<{ ok: true } | { ok: false; error: "offline" }> {
       const token = await auth.token().catch(() => null);
+      if (!token) return { ok: false, error: "offline" };
       try {
-        if (token) {
-          const res = await request(token, "/api/sync/account", { method: "DELETE" });
-          if (!res.ok) return { ok: false, error: "offline" };
-        }
-      } catch (caught) {
-        if (!(caught instanceof SignedOut)) return { ok: false, error: "offline" };
+        const res = await request(token, "/api/sync/account", { method: "DELETE" });
+        if (!res.ok) return { ok: false, error: "offline" };
+      } catch {
+        // A missing or expired session does not prove that the account was deleted.
+        return { ok: false, error: "offline" };
       }
       await signOutHere();
       clearTombstones(storage);
