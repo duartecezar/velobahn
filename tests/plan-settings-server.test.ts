@@ -27,27 +27,33 @@ test("speed and train types reach every /plan call, and are part of its cache ke
   const request: PlanRequest = { from: { lat: 52.5, lon: 13 }, to: { lat: 52.51, lon: 13.01 }, time: startTime, profiles: true };
 
   await plan(request);
-  assert.equal(calls.length, 3);
+  // Main, Least cycling, S-Bahn only (v0.6.2), then without the bike condition.
+  assert.equal(calls.length, 4);
   assert.ok(calls.every((p) => p.get("cyclingSpeed") === "3.69"), "13.3 km/h when none is set, as before");
   assert.equal(calls[0].get("transitModes"), "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY");
+  assert.equal(calls[2].get("transitModes"), "SUBURBAN,REGIONAL_RAIL,REGIONAL_FAST_RAIL");
+  assert.equal(calls[2].get("maxDirectTime"), "0");
 
   await plan({ ...request, speedKmh: 17, avoid: ["sbahn", "tram"] });
-  const set = calls.slice(3);
-  assert.equal(set.length, 3, "another speed misses the cache");
+  const set = calls.slice(4);
+  assert.equal(set.length, 4, "another speed misses the cache");
   assert.ok(set.every((p) => p.get("cyclingSpeed") === "4.72"));
   // Main and Least cycling without S-Bahn and trams; the search without the bike condition too, trams included.
   assert.equal(set[0].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,BUS,FERRY");
   assert.equal(set[1].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,BUS,FERRY");
   assert.equal(set[1].get("maxDirectTime"), "0");
-  assert.equal(set[2].get("requireBikeTransport"), "false");
-  assert.equal(set[2].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,FERRY");
+  // S-Bahn only, without the S-Bahn: the regional trains.
+  assert.equal(set[2].get("transitModes"), "REGIONAL_RAIL,REGIONAL_FAST_RAIL");
+  assert.equal(set[3].get("requireBikeTransport"), "false");
+  assert.equal(set[3].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,FERRY");
 
   // The same settings again: from the cache. Only the types left out changed: asked again.
   await plan({ ...request, speedKmh: 17, avoid: ["sbahn", "tram"] });
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 8);
   await plan({ ...request, speedKmh: 17, avoid: ["sbahn"] });
-  assert.equal(calls.length, 9);
-  assert.equal(calls[8].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY");
+  // The S-Bahn-only search is the same as before (no S-Bahn, regional only): from the cache.
+  assert.equal(calls.length, 11);
+  assert.equal(calls[10].get("transitModes"), "SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY");
 
   // Bike only: the speed, no trains.
   await plan({ from: request.from, to: request.to, time: startTime, bikeOnly: true, speedKmh: 20 });
