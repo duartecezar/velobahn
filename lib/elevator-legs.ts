@@ -18,6 +18,16 @@ const SAME_PLACE_M = 25;
 const REACHED_M = 30;
 /** A ride through streets is about this much longer than the straight line (lib/profiles.ts' RIDE_DETOUR). */
 const DETOUR = 1.3;
+/**
+ * The ride to the elevator (the push along the platform left out) may be at most this much longer
+ * than Transitous' own leg to the stop (BUG-079): a platform's length, the elevator at its far end.
+ */
+export const JOIN_EXTRA_M = 250;
+/** BRouter's piece may be at most this many times its straight line, plus JOIN_SLACK_M: else it went round (BUG-079). */
+const PIECE_DETOUR = 2;
+const JOIN_SLACK_M = 60;
+/** No straight push longer than this from an elevator off the platform to the stop (BUG-080). */
+export const STRAIGHT_MAX_M = 30;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const at = (p: { lat: number; lon: number }): LonLat => [p.lon, p.lat];
@@ -40,6 +50,9 @@ export type ElevatorWork = { kind: "near"; cutM: number } | { kind: "route"; cut
  */
 export function elevatorWork(leg: Leg, ends: boolean): ElevatorWork | null {
   if (leg.mode !== "BIKE" || !leg.elevator || leg.viaElevator || leg.geometry.length < 2) return null;
+  // An elevator off the platform: the push from it to the stop would cross the station in a straight line.
+  const stop = ends ? at(leg.to) : at(leg.from);
+  if (leg.elevator.offPlatform && distanceM(at(leg.elevator), stop) > STRAIGHT_MAX_M) return null;
   const line = leg.geometry;
   const along = cumulativeDistances(line);
   const total = along.at(-1) ?? 0;
@@ -91,6 +104,9 @@ export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, rout
   const piece = work.kind === "route" ? route?.geometry : [];
   if (!piece) return null;
   if (work.kind === "route" && (piece.length < 2 || distanceM(ends ? piece[piece.length - 1] : piece[0], elevator) > REACHED_M)) return null;
+  // A piece going round the station (BUG-079: by Storkower Straße to S Greifswalder Str.) isn't taken.
+  const pieceM = cumulativeDistances(piece).at(-1) ?? 0;
+  if (work.kind === "route" && pieceM > distanceM(work.from, work.to) * PIECE_DETOUR + JOIN_SLACK_M) return null;
   const platform = distanceM(elevator, stop) > SAME_PLACE_M ? [stop] : [];
   const old = leg.geometry;
   const oldAlong = cumulativeDistances(old);
@@ -107,6 +123,9 @@ export function legViaElevator(leg: Leg, ends: boolean, work: ElevatorWork, rout
 
   const oldM = oldAlong.at(-1) ?? 0;
   const newM = cumulativeDistances(geometry).at(-1) ?? 0;
+  // Never much longer than the leg Transitous gave: the elevator isn't worth a detour (BUG-079).
+  const pushM = platform.length > 0 ? distanceM(elevator, stop) : 0;
+  if (newM - pushM > oldM + JOIN_EXTRA_M) return null;
   const { elevationUpM: _up, elevationDownM: _down, ...rest } = leg;
   return {
     ...(work.kind === "near" ? leg : rest),
