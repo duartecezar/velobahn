@@ -187,6 +187,11 @@ export interface Elevator extends LatLon {
   outOfService?: true;
   /** What DB says about it when out of service ("Wartungsarbeiten", …). */
   status?: string;
+  /**
+   * Not on the platform in OpenStreetMap (v0.6.2, BUG-080): shown, but the bike leg isn't moved to
+   * it, as the push from it to the train would be a straight line across the station.
+   */
+  offPlatform?: true;
 }
 
 /** A station elevator DB FaSta reports out of service now (lib/elevator-status.ts). */

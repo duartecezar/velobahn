@@ -151,8 +151,10 @@ export function elevatorFor(
   const fromStop = (e: number) => distanceM([row(e)[0], row(e)[1]], at);
   let index: number | undefined;
   if (platform !== null && data.platforms[platform][4].length > 0) {
-    // Every one on the platform out of service: the nearest of those, said so. Else one that works.
-    const served = platformOut(data, platform, states) ? platformElevators(data, platform) : data.platforms[platform][4];
+    // Of the elevators on the platform (BUG-080: before, every one linked to it through the station,
+    // so at a large interchange one 160 m away in a building, joined to the platform by
+    // a straight line). Every one of them out of service: the nearest, said so. Else one that works.
+    const served = platformElevators(data, platform);
     const working = served.filter((e) => !isOut(states, e));
     index = [...(working.length > 0 ? working : served)].sort((a, b) => offRide(a) - offRide(b) || fromStop(a) - fromStop(b))[0];
   } else {
@@ -163,6 +165,10 @@ export function elevatorFor(
   }
   if (index === undefined) return null;
   const chosen = row(index);
+  // Not on the platform (none is in OpenStreetMap): the push from it to the stop would be a straight
+  // line through whatever lies between, so the leg isn't drawn to it (lib/elevator-legs.ts).
+  const at0: LonLat = [chosen[0], chosen[1]];
+  const offPlatform = platform !== null ? shapeDistM(at0, data.platforms[platform][3]) > SERVES_M : distanceM(at0, at) > ON_PLATFORM_M;
   const out = isOut(states, index);
   const status = out ? states!.get(index)!.status : undefined;
   const tracks = platform !== null ? data.platforms[platform][1] : "";
@@ -175,6 +181,7 @@ export function elevatorFor(
     ...(chosen[5] ? { street: chosen[5] } : {}),
     ...(out ? { outOfService: true as const } : {}),
     ...(status ? { status } : {}),
+    ...(offPlatform ? { offPlatform: true as const } : {}),
   };
 }
 
