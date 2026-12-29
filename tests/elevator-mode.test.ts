@@ -225,10 +225,10 @@ test("Required fallback trains cannot restore stairs when the direct ride is acc
     [ride.endTime],
   );
   const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, unknown] }, false, "required");
-  // The ride all the way last (owner, 2026-12-16).
-  assert.deepEqual(listed.map((it) => it.endTime), [unknown.endTime, ride.endTime]);
-  assert.equal(listed[0].bikesUnknown, true);
-  assert.equal(listed[0].profiles, undefined);
+  // The ride all the way is Fastest: first, as every Fastest is (owner, 2026-12-29).
+  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, unknown.endTime]);
+  assert.equal(listed[1].bikesUnknown, true);
+  assert.equal(listed[1].profiles, undefined);
 });
 
 test("Preferred fallback trains with stairs move down without disappearing or exceeding the cap", () => {
@@ -239,10 +239,10 @@ test("Preferred fallback trains with stairs move down without disappearing or ex
   const later = option(45, 0, ["unknown"]);
   const last = option(47, 0, ["unknown"]);
   const listed = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean] }, false, "preferred");
-  // The ride all the way last (owner, 2026-12-16); the train with stairs moved down, under Other options.
-  assert.deepEqual(listed.map((it) => it.endTime), [clean.endTime, stairs.endTime, ride.endTime]);
-  assert.ok(listed.slice(0, -1).every((it) => it.bikesUnknown && !it.profiles));
-  assert.equal(listed[1].later, true);
+  // The ride all the way is Fastest, so first (owner, 2026-12-29); the train with stairs moved down, under Other options.
+  assert.deepEqual(listed.map((it) => it.endTime), [ride.endTime, clean.endTime, stairs.endTime]);
+  assert.ok(listed.slice(1).every((it) => it.bikesUnknown && !it.profiles));
+  assert.equal(listed[2].later, true);
   const capped = rankInMode({ itineraries: [ride], bikesUnknown: [stairs, clean, later, last] }, false, "preferred");
-  assert.deepEqual(capped.map((it) => it.endTime), [clean.endTime, later.endTime, last.endTime, ride.endTime]);
+  assert.deepEqual(capped.map((it) => it.endTime), [ride.endTime, clean.endTime, later.endTime, last.endTime]);
 });

@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/*.test.ts tests/regressions/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",
