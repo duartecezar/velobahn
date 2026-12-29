@@ -3,12 +3,12 @@
 // when the planned train is cancelled or missed, and the next one when it never came. The list
 // comes from bounded BVG calls near each station; this file is the part without network.
 
-import type { Leg, OtherTrain } from "./contract";
+import type { Itinerary, Leg, OtherTrain } from "./contract";
 import { formatClock } from "./format";
 import { distanceM, type LonLat } from "./geo";
 import { compareOtherTrains, otherTrainKey } from "./other-trains";
 import { isAvoided, type TrainType } from "./settings";
-import { lineKey } from "./train-status";
+import { lineKey, trainKey } from "./train-status";
 import { AT_STOP_M, BOARDING_M } from "./trip";
 
 /** Our planned departure and the BVG's must be this close to be the same train (as in train-status.ts). */
@@ -270,4 +270,26 @@ export function missedText(leg: Leg, next: OtherTrain): string {
  */
 export function offeredTrains(leg: Leg, trains: OtherTrain[], avoid: readonly TrainType[]): OtherTrain[] {
   return avoid.length === 0 ? trains : trains.filter((t) => isOurTrain(leg, t) || !isAvoided(avoid, t.mode));
+}
+
+/**
+ * The route as the map draws it on a trip: each train the rider took instead of the planned one
+ * (`taken`, by the planned train's key, lib/train-status.ts trainKey) under its own line and colour
+ * (BUG-082: the S8 was found, the map kept the planned S9). Its line on the map stays the planned
+ * one between the same stations, as no shape comes with the other train; one leaving them gets a
+ * new route (TripPanel). The route itself, which the trip follows, is left as it was.
+ */
+export function withTrainsTaken(itinerary: Itinerary, taken: ReadonlyMap<string, OtherTrain>): Itinerary {
+  if (taken.size === 0) return itinerary;
+  let changed = false;
+  const legs = itinerary.legs.map((leg): Leg => {
+    if (leg.mode !== "TRANSIT") return leg;
+    const other = taken.get(trainKey(leg));
+    if (!other) return leg;
+    changed = true;
+    // The planned line's own colour goes: the other line's comes from its name (lib/line-colors.ts).
+    const { color: _planned, headsign: _towards, ...rest } = leg;
+    return { ...rest, lineName: other.line, transitMode: other.mode, ...(other.headsign ? { headsign: other.headsign } : {}) };
+  });
+  return changed ? { ...itinerary, legs } : itinerary;
 }
