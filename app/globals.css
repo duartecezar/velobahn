@@ -2651,6 +2651,8 @@ footer {
   background: var(--bg);
   color: var(--fg);
   font: inherit;
+  /* Not the row's 15px: an iPhone zooms into a field under 16px (BUG-083). */
+  font-size: 16px;
 }
 
 /* Export CSV: the period, which trips, then the file (components/HistorySheet.tsx). */
