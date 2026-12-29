@@ -5,13 +5,15 @@ import "./server-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { bikeRoute, BROUTER_RETRY_AFTER_MS } = await import("../lib/server/brouter");
+const { bikeRoute, elevatorRoute, BROUTER_RETRY_AFTER_MS, BUSY_RETRY_MS } = await import("../lib/server/brouter");
 
 const T = Date.parse("2026-12-17T08:00:00Z");
 const route = {
   features: [{ geometry: { coordinates: [[13.4, 52.5], [13.41, 52.51]] }, properties: { "track-length": "1500", messages: [], voicehints: [] } }],
 };
-type Reply = "ok" | "timeout" | "network" | 503 | 400 | "empty";
+type Reply = "ok" | "timeout" | "network" | 503 | 400 | "empty" | "busy";
+/** brouter.de overloaded, as it answered on 2026-12-29 (BUG-075). */
+const BUSY_TEXT = "operation killed by thread-priority-watchdog after 0 seconds";
 
 /** Each test at its own hour, 7 h apart: the module's back-off and 6 h profile are shared by the file. */
 let hour = 0;
@@ -20,6 +22,8 @@ function brouterMock(t: import("node:test").TestContext) {
   let now = base;
   let next: Reply = "ok";
   let upload: Reply = "ok";
+  /** Replies for the next route calls, one each, before `next`. */
+  const queue: Reply[] = [];
   const calls: string[] = [];
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "info", () => {});
@@ -28,10 +32,11 @@ function brouterMock(t: import("node:test").TestContext) {
     const url = new URL(String(input));
     const kind = url.pathname.endsWith("/profile") ? "profile" : "route";
     calls.push(kind);
-    const reply = kind === "profile" ? upload : next;
+    const reply = kind === "profile" ? upload : queue.shift() ?? next;
     if (reply === "timeout") throw new DOMException("The operation timed out.", "TimeoutError");
     if (reply === "network") throw new TypeError("fetch failed");
     if (typeof reply === "number") return new Response("error", { status: reply });
+    if (reply === "busy") return new Response(BUSY_TEXT, { status: 400 });
     if (kind === "profile") return Response.json({ profileid: "custom_1" });
     return Response.json(reply === "empty" ? { features: [] } : route);
   });
@@ -46,6 +51,8 @@ function brouterMock(t: import("node:test").TestContext) {
     ask,
     at: (ms: number) => (now = base + ms),
     route: (r: Reply) => (next = r),
+    then: (...r: Reply[]) => queue.push(...r),
+    elevator: () => elevatorRoute({ lat: 52.5 + ++leg * 0.001, lon: 13.4 }, { lat: 52.501, lon: 13.401 }),
     upload: (r: Reply) => (upload = r),
   };
 }
@@ -117,4 +124,36 @@ test("a failed profile upload is the same failure: one call, then 2 min without"
   b.at(2 * 60_000 + 1000);
   assert.ok(await b.ask());
   assert.deepEqual(b.calls, ["profile", "profile", "route"]);
+});
+
+test("BUG-075: brouter.de overloaded once: asked again after a moment, and the way round comes", async (t) => {
+  const b = brouterMock(t);
+  b.then("busy");
+  const started = performance.now();
+  assert.ok(await b.ask());
+  assert.ok(performance.now() - started >= BUSY_RETRY_MS - 50);
+  assert.deepEqual(b.calls, ["profile", "route", "route"]);
+});
+
+test("BUG-075: brouter.de overloaded twice: the back-off, not a 4xx answer", async (t) => {
+  const b = brouterMock(t);
+  b.then("busy", "busy");
+  assert.equal(await b.ask(), null);
+  assert.deepEqual(b.calls, ["profile", "route", "route"]);
+  b.at(30_000);
+  assert.equal(await b.ask(), null);
+  assert.equal(b.calls.length, 3, "no call during the back-off");
+});
+
+test("BUG-075: an elevator piece refused by an overloaded brouter.de isn't kept a day as no piece", async (t) => {
+  const b = brouterMock(t);
+  b.then("busy", "busy");
+  const first = b.elevator();
+  assert.equal(await first, null);
+  assert.deepEqual(b.calls, ["route", "route"]);
+  // After the back-off the same pair is asked again, and answers.
+  b.at(BROUTER_RETRY_AFTER_MS + 1000);
+  const again = await elevatorRoute({ lat: 52.501, lon: 13.4 }, { lat: 52.501, lon: 13.401 });
+  assert.equal(b.calls.length, 3);
+  assert.ok(again);
 });

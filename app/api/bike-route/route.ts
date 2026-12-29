@@ -11,6 +11,9 @@ const AREA = { south: 52.2, north: 52.85, west: 12.9, east: 13.95 };
 const MAX_RIDE_M = 40_000;
 const inArea = (p: { lat: number; lon: number }) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
 
+/** brouter.de may take 12 s for each of a profile upload and a route, and is asked once more when overloaded. */
+export const maxDuration = 45;
+
 // A bike leg round the cobblestones, by BRouter. Any trouble there answers { route: null },
 // never an error: the app then shows the options it has.
 export async function GET(request: Request) {

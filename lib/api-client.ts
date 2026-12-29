@@ -238,8 +238,12 @@ export async function otherTrains(leg: Leg, fromMs?: number): Promise<OtherTrain
 /** `otherTrains`, asked once per leg in two minutes, and again after an empty answer. */
 export const askOtherTrains = otherTrainsAsker(otherTrains);
 
-/** How long the app waits for a way round the cobblestones before showing the options without it. */
-const BIKE_ROUTE_WAIT_MS = 8000;
+/**
+ * How long the app waits for a way round the cobblestones; the options are already shown, it comes
+ * after them. Our server waits 12 s for each of brouter.de's answers (a profile upload, a route) and
+ * once more when it is overloaded (BUG-075).
+ */
+const BIKE_ROUTE_WAIT_MS = 30_000;
 
 /** A bike ride round the cobblestones, by BRouter through our server; null on any trouble. */
 export async function bikeRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<BikeRoute | null> {
