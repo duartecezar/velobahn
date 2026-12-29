@@ -2,6 +2,19 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.6.2 (2026-12-29)
+
+Fixes for the bugs that came back, and a test for each that fails if it ever comes back again.
+
+- **No more tram for one or two stops.** A tram or bus of 3 stops or fewer stays only when it arrives at least 5 minutes before riding there, counting the walk to the stop. A one-stop tram slipped through before, because the app read "no stops in between" as "stops unknown".
+- **Fastest first.** The cards go Fastest, Least cycling, Most cycling, then the other trains by arrival, Bike only last. Each label is on a route of its own; "Fastest · Most cycling" only when no other route can be Most cycling.
+- **The S-Bahn ride you'd take.** A third search, S-Bahn and regional trains only, brings back routes like riding from Rudow to S Schöneweide for the S46. The main search dropped them for a U-Bahn that arrives sooner.
+- **Fewer cobblestones, again.** BRouter got slow and, when busy, refused requests at once. The app now waits longer and asks once more, so the way round comes back.
+- **The right elevator.** A bike leg ends only at an elevator on the train's platform, never at a building's elevator nearby with a straight line across the block. A way to the elevator that goes round the station is left out.
+- **The train you're on, on the map.** When the trip finds you on another train (the S8 instead of the S9), the map draws that train.
+- **No zoom on the ticket dates.** The date fields were 15px, which makes an iPhone zoom in; now 16px.
+- **Bugs stay fixed.** Every bug you reported is in docs/bugs.md with the test that guards it. Each new fix needs a test that fails without it, from a recording between public places. A daily check against the live services catches the ones that depend on them.
+
 ## v0.6.1 (2026-12-18)
 
 Batch review of v0.5.12 through v0.6.0: sync preserves local changes, ticket reminders stay off when cleared, and cache failures no longer break an online app.
