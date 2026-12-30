@@ -519,6 +519,8 @@ Before anyone besides the owner uses it:
 
 The multimodal route (bike → train → bike) works from v0.1, because the routing engine is ready-made. In the BikeTime roadmap it only arrived in v0.5.
 
+**Merging (2026-12-30):** `main` is protected. A pull request merges only when the CI check `test` passes; no review is required (one developer), force pushes and deleting the branch are off, and the owner, as admin, can still merge past it in an emergency.
+
 | Version | Delivers | Usable by the owner? |
 |---|---|---|
 | **v0.1** | Address search with autocomplete; Home/Work; leave now / leave at / arrive by; bike → train → bike routes from Transitous, **drawn on a map**; Transitous and OpenStreetMap attribution and a User-Agent with contact details | ✅ |

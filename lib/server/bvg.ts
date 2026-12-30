@@ -101,7 +101,7 @@ async function stopId(q: Pick<TrainStatusQuery, "lat" | "lon" | "station" | "pro
 
 const PRODUCTS = ["suburban", "subway", "tram", "bus", "ferry", "express", "regional"];
 
-/** Whether our train runs, and from which platform, by the BVG's departure board for its station. */
+/** Whether our train runs, from which platform, and the BVG's warnings for it, by its station's departure board. */
 export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "check"): Promise<TrainCheck> {
   const planned = Date.parse(q.time);
   const id = await stopId(q, purpose);
@@ -121,7 +121,9 @@ export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "ch
       when: when.toISOString(),
       duration: "11",
       results: "100",
-      remarks: "false",
+      // The BVG's warnings for our train (lib/train-notices.ts): about 5% more to download, no
+      // call more. Both purposes ask the same, so they keep sharing the cache key.
+      remarks: "true",
       language: "en",
       ...Object.fromEntries(PRODUCTS.map((p) => [p, String(p === q.product)])),
     });
@@ -130,7 +132,7 @@ export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "ch
     list = body.departures as BvgDeparture[];
     keep(key, list, DEPARTURES_TTL_MS);
   }
-  const check = checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }));
+  const check = checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }), { product: q.product, plannedMs: planned });
   if (purpose === "platform") keep(platformKey, check, PLATFORM_TTL_MS);
   return check;
 }
