@@ -104,8 +104,16 @@ checks on the final train approach). Each needs a test when it is next touched.
 ## The live canary
 
 `scripts/canary.mjs` asks Transitous and brouter.de for real, between public places, for the bugs
-marked "canary": about 15 calls a run. It exits 1 and names the bug that came back, or the
-service that failed. The roadmap runs it daily from a GitHub Action that opens an issue on failure.
+marked "canary": about 15 calls a run. It exits 0 when every case holds, 1 and names the bug that
+came back, or 2 when a case couldn't be checked because Transitous or brouter.de was unreachable
+(a network error, a timeout, a 5xx, a 429 or "busy"). A bug that came back wins over an outage.
+
+`.github/workflows/canary.yml` runs it every day at 05:00 UTC, and by hand from the Actions tab
+(Run workflow). Exit 1 opens one issue labelled `canary`, "Live canary failed", with the output
+and the run's link; while that issue is open, later failures add a comment to it instead. Exit 2
+is a warning on the run, never an issue. Close the issue when the bug is fixed again, with its
+regression test. The output names only the public places in the script, and the lines and
+stations of the routes found between them.
 
 ## Before each release, on the iPhone
 
