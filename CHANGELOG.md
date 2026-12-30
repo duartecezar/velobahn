@@ -2,6 +2,13 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.6.3 (2026-12-30)
+
+The live check of the fixed bugs now runs every morning on its own.
+
+- **A daily canary.** Every day at 05:00 UTC, a GitHub Action asks Transitous and brouter.de again, between public places, for the bugs that depend on their live data: about 15 requests. When a fixed bug comes back, it opens one issue, "Live canary failed", with what it found; on the next days it adds to that issue instead of opening more.
+- **An outage isn't a regression.** When Transitous or brouter.de can't be reached, times out or is overloaded, the cases it couldn't check are marked "not checked" and the run only shows a warning.
+
 ## v0.6.2 (2026-12-29)
 
 Fixes for the bugs that came back, and a test for each that fails if it ever comes back again.

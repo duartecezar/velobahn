@@ -1,0 +1,72 @@
+name: Live canary
+
+# The bugs that depend on Transitous' and brouter.de's live data (docs/bugs.md), asked again for
+# real every morning: about 15 calls between public places. A bug that came back opens one issue
+# labelled "canary", or adds a comment to the one already open; an outage of either service is a
+# warning, not a regression.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Run the canary
+        id: canary
+        run: |
+          set +e
+          node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs scripts/canary.mjs 2>&1 | tee canary.log
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Live canary'
+            echo '```'
+            grep -v '^\[' canary.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+      - name: Report an outage
+        if: steps.canary.outputs.code == '2'
+        run: echo "::warning title=Live canary::Transitous or brouter.de was unreachable, so some cases weren't checked. Not a regression."
+      - name: Open or update the canary issue
+        if: steps.canary.outputs.code != '0' && steps.canary.outputs.code != '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create canary --color B60205 --description "The live canary found a fixed bug back" 2>/dev/null || true
+          {
+            echo "The live canary failed on $(date -u +%F) (exit ${{ steps.canary.outputs.code }}). Run: $RUN_URL"
+            echo
+            echo '```'
+            grep -v '^\[' canary.log
+            echo '```'
+            echo
+            echo 'Each case is in docs/bugs.md with its recorded regression test. Exit 1: a fixed bug came back, or a request is no longer accepted.'
+          } > body.md
+          issue=$(gh issue list --label canary --state open --limit 1 --json number --jq '.[0].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file body.md
+          else
+            gh issue create --title "Live canary failed" --label canary --body-file body.md
+          fi
+      - name: Fail the run
+        if: steps.canary.outputs.code != '0' && steps.canary.outputs.code != '2'
+        run: exit 1
