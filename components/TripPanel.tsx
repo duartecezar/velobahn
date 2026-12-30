@@ -91,6 +91,7 @@ import {
   type Track,
   tripMoment,
 } from "@/lib/trip";
+import { noticeSpoken, noticesKey, noticeTitle, updatedText, type TrainNotices } from "@/lib/train-notices";
 import { ModeSign, trainName } from "./ItineraryList";
 import { ManeuverGlyph } from "./ManeuverGlyph";
 import { PlatformBadge } from "./PlatformBadge";
@@ -131,6 +132,8 @@ interface Props {
   onTrainRerouted?: (key: string) => void;
   /** The trains taken instead of the planned ones, by the planned train's key: for the map (BUG-082). */
   onTrainsTaken?: (taken: ReadonlyMap<string, OtherTrain>) => void;
+  /** The BVG's warnings for the first train, from the check at Start; not kept over a reload. */
+  startNotice?: TrainNotices | null;
 }
 
 /** iPhones only give compass readings after asking, and only from a tap. */
@@ -277,6 +280,7 @@ export function TripPanel({
   rerouted,
   onTrainRerouted,
   onTrainsTaken,
+  startNotice,
 }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
@@ -405,8 +409,30 @@ export function TripPanel({
       if (endedRef.current) return;
       if (check.status === "cancelled") setCancelledTrain(due);
       if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
+      if (check.notices) showNotice({ leg: due, notices: check.notices });
     });
   }, [track, progress, now, paused]);
+
+  // The BVG's warnings for a train (lib/train-notices.ts), from the checks above and the one at
+  // Start: one train's at a time, the next train's replacing them, the same ones never twice.
+  const [notice, setNotice] = useState<TrainNotices | null>(startNotice ?? null);
+  const [noticeMore, setNoticeMore] = useState(false);
+  const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices)] : []));
+  function showNotice(next: TrainNotices) {
+    const key = noticesKey(trainKey(next.leg), next.notices);
+    if (noticesShownRef.current.has(key)) return;
+    noticesShownRef.current.add(key);
+    setNotice(next);
+    setNoticeMore(false);
+    if (spokenAlertsOn(settings) && !pausedRef.current && document.visibilityState === "visible") speak(noticeSpoken(next.leg));
+  }
+  useEffect(() => {
+    // The tap on Start lets the phone speak (lib/speech.ts).
+    if (startNotice && spokenAlertsOn(settings) && document.visibilityState === "visible") speak(noticeSpoken(startNotice.leg));
+  }, []);
+  // Until OK, or until the rider has got off that train; gone with a new route without it.
+  const noticeLeg = notice ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(notice.leg)) : -1;
+  const noticeNow = notice && noticeLeg >= 0 && (!progress || progress.legIndex <= noticeLeg) ? notice : null;
 
   const detours = useMemo(() => stationDetours(itinerary), [itinerary]);
   useEffect(() => {
@@ -1249,6 +1275,28 @@ export function TripPanel({
                 {line.text}
               </p>
             ))}
+          {noticeNow && (
+            <div className="trip-note warn trip-notice" role="status">
+              <b>{noticeTitle(noticeNow.leg)}</b>
+              {noticeNow.notices.map((n) => (
+                <div key={n.id ?? n.summary}>
+                  <p>{n.summary}</p>
+                  {noticeMore && n.text !== n.summary && <p>{n.text}</p>}
+                  {updatedText(n) && <p className="trip-notice-updated">{updatedText(n)}</p>}
+                </div>
+              ))}
+              <div className="trip-notice-actions">
+                {!noticeMore && noticeNow.notices.some((n) => n.text !== n.summary) && (
+                  <button type="button" onClick={() => setNoticeMore(true)}>
+                    More
+                  </button>
+                )}
+                <button type="button" onClick={() => setNotice(null)}>
+                  OK
+                </button>
+              </div>
+            </div>
+          )}
           {/* Off the route, the banner itself says what is happening. */}
           {reroute.kind === "searching" && !offRoute && <p className="trip-note">{stayedOnNote ?? "Finding a new route from here…"}</p>}
           {reroute.kind === "found" && <p className="trip-note">{stayedOnNote ?? "New route"}</p>}

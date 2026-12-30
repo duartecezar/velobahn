@@ -14,6 +14,7 @@ import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/format";
+import { type TrainNotices } from "@/lib/train-notices";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
@@ -246,6 +247,8 @@ export function Planner() {
   // A station tapped on the map, with its departures; never during a trip.
   const [station, setStation] = useState<StationTap | null>(null);
   const [startCheck, setStartCheck] = useState<StartCheck | undefined>(undefined);
+  // The BVG's warnings for the first train, from the check at Start, for the trip's banner.
+  const [startNotice, setStartNotice] = useState<TrainNotices | null>(null);
   const startAbortRef = useRef<AbortController | null>(null);
   useEffect(() => () => startAbortRef.current?.abort(), []);
   // A leg tapped in the route card; the count makes a second tap on the same leg zoom again.
@@ -636,6 +639,7 @@ export function Planner() {
       // if the BVG can't say, the trip starts as before.
       const firstTrain = selectedItinerary.legs.find((l) => l.mode === "TRANSIT");
       let ridden = selectedItinerary;
+      let notice: TrainNotices | null = null;
       if (firstTrain && checkable(firstTrain)) {
         const train = await trainStatus(firstTrain);
         if (controller.signal.aborted) return;
@@ -643,6 +647,7 @@ export function Planner() {
           setStartCheck({ kind: "cancelled", leg: firstTrain });
           return;
         }
+        if (train.notices) notice = { leg: firstTrain, notices: train.notices };
         // The same board gives the platform, which Transitous lacks at many S-Bahn stations.
         const boarded = withBoardingPlatform(firstTrain, train);
         if (boarded !== firstTrain) {
@@ -667,6 +672,7 @@ export function Planner() {
         location.reload();
         return;
       }
+      setStartNotice(notice);
       setTripItinerary(ridden);
       setFollowing(true);
       setTrip(true);
@@ -1125,6 +1131,7 @@ export function Planner() {
           onEnd={endTrip}
           onElevatorsOut={setOutOnTrip}
           onTrainsTaken={setTrainsTaken}
+          startNotice={startNotice}
           rerouted={tripRef.current?.rerouted}
           onTrainRerouted={(key) => {
             const current = tripRef.current;
