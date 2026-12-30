@@ -70,20 +70,36 @@ function rideMps(it: Itinerary): number {
   return bikes.length > 0 && bikes.every((l) => l.distanceM) ? metres / seconds : FALLBACK_MPS;
 }
 
+/** A tram or bus of 3 stops or fewer stays only when it arrives at least this much before riding there (owner, 2026-12-29). */
+export const STREET_HOP_SAVES_SEC = 5 * 60;
+/** Trams and buses: the hops the 5-minute rule is for. */
+const STREET_MODES = new Set(["TRAM", "BUS"]);
+
 /**
- * Whether train leg `i` is 3 stops or fewer that riding does as fast (owner, 2026-12-04 and 12-16):
- * from where the rider reaches its stop, riding to the next train's stop (and pushing to its
- * platform) before that train leaves, or, when it is the last train, riding its length by the time
- * it arrives. Each train goes one stop further than the stops it passes; unlisted stops never count.
+ * Whether train leg `i` is 3 stops or fewer that riding does as well (owner, 2026-12-04, 12-16 and
+ * 12-29). Timed from where the rider reached its stop: the end of the leg before it, pushing to the
+ * stop not counted as riding, so the minutes spent walking to a tram stop count against the tram.
+ * Before another train: riding to that train's stop (×1.3, plus 2 min to its platform) before it
+ * leaves. As the last train: an S-Bahn, U-Bahn or regional train when riding its length is as fast;
+ * a tram or bus unless it arrives at least 5 minutes before riding there (×1.3) would. Each train
+ * goes one stop further than the stops it passes; a train whose stops the feed doesn't list never counts.
  */
 function needlessHop(it: Itinerary, i: number, mps: number): boolean {
   const hop = it.legs[i];
   if (hop.mode !== "TRANSIT" || !hop.stops || hop.stops.length + 1 > SHORT_HOP_STOPS) return false;
-  const reached = Date.parse(i > 0 ? it.legs[i - 1].endTime : it.startTime);
+  let before = i - 1;
+  while (before >= 0 && it.legs[before].mode === "WALK") before--;
+  const reached = Date.parse(before >= 0 ? it.legs[before].endTime : it.startTime);
+  const at = before >= 0 ? it.legs[before].to : it.legs[0].from;
+  const from: [number, number] = [at.lon, at.lat];
   const next = it.legs.slice(i + 1).find((l) => l.mode === "TRANSIT");
   if (next) {
-    const metres = distanceM([hop.from.lon, hop.from.lat], [next.from.lon, next.from.lat]) * RIDE_DETOUR;
+    const metres = distanceM(from, [next.from.lon, next.from.lat]) * RIDE_DETOUR;
     return metres / mps + TO_PLATFORM_SEC <= (Date.parse(next.startTime) - reached) / 1000;
+  }
+  if (hop.transitMode && STREET_MODES.has(hop.transitMode)) {
+    const metres = distanceM(from, [hop.to.lon, hop.to.lat]) * RIDE_DETOUR;
+    return reached + (metres / mps) * 1000 - Date.parse(hop.endTime) < STREET_HOP_SAVES_SEC * 1000;
   }
   const metres = legLengthM(hop);
   return metres !== null && metres / mps <= (Date.parse(hop.endTime) - reached) / 1000;
@@ -166,7 +182,7 @@ function uniqueOptions(options: Itinerary[]): Itinerary[] {
   });
 }
 
-/** What is shown, in the order of cyclingOrder. */
+/** What is shown, in the order of cardOrder. */
 export interface Ranked {
   itineraries: Itinerary[];
   /** How many of them carry a profile. */
@@ -186,7 +202,7 @@ export interface Ranked {
  * found one, from `bikesUnknown` (PlanResponse.bikesUnknown), marked so, and never a profile.
  * A train option arriving after the ride all the way is never Fastest. Short hops (isShortHop)
  * go when another option arrives within 5 minutes of them; the others are never a profile, unless
- * every option is one. Every card but Fastest's says how it differs from it; the order is cyclingOrder's.
+ * every option is one. Every card but Fastest's says how it differs from it; the order is cardOrder's.
  */
 export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arriveBy: boolean, bikesUnknown: Itinerary[] = []): Ranked {
   // The server searched without the bike condition by what it found, short hops and all.
@@ -217,19 +233,32 @@ export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arri
     .sort((a, b) => a.transfers - b.transfers || cyclingSec(a) - cyclingSec(b) || subway(a) - subway(b) || sooner(a, b))[0];
 
   // Least cycling looks at both calls; an option found by both counts once, as the main search's.
+  // Each label goes on a route of its own (owner, 2026-12-29): never the same lines from the same
+  // stops as a card already labelled, at another time.
   const pool = available.filter(eligible);
-  const within = (maxLater: number) => pool.filter((it) => laterSec(it, fastest, arriveBy) <= maxLater);
-  const fewest = within(LEAST_LATER_SEC).sort((a, b) => cyclingSec(a) - cyclingSec(b) || sooner(a, b))[0];
-  const most = within(MOST_LATER_SEC).sort((a, b) => cyclingSec(b) - cyclingSec(a) || sooner(a, b))[0];
+  const within = (maxLater: number, taken: Itinerary[]) =>
+    pool.filter((it) => laterSec(it, fastest, arriveBy) <= maxLater && !taken.some((t) => sameRoute(t, it)));
+  const fewest = within(LEAST_LATER_SEC, [fastest])
+    .filter(hasTransit)
+    .sort((a, b) => cyclingSec(a) - cyclingSec(b) || sooner(a, b))[0];
+  const leastCard = fewest && cyclingSec(fastest) - cyclingSec(fewest) >= LEAST_SAVES_SEC ? fewest : undefined;
+  // Fastest riding the most: Most cycling goes to the option riding the most after it, when there is one.
+  const fastestMost = within(MOST_LATER_SEC, []).every((it) => cyclingSec(it) <= cyclingSec(fastest));
+  const next = within(MOST_LATER_SEC, leastCard ? [fastest, leastCard] : [fastest]).sort((a, b) => cyclingSec(b) - cyclingSec(a) || sooner(a, b))[0];
+  // Riding the most of what is left still means riding more than the option riding the least.
+  const floor = Math.min(...[...within(MOST_LATER_SEC, []), ...(leastCard ? [leastCard] : [])].map(cyclingSec));
+  const most =
+    next && (fastestMost ? cyclingSec(next) > floor : cyclingSec(next) - cyclingSec(fastest) >= MOST_RIDES_SEC) ? next : undefined;
 
   const labels = new Map<Itinerary, Profile[]>([[fastest, ["fastest"]]]);
-  const fastestToo: Profile[] = [];
-  if (fewest === fastest) fastestToo.push("least");
-  else if (cyclingSec(fastest) - cyclingSec(fewest) >= LEAST_SAVES_SEC) labels.set(fewest, ["least"]);
-  if (most === fastest) fastestToo.push("most");
-  else if (cyclingSec(most) - cyclingSec(fastest) >= MOST_RIDES_SEC) labels.set(most, ["most"]);
-  // Riding both the least and the most: it is the only option near its time, so just Fastest.
-  if (fastestToo.length === 1) labels.get(fastest)!.push(fastestToo[0]);
+  if (leastCard) labels.set(leastCard, ["least"]);
+  if (most) labels.set(most, ["most"]);
+  // A second label on Fastest only when no other route can carry it: Fastest rides the least (or
+  // the most) and there is another option to tell it from. Never both: then it is just Fastest.
+  const near = within(LEAST_LATER_SEC, [fastest]);
+  const fastestLeast = !leastCard && near.length > 0 && near.every((it) => cyclingSec(it) > cyclingSec(fastest));
+  const fastestMostToo = !most && fastestMost && near.length > 0 && near.some((it) => cyclingSec(it) < cyclingSec(fastest));
+  if (fastestLeast !== fastestMostToo) labels.get(fastest)!.push(fastestLeast ? "least" : "most");
 
   const vs = (it: Itinerary): VsFastest => ({
     cyclingSec: cyclingSec(it) - cyclingSec(fastest),
@@ -243,38 +272,50 @@ export function rankProfiles(found: Itinerary[], least: Itinerary[] | null, arri
   const alternatives = unflagged
     ? uniqueOptions(bikesUnknown).filter((it) => !cancelled(it)).map((it): Itinerary => ({ ...it, bikesUnknown: true }))
     : available.filter((it) => !cancelled(it));
-  const others = hasTransit(fastest)
+  const rest = hasTransit(fastest)
     ? found.filter((it) => !labels.has(it) && (hasTransit(it) || it.durationSec <= DIRECT_SHOWN_SEC)).sort(hopsLast)
     : alternatives
         .filter((it) => !labels.has(it) && hasTransit(it) && laterSec(it, fastest, arriveBy) <= TRAINS_UNDER_BIKE_LATER_SEC)
         .sort((a, b) => hopsLast(a, b) || sooner(a, b))
         .slice(0, TRAINS_UNDER_BIKE);
-  return { itineraries: cyclingOrder([...top, ...others.map((it) => ({ ...it, vsFastest: vs(it) }))], arriveBy), profiled: top.length };
+  const shown = [...top, ...rest.map((it) => ({ ...it, vsFastest: vs(it) }))];
+  return { itineraries: cardOrder(shown, arriveBy), profiled: top.length };
 }
 
+/** The labels in the order their cards come (owner, 2026-12-29). */
+const LABEL_ORDER: Profile[] = ["fastest", "least", "most"];
+
 /**
- * The order of the cards (owner, 2026-12-16): the train options arriving within 15 minutes of the
- * earliest option that is no short hop and not cancelled (with `arriveBy`, leaving at most 15 minutes
- * before the latest), by cycling, least first;
- * then, marked `later` for "Other options", the other train options by arrival, short hops and
- * cancelled ones after them; and the ride all the way always last.
+ * The order of the cards (owner, 2026-12-29, replacing v0.5.10's least cycling first): Fastest,
+ * then Least cycling, then Most cycling, whatever they ride; then the other train options by
+ * arrival, those arriving more than 15 minutes after the earliest one that counts (not a short hop
+ * or cancelled; with `arriveBy`, leaving more than 15 minutes before the latest) marked `later`
+ * for "Other options", short hops and cancelled trains after them; and a ride all the way without
+ * a label last.
  */
-export function cyclingOrder(options: Itinerary[], arriveBy: boolean): Itinerary[] {
+export function cardOrder(options: Itinerary[], arriveBy: boolean): Itinerary[] {
   const byTime = (a: Itinerary, b: Itinerary) => laterSec(a, b, arriveBy) || a.transfers - b.transfers || optionOrder(a, b);
-  // Measured from the earliest option that counts: not a short hop or a cancelled train, when there is one.
+  const rank = (it: Itinerary) => Math.min(...(it.profiles ?? []).map((p) => LABEL_ORDER.indexOf(p)));
+  const labelled = options.filter((it) => it.profiles?.length).sort((a, b) => rank(a) - rank(b));
+  const rest = options.filter((it) => !it.profiles?.length);
   const counted = options.filter((it) => !cancelled(it) && !isShortHop(it));
   const earliest = [...(counted.length > 0 ? counted : options)].sort(byTime)[0];
   if (!earliest) return options;
-  const trains = options.filter(hasTransit);
-  const soon = trains
-    .filter((it) => !cancelled(it) && !isShortHop(it) && laterSec(it, earliest, arriveBy) <= LEAST_LATER_SEC)
-    .sort((a, b) => cyclingSec(a) - cyclingSec(b) || byTime(a, b));
+  const weak = (it: Itinerary) => cancelled(it) || isShortHop(it);
+  const trains = rest.filter(hasTransit);
+  const soon = trains.filter((it) => !weak(it) && laterSec(it, earliest, arriveBy) <= LEAST_LATER_SEC).sort(byTime);
   const later = trains
     .filter((it) => !soon.includes(it))
-    .sort((a, b) => Number(cancelled(a) || isShortHop(a)) - Number(cancelled(b) || isShortHop(b)) || byTime(a, b))
+    .sort((a, b) => Number(weak(a)) - Number(weak(b)) || byTime(a, b))
     .map((it): Itinerary => ({ ...it, later: true }));
-  const rides = options.filter((it) => !hasTransit(it)).sort(byTime);
-  return [...soon, ...later, ...rides];
+  const rides = rest.filter((it) => !hasTransit(it)).sort(byTime);
+  return [...labelled, ...soon, ...later, ...rides];
+}
+
+/** The same lines from the same stops, at any time: one route. */
+export function sameRoute(a: Itinerary, b: Itinerary): boolean {
+  const key = (it: Itinerary) => it.legs.filter((l) => l.mode === "TRANSIT").map((l) => `${l.lineName}:${l.from.name}>${l.to.name}`).join("|");
+  return key(a) === key(b);
 }
 
 const optionOrder = (a: Itinerary, b: Itinerary) => {

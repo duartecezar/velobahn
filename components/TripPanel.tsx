@@ -129,6 +129,8 @@ interface Props {
   rerouted?: readonly string[];
   /** A train asked for a new route (stayed on, another train): to save with the trip. */
   onTrainRerouted?: (key: string) => void;
+  /** The trains taken instead of the planned ones, by the planned train's key: for the map (BUG-082). */
+  onTrainsTaken?: (taken: ReadonlyMap<string, OtherTrain>) => void;
 }
 
 /** iPhones only give compass readings after asking, and only from a tap. */
@@ -274,6 +276,7 @@ export function TripPanel({
   onElevatorsOut,
   rerouted,
   onTrainRerouted,
+  onTrainsTaken,
 }: Props) {
   const track = useMemo(() => buildTrack(itinerary), [itinerary]);
   // Progress belongs to the route it was measured on; after re-routing, the old one no longer fits.
@@ -1058,6 +1061,10 @@ export function TripPanel({
   useEffect(() => {
     if (boarded) setBoardedOn((map) => (map.has(boarded.key) ? map : new Map(map).set(boarded.key, boarded.train)));
   }, [boarded?.key, boarded?.train]);
+  // The map draws the train taken, not the one planned (BUG-082).
+  useEffect(() => {
+    onTrainsTaken?.(boardedOn);
+  }, [boardedOn]);
   const afterMissed = missedNow ? nextTrain(missedNow, offeredFor(missedNow), arrival?.missedReachMs ?? now, true) : null;
   // Once the rider has left on a train, any train, the warning has done its job: that train's banner instead.
   const cancelledKey = cancelledTrain ? trainKey(cancelledTrain) : "";

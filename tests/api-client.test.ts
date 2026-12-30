@@ -33,7 +33,7 @@ test("GET and list import retain API errors, network errors and cancellation", a
   }
 });
 
-test("station and bike requests abort in flight and keep their eight-second deadline", async (t) => {
+test("station and bike requests abort in flight and keep their deadlines: 8 s, and 30 s for a way round (BUG-075)", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let signal: AbortSignal | null | undefined;
   t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
@@ -43,17 +43,17 @@ test("station and bike requests abort in flight and keep their eight-second dead
     });
   });
   const at = { lat: 52.5, lon: 13.4 };
-  for (const request of [
-    (parent: AbortSignal) => stationDepartures(at, parent),
-    (parent: AbortSignal) => bikeRoute(at, at, parent),
-  ]) {
+  for (const [request, deadlineMs] of [
+    [(parent: AbortSignal) => stationDepartures(at, parent), 8000],
+    [(parent: AbortSignal) => bikeRoute(at, at, parent), 30_000],
+  ] as const) {
     const controller = new AbortController();
     const cancelled = request(controller.signal);
     controller.abort();
     assert.equal(signal?.aborted, true);
     assert.equal(await cancelled, null);
     const timed = request(new AbortController().signal);
-    t.mock.timers.tick(7999);
+    t.mock.timers.tick(deadlineMs - 1);
     assert.equal(signal?.aborted, false);
     t.mock.timers.tick(1);
     assert.equal(signal?.aborted, true);

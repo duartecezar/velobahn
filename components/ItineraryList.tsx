@@ -497,7 +497,7 @@ export function ItineraryList({
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
   const fewerCobbles = itineraries.some((it) => it.fewerCobbles) ? null : fewerCobblesIndex(itineraries);
-  // After the cards sorted by cycling, the later trains (lib/profiles.ts cyclingOrder).
+  // After the labelled cards and the trains close to them, the later trains (lib/profiles.ts cardOrder).
   const firstOther = itineraries.findIndex((it) => it.later);
 
   return (

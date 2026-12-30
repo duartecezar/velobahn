@@ -28,6 +28,8 @@ test("plan fallback uses the right modes, cache and quota, and respects both all
     calls.push(params);
     const unflagged = params.get("requireBikeTransport") === "false";
     const least = params.get("maxPreTransitTime") === "300";
+    // The S-Bahn-only search (v0.6.2) finds nothing here: the fallback is what this test is about.
+    if (params.get("transitModes") === "SUBURBAN,REGIONAL_RAIL,REGIONAL_FAST_RAIL") return Response.json({ itineraries: [] });
     if ((scenario === "least-fails" && least) || (scenario === "fallback-fails" && unflagged)) return new Response("failed", { status: 503 });
     const transit = unflagged || (scenario === "main-train" && !least) || (scenario === "least-train" && least);
     return Response.json(transit ? { itineraries: [itinerary("TRAM")] } : { direct: least ? [] : [itinerary("BIKE")] });
@@ -35,19 +37,20 @@ test("plan fallback uses the right modes, cache and quota, and respects both all
   const unknownCalls = () => calls.filter((p) => p.get("requireBikeTransport") === "false");
   const first = await plan(request);
   assert.equal(first.bikesUnknown?.length, 1);
-  assert.equal(calls.length, 3);
+  // Main, Least cycling, S-Bahn only, then without the bike condition.
+  assert.equal(calls.length, 4);
   const params = unknownCalls()[0];
   assert.equal(params.get("transitModes"), "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY");
   assert.equal(params.get("maxDirectTime"), "0");
   assert.deepEqual(await plan(request), first);
-  assert.equal(calls.length, 3, "all three cache hits are free");
+  assert.equal(calls.length, 4, "all four cache hits are free");
 
   let minute = 1;
   const next = () => ({ ...request, time: new Date(Date.parse(startTime) + minute++ * 60_000).toISOString() });
   for (scenario of ["main-train", "least-train"]) {
     const before: number = calls.length;
     assert.equal((await plan(next())).bikesUnknown, undefined);
-    assert.equal(calls.length - before, 2);
+    assert.equal(calls.length - before, 3);
   }
   scenario = "least-fails";
   assert.equal((await plan(next())).bikesUnknown?.length, 1);

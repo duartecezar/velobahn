@@ -26,7 +26,7 @@ import { dailyCounter, type CallKind } from "@/lib/server/transitous-limits";
 import { legCobblesM } from "@/lib/server/cobblestones";
 import { legRoughM } from "@/lib/server/rough-ways";
 import { decodePolyline } from "@/lib/server/polyline";
-import { wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
+import { sameRoute, wantsBikesUnknown, withBikesUnknown } from "@/lib/profiles";
 import { mapSteps } from "@/lib/server/steps";
 import { routeWithElevators } from "@/lib/server/elevators";
 import { elevatorStates } from "@/lib/server/fasta";
@@ -360,9 +360,13 @@ function mapLegPlace(value: unknown): LegPlace {
   };
 }
 
-/** The stops between boarding and getting off; a stop without a name or position is left out. */
+/**
+ * The stops between boarding and getting off; a stop without a name or position is left out.
+ * An empty list stays empty: a ride of one stop, which the short-hop rule must see (BUG-062).
+ * Undefined only when the feed doesn't list them.
+ */
 function mapStops(value: unknown): TransitStop[] | undefined {
-  if (!Array.isArray(value) || value.length === 0) return undefined;
+  if (!Array.isArray(value)) return undefined;
   return (value as MotisPlace[]).flatMap((stop) => {
     if (typeof stop?.name !== "string" || typeof stop.lat !== "number" || typeof stop.lon !== "number") return [];
     return [
@@ -477,6 +481,8 @@ function minuteIso(date = new Date()): string {
 
 /** The search without the bike condition: rail, tram and ferry, never buses. */
 const UNFLAGGED_MODES = "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,FERRY";
+/** The trains the rail search keeps: S-Bahn and regional, which take bikes best (docs/decisions.md §7). */
+export const RAIL_MODES = "SUBURBAN,REGIONAL_RAIL,REGIONAL_FAST_RAIL";
 /** Every search's modes; buses only where the timetable says they carry bikes (night buses). */
 const PLAN_MODES = "SUBURBAN,SUBWAY,REGIONAL_RAIL,REGIONAL_FAST_RAIL,TRAM,BUS,FERRY";
 
@@ -490,7 +496,7 @@ function withoutAvoided(modes: string, avoid: PlanRequest["avoid"]): string {
 }
 
 /** One /plan call, cached for 5 minutes by its exact question. */
-async function planCall(params: URLSearchParams, kind: "plan" | "least" | "unflagged"): Promise<Itinerary[]> {
+async function planCall(params: URLSearchParams, kind: "plan" | "least" | "rail" | "unflagged"): Promise<Itinerary[]> {
   const key = `plan:${params}`;
   const cached = getCached<Itinerary[]>(key);
   if (cached) return cached;
@@ -583,7 +589,21 @@ async function search(request: PlanRequest): Promise<PlanResponse> {
   least.set("maxPostTransitTime", String(LEAST_PRE_POST_SEC));
   // No ride all the way: the main call has it, and here it would only cut slower train options.
   least.set("maxDirectTime", "0");
-  const [found, foundLeast] = await Promise.all([planCall(params, "plan"), planCall(least, "least").catch(() => null)]);
+  // S-Bahn and regional trains only (BUG-077): the main search keeps the earliest arrivals, so a ride
+  // to an S-Bahn station further away loses to a U-Bahn or tram arriving sooner and never comes back.
+  const rail = new URLSearchParams(params);
+  rail.set("transitModes", withoutAvoided(RAIL_MODES, request.avoid));
+  rail.set("maxDirectTime", "0");
+  const [main, foundLeast, foundRail] = await Promise.all([
+    planCall(params, "plan"),
+    planCall(least, "least").catch(() => null),
+    rail.get("transitModes") ? planCall(rail, "rail").catch(() => []) : Promise.resolve([]),
+  ]);
+  // Of its routes the main search doesn't have, the earliest of each joins the main search's options.
+  const railOnly = foundRail.filter((it, i) => !main.some((m) => sameRoute(m, it)) && foundRail.findIndex((o) => sameRoute(o, it)) === i);
+  const found = [...main, ...railOnly].sort(
+    (a, b) => Date.parse(a.endTime) - Date.parse(b.endTime),
+  );
   const pool = [...found, ...(foundLeast ?? [])];
   const itineraries = stayingOn(found, pool, deadlineMs);
   const leastCycling = foundLeast && stayingOn(foundLeast, pool, deadlineMs);

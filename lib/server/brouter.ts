@@ -15,8 +15,18 @@ import { NO_COBBLES_PROFILE } from "@/lib/server/data/no-cobbles-profile";
 // own daily limit. Any failure, delay or limit means no route, and the app carries on without it.
 
 const BROUTER_URL = "https://brouter.de/brouter";
-/** Uploading the profile takes about a second, a route in Berlin under one. */
-const TIMEOUT_MS = 4000;
+/**
+ * Uploading the profile took about a second, a route in Berlin under one, until brouter.de slowed
+ * down: 5 to 10 s on 2026-12-29, when every way round failed at 4 s (BUG-075).
+ */
+const TIMEOUT_MS = 12_000;
+/**
+ * brouter.de, overloaded, refuses a request at once with a 400 "operation killed by
+ * thread-priority-watchdog" (2026-12-29, its own profiles too). Asked once more after this; refused
+ * again, it counts as a failure (the back-off), never as a day's "no route".
+ */
+const BUSY = /thread-priority-watchdog/;
+export const BUSY_RETRY_MS = 1500;
 const ROUTE_TTL_MS = 3600_000;
 /** brouter.de keeps an uploaded profile for a while; ours is sent again after this, or when refused. */
 const PROFILE_TTL_MS = 6 * 3600_000;
@@ -85,6 +95,21 @@ async function profileId(fresh: boolean): Promise<string | null> {
   return profile.id;
 }
 
+/** Whether a refused answer is brouter.de being overloaded, read from its text. */
+async function busy(res: Response): Promise<boolean> {
+  return res.status === 400 && BUSY.test(await res.text().catch(() => ""));
+}
+
+/** One request, asked once more after BUSY_RETRY_MS when brouter.de is overloaded; "busy" when it still is. */
+async function brouterRetrying(url: string, kind: "call" | "elevator" = "call"): Promise<Response | "failed" | "busy" | null> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await brouter(url, undefined, kind);
+    if (res === null || res === "failed" || res.ok || !(await busy(res.clone()))) return res;
+    if (attempt >= 1) return "busy";
+    await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+  }
+}
+
 async function route(from: LatLon, to: LatLon, id: string): Promise<{ ok: boolean; failed?: true; route: BikeRoute | null }> {
   const params = new URLSearchParams({
     lonlats: `${from.lon.toFixed(6)},${from.lat.toFixed(6)}|${to.lon.toFixed(6)},${to.lat.toFixed(6)}`,
@@ -94,8 +119,8 @@ async function route(from: LatLon, to: LatLon, id: string): Promise<{ ok: boolea
     // Voice hints mark the turns; the app words them itself, as for Transitous' routes.
     timode: "2",
   });
-  const res = await brouter(`${BROUTER_URL}?${params}`);
-  if (res === "failed" || (res && res.status >= 500)) return { ok: false, failed: true, route: null };
+  const res = await brouterRetrying(`${BROUTER_URL}?${params}`);
+  if (res === "failed" || res === "busy" || (res && res.status >= 500)) return { ok: false, failed: true, route: null };
   if (!res?.ok) return { ok: false, route: null };
   return { ok: true, route: readBrouter(await res.json().catch(() => null)) };
 }
@@ -143,10 +168,11 @@ export async function elevatorRoute(from: LatLon, to: LatLon): Promise<BikeRoute
     format: "geojson",
     timode: "2",
   });
-  const res = await brouter(`${BROUTER_URL}?${params}`, undefined, "elevator");
+  const res = await brouterRetrying(`${BROUTER_URL}?${params}`, "elevator");
   if (!res) return null;
   // A failure isn't BRouter's "no route": not kept for the day, and the same pause as the ways round.
-  if (res === "failed" || res.status >= 500) return failed(`elevator piece ${res === "failed" ? "" : res.status}`.trim());
+  // brouter.de overloaded neither (BUG-075): before, its 400 was kept a day as "no piece".
+  if (res === "failed" || res === "busy" || res.status >= 500) return failed(`elevator piece ${typeof res === "string" ? res : res.status}`);
   const value = res.ok ? readBrouter(await res.json().catch(() => null)) : null;
   elevatorCache.delete(key);
   elevatorCache.set(key, { value, expiresAt: Date.now() + ELEVATOR_TTL_MS });

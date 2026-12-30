@@ -1,6 +1,6 @@
 {
   "name": "velobahn",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/copy-maplibre-worker.mjs",
@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/*.test.ts tests/regressions/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",

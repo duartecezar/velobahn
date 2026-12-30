@@ -81,7 +81,7 @@ export function elevatorOrder(options: Itinerary[], mode: ElevatorMode, arriveBy
 /**
  * The options as the list shows them: the elevator mode first (elevatorOrder, over both searches
  * together), then the three profiles from what is allowed, in their order (lib/profiles.ts), then
- * what was moved down, under "Other options"; the ride all the way always last.
+ * what was moved down, under "Other options"; a ride all the way without a label last.
  */
 export function rankInMode(res: PlanResponse, arriveBy: boolean, mode: ElevatorMode): Itinerary[] {
   const all = [...res.itineraries, ...(res.leastCycling ?? [])];
@@ -107,7 +107,8 @@ export function rankInMode(res: PlanResponse, arriveBy: boolean, mode: ElevatorM
     (it): Itinerary => ({ ...it, later: true }),
   );
   const shown = [...ranked, ...moved];
-  const ride = (it: Itinerary) => !it.legs.some((l) => l.mode === "TRANSIT");
+  // A ride all the way without a label last; one that is Fastest or Most cycling keeps its place (lib/profiles.ts cardOrder).
+  const ride = (it: Itinerary) => !it.legs.some((l) => l.mode === "TRANSIT") && !it.profiles?.length;
   return [...shown.filter((it) => !ride(it)), ...shown.filter(ride)];
 }
 

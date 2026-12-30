@@ -8,7 +8,8 @@ import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, tra
 import { ticketOnRoute } from "@/lib/bike-ticket";
 import { keepDataIfWorth } from "@/lib/backup";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
-import type { ElevatorOut, Itinerary, LatLon, Place, PlanRequest } from "@/lib/contract";
+import type { ElevatorOut, Itinerary, LatLon, OtherTrain, Place, PlanRequest } from "@/lib/contract";
+import { withTrainsTaken } from "@/lib/trip-trains";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
@@ -198,6 +199,9 @@ const GEAR_ICON = (
   </svg>
 );
 
+/** No train taken instead of a planned one. */
+const NO_TRAINS: ReadonlyMap<string, OtherTrain> = new Map();
+
 export function Planner() {
   // Start from where the user is, like Google Maps; tapping the field changes it.
   const [from, setFrom] = useState<Place | null>(HERE);
@@ -219,6 +223,8 @@ export function Planner() {
   const [trip, setTrip] = useState(false);
   // Elevators found out of service on the way (TripPanel's checks, DB FaSta), for the map.
   const [outOnTrip, setOutOnTrip] = useState<ElevatorOut[]>([]);
+  // The trains taken instead of the planned ones on this trip (TripPanel), for the map (BUG-082).
+  const [trainsTaken, setTrainsTaken] = useState<ReadonlyMap<string, OtherTrain>>(NO_TRAINS);
   // When the trip was paused (the log keeps it, under TRIP_KEY); null while it runs.
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [following, setFollowing] = useState(true);
@@ -592,6 +598,7 @@ export function Planner() {
   }
 
   const itineraries = status.kind === "done" ? status.itineraries : [];
+  const tripMapItinerary = useMemo(() => tripItinerary && withTrainsTaken(tripItinerary, trainsTaken), [tripItinerary, trainsTaken]);
   const selectedItinerary = itineraries[selected] ?? null;
   // Not while riding, to keep that map clear; and not under the start and destination markers.
   const savedOnMap = useMemo<MapSavedPlace[]>(
@@ -782,6 +789,7 @@ export function Planner() {
     setPausedAt(null);
     setTrip(false);
     setOutOnTrip([]);
+    setTrainsTaken(NO_TRAINS);
     setTripItinerary(null);
     setGps(null);
   }
@@ -1040,7 +1048,7 @@ export function Planner() {
       )}
 
       <RouteMap
-        itinerary={trip ? tripItinerary : selectedItinerary}
+        itinerary={trip ? tripMapItinerary : selectedItinerary}
         alternatives={alternatives}
         onSelect={openRoute}
         from={from && isLocated(from) ? from : null}
@@ -1116,6 +1124,7 @@ export function Planner() {
           onArrive={arrive}
           onEnd={endTrip}
           onElevatorsOut={setOutOnTrip}
+          onTrainsTaken={setTrainsTaken}
           rerouted={tripRef.current?.rerouted}
           onTrainRerouted={(key) => {
             const current = tripRef.current;
