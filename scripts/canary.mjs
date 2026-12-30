@@ -1,10 +1,38 @@
 // The live canary (docs/bugs.md): the owner's bugs that depend on Transitous' and brouter.de's
-// live data, asked again for real, between public places, next Wednesday. Exits 1 and says which
-// came back. About 15 calls: 4 searches of 3 Transitous calls, 1 Bike only, 2 to brouter.de.
-// The recorded copies of the same cases are tests/regressions; this checks today's answers.
+// live data, asked again for real, between public places, next Wednesday. About 15 calls: 4 searches
+// of 3 Transitous calls, 1 Bike only, 2 to brouter.de. The recorded copies of the same cases are
+// tests/regressions; this checks today's answers. Daily on GitHub Actions (.github/workflows/canary.yml).
+//
+// Exits 0 when every case holds, 1 when a fixed bug came back, and 2 when a case could not be
+// checked because Transitous or brouter.de was unreachable (a network error, a timeout, a 5xx,
+// a 429 or "busy"): an outage isn't a regression. A bug that came back wins over an outage.
 //
 //   node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs scripts/canary.mjs
 import "../tests/server-loader.mjs";
+
+/** The checked services; trouble elsewhere (the elevator states) doesn't decide a case. */
+const UPSTREAMS = { "api.transitous.org": "Transitous", "brouter.de": "brouter.de" };
+/** brouter.de's overloaded answer, as lib/server/brouter.ts reads it. */
+const BUSY = /thread-priority-watchdog/;
+/** The current case's upstream trouble, written by the fetch below. */
+let trouble = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const service = UPSTREAMS[new URL(input instanceof Request ? input.url : String(input)).hostname];
+  if (!service) return realFetch(input, init);
+  let res;
+  try {
+    res = await realFetch(input, init);
+  } catch (error) {
+    trouble.push(`${service}: ${error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "unreachable"}`);
+    throw error;
+  }
+  if (res.status >= 500 || res.status === 429) trouble.push(`${service}: HTTP ${res.status}`);
+  else if (res.status === 400 && service === "brouter.de" && BUSY.test(await res.clone().text().catch(() => ""))) {
+    trouble.push(`${service}: busy`);
+  }
+  return res;
+};
 
 const { plan } = await import("../lib/server/transitous.ts");
 const { bikeRoute } = await import("../lib/server/brouter.ts");
@@ -97,16 +125,24 @@ const cases = [
   },
 ];
 
-let failed = 0;
+const count = { ok: 0, failed: 0, unreachable: 0 };
 for (const c of cases) {
+  trouble = [];
   let problems;
   try {
     problems = await c.run();
   } catch (error) {
     problems = [`error: ${error instanceof Error ? error.message : String(error)}`];
   }
-  if (problems.length > 0) failed++;
-  console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${c.id} ${c.what}`);
+  // A case that failed while a service was in trouble wasn't checked; one that held was.
+  const outcome = problems.length === 0 ? "ok" : trouble.length > 0 ? "unreachable" : "failed";
+  count[outcome]++;
+  console.log(`${{ ok: "ok  ", failed: "FAIL", unreachable: "DOWN" }[outcome]} ${c.id} ${c.what}`);
+  if (outcome === "unreachable") console.log(`     upstream unreachable, not checked: ${[...new Set(trouble)].join(", ")}`);
   for (const p of problems) console.log(`     ${p}`);
 }
-process.exit(failed > 0 ? 1 : 0);
+console.log(
+  `\n${count.ok} ok, ${count.failed} came back, ${count.unreachable} not checked (upstream unreachable)` +
+    (count.failed > 0 ? ": a fixed bug came back" : count.unreachable > 0 ? ": an outage, not a regression" : ""),
+);
+process.exit(count.failed > 0 ? 1 : count.unreachable > 0 ? 2 : 0);
