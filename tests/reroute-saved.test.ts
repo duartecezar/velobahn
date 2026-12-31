@@ -35,7 +35,7 @@ function setup(t: TestContext, extra: Record<string, unknown> = {}) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
     restore.push(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
-  const children = ["AddressInput", "HistorySheet", "ItineraryList", "SavedPlacesSheet", "SettingsSheet", "StationSheet", "TicketReminder", "TimeControl", "WeatherChip"];
+  const children = ["AddressInput", "HistorySheet", "ItineraryList", "SavedPlacesSheet", "ReportSheet", "SettingsSheet", "StationSheet", "TicketReminder", "TimeControl", "WeatherChip"];
   const host = componentHarness("Planner", "Planner", {
     ...Object.fromEntries(children.map((name) => [`./${name}`, { [name]: name }])),
     "./station-card": { stationPlace: () => to },

@@ -27,10 +27,11 @@ const itinerary: Itinerary = {
   ],
 };
 
-function setup(t: TestContext, check: TrainCheck) {
+function setup(t: TestContext, check: TrainCheck, o: { settings?: object; offered?: boolean } = {}) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
   const log = { ...startLog("Start", "End", T0), pausedMs: 0 };
   const data = new Map([["bike.trip", JSON.stringify({ itinerary, itineraries: [itinerary], selected: 0, from, to, log })]]);
+  if (o.settings) data.set("bike-project:settings:v1", JSON.stringify(o.settings));
   const globals = {
     localStorage: { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) },
     document: { addEventListener() {}, removeEventListener() {}, visibilityState: "visible" },
@@ -44,7 +45,8 @@ function setup(t: TestContext, check: TrainCheck) {
     restore.push(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
   const asked: string[] = [];
-  const children = ["AddressInput", "HistorySheet", "ItineraryList", "SavedPlacesSheet", "SettingsSheet", "StationSheet", "TicketReminder", "TimeControl", "WeatherChip"];
+  const counted: { it: Itinerary; usageCounts: boolean }[] = [];
+  const children = ["AddressInput", "HistorySheet", "ItineraryList", "SavedPlacesSheet", "ReportSheet", "SettingsSheet", "StationSheet", "TicketReminder", "TimeControl", "WeatherChip"];
   const host = componentHarness("Planner", "Planner", {
     ...Object.fromEntries(children.map((name) => [`./${name}`, { [name]: name }])),
     "./station-card": { stationPlace: () => to },
@@ -53,6 +55,9 @@ function setup(t: TestContext, check: TrainCheck) {
     "./use-wake-lock": { useWakeLock: () => "off" },
     "./use-where-i-am": { useWhereIAm: () => null },
     "@/lib/elevator-legs": { elevatorLegs: () => [], viaElevators: async (route: Itinerary) => route },
+    // What the Start hands the usage counts (lib/usage-client.ts decides whether anything goes).
+    "@/lib/usage-client": { sendStartCounts: (it: Itinerary, settings: { usageCounts?: true }) => void counted.push({ it, usageCounts: settings.usageCounts === true }) },
+    "@/lib/sync-auth": { syncOffered: o.offered ?? false },
     "@/lib/api-client": {
       compareWithoutBike: async () => ({ minutes: 30 }),
       trainStatus: async (leg: Leg) => (asked.push(leg.lineName ?? ""), check),
@@ -60,7 +65,7 @@ function setup(t: TestContext, check: TrainCheck) {
   });
   t.after(() => { host.unmount(); restore.forEach((fn) => fn()); });
   host.render({});
-  return { host, asked };
+  return { host, asked, counted };
 }
 
 async function start(h: ReturnType<typeof setup>) {
@@ -90,4 +95,40 @@ test("Start: the first train's notices are handed on; a train with neither gives
 
 test("Start: a train with neither notices nor a bus gives no banner", async (t) => {
   assert.equal(await start(setup(t, { status: "running" })), null);
+});
+
+test("Start hands the started route and the settings to the usage counts, once; the switch is off unless turned on (v0.8.0)", async (t) => {
+  const h = setup(t, { status: "running" });
+  await start(h);
+  assert.equal(h.counted.length, 1);
+  assert.equal(h.counted[0].it.legs[1].lineName, "S42");
+  assert.equal(h.counted[0].usageCounts, false);
+});
+
+test("Start with the switch on hands it on (v0.8.0)", async (t) => {
+  const h = setup(t, { status: "running" }, { settings: { usageCounts: true } });
+  await start(h);
+  assert.deepEqual(h.counted.map((c) => c.usageCounts), [true]);
+});
+
+function shownText(h: ReturnType<typeof setup>): string {
+  h.host.find("TripPanel").onEnd();
+  const tree = h.host.render({});
+  const all: string[] = [];
+  const walk = (n: any): void => {
+    if (n == null || typeof n === "boolean") return;
+    if (typeof n !== "object") return void all.push(String(n));
+    if (Array.isArray(n)) return n.forEach(walk);
+    walk(n.props?.children);
+  };
+  walk(tree);
+  return all.join(" ");
+}
+
+test("'Report a problem' isn't under the routes without the app's database (v0.8.0)", (t) => {
+  assert.doesNotMatch(shownText(setup(t, { status: "running" }, { offered: false })), /Report a problem/);
+});
+
+test("'Report a problem' is under the routes with the app's database (v0.8.0)", (t) => {
+  assert.match(shownText(setup(t, { status: "running" }, { offered: true })), /Report a problem/);
 });

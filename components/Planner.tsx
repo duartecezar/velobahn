@@ -25,6 +25,9 @@ import { addTombstones } from "@/lib/sync-state";
 import { primeSpeech } from "@/lib/speech";
 import { readRerouted, withRerouted } from "@/lib/stayed-on";
 import { withBoardingPlatform } from "@/lib/platform";
+import { reportSearch } from "@/lib/report";
+import { syncOffered } from "@/lib/sync-auth";
+import { sendStartCounts } from "@/lib/usage-client";
 import { HERE, isHere, isLocated, locateHere, locateHereIfAllowed, LocationError } from "@/lib/here";
 import {
   addRecord,
@@ -61,6 +64,7 @@ import { BERLIN, RouteMap, type Alternative, type RiderFix } from "./RouteMap";
 import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { SettingsSheet } from "./SettingsSheet";
+import { ReportSheet } from "./ReportSheet";
 import { TicketReminder } from "./TicketReminder";
 import { stationPlace, type StationTap } from "./station-card";
 import { StationSheet } from "./StationSheet";
@@ -238,6 +242,8 @@ export function Planner() {
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // "Report a problem" (v0.8.0): offered only where the app has its database, as sync.
+  const [reportOpen, setReportOpen] = useState(false);
   /** Where Settings opens: at My bike ticket from its notification. */
   const [settingsFocus, setSettingsFocus] = useState<OpenTarget | null>(null);
   /** On the old address, once its data is copied: where the app lives now, until closed (lib/move-data.ts). */
@@ -664,6 +670,8 @@ export function Planner() {
       if (controller.signal.aborted) return;
       const started = { itineraries: status.itineraries, selected, from: status.from, to: status.to, itinerary: ridden };
       tripRef.current = started;
+      // With "Send anonymous usage counts" on only: this Start's totals (lib/usage-counts.ts).
+      sendStartCounts(selectedItinerary, settings);
       logRef.current = newLog(started, saved, Date.now());
       setPausedAt(null);
       const stored = saveTrip();
@@ -970,6 +978,13 @@ export function Planner() {
                   are estimates based on an average speed. Bikes are carried only if there is room; prams and wheelchairs go first. You need a
                   bike ticket.
                 </p>
+                {syncOffered && (
+                  <p className="muted small">
+                    <button type="button" className="link" onClick={() => setReportOpen(true)}>
+                      Report a problem
+                    </button>
+                  </p>
+                )}
               </>
             )}
           </section>
@@ -1027,6 +1042,12 @@ export function Planner() {
             .
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
+          {reportOpen && (
+            <ReportSheet
+              search={status.kind === "done" && status.itineraries.length > 0 ? reportSearch(status.from.name, status.to.name, status.itineraries) : null}
+              onClose={() => setReportOpen(false)}
+            />
+          )}
           {historyOpen && <HistorySheet settings={settings} onChange={changeSettings} onClose={() => setHistoryOpen(false)} />}
           {settingsOpen && (
             <SettingsSheet
@@ -1037,6 +1058,11 @@ export function Planner() {
                 setSettingsOpen(false);
                 setSettingsFocus(null);
                 if (movedInRef.current) window.location.reload();
+              }}
+              onReport={() => {
+                setSettingsOpen(false);
+                setSettingsFocus(null);
+                setReportOpen(true);
               }}
               onCopied={() => {
                 setMovedNotice(localStorage, "copied");

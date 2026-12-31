@@ -71,6 +71,13 @@ input {
   font-size: 16px;
 }
 
+/* The report's text box (v0.8.0): 16px too, for the same reason. */
+textarea {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -668,6 +675,33 @@ button.link:disabled {
   color: var(--fg);
   font-size: 16px;
   font-weight: 400;
+}
+
+.sheet-field textarea {
+  width: 100%;
+  min-height: 132px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+
+/* "Report a problem" (v0.8.0): the box to attach the search. */
+.report-attach {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.report-attach input {
+  width: 22px;
+  height: 22px;
+  flex: none;
 }
 
 .icon-grid {

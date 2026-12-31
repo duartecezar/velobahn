@@ -19,12 +19,16 @@ import {
   withSpokenAlerts,
   type ElevatorMode,
   type Settings,
+  usageCountsOn,
+  withUsageCounts,
 } from "@/lib/settings";
 import { addReminderToCalendar, ticketStatus, validUntilText, withoutTicket, withTicketDates } from "@/lib/bike-ticket";
 import { canSpeak, speak } from "@/lib/speech";
 import { nextStationText } from "@/lib/spoken-alerts";
 import { BackupSettings } from "./Backup";
 import { SyncSettings } from "./SyncSettings";
+import { syncOffered } from "@/lib/sync-auth";
+import { USAGE_SWITCH_LABEL, USAGE_TEXT } from "@/lib/usage-counts";
 import { TicketPush } from "./TicketPush";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
@@ -49,6 +53,8 @@ export function SettingsSheet({
   onClose,
   onCopied,
   onAdded,
+  onReport,
+  offered = syncOffered,
 }: {
   settings: Settings;
   /** Opened at My bike ticket (its notification). */
@@ -57,6 +63,10 @@ export function SettingsSheet({
   onClose: () => void;
   onCopied: () => void;
   onAdded: () => void;
+  /** Opens "Report a problem" (v0.8.0). */
+  onReport?: () => void;
+  /** Whether this build has its database: without it, no usage counts and no reports. */
+  offered?: boolean;
 }) {
   // No voice in this browser: no switch either.
   const [speaks] = useState(canSpeak);
@@ -216,6 +226,17 @@ export function SettingsSheet({
           </section>
         )}
 
+        {offered && (
+          <section className="settings-group" aria-labelledby="settings-usage">
+            <h3 id="settings-usage">Usage counts</h3>
+            <label className="settings-toggle">
+              <span>{USAGE_SWITCH_LABEL}</span>
+              <input type="checkbox" role="switch" checked={usageCountsOn(settings)} onChange={(e) => onChange(withUsageCounts(settings, e.target.checked))} />
+            </label>
+            <p className="muted small">{USAGE_TEXT}</p>
+          </section>
+        )}
+
         {installHint && (
           <div className="settings-note install-hint" role="note">
             <p>Add Velobahn to your Home Screen: tap Share, then Add to Home Screen.</p>
@@ -226,6 +247,14 @@ export function SettingsSheet({
         <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} />
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
+        {offered && onReport && (
+          <p className="muted small">
+            Something wrong?{" "}
+            <button type="button" className="link" onClick={onReport}>
+              Report a problem
+            </button>
+          </p>
+        )}
       </div>
     </Sheet>
   );

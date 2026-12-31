@@ -32,6 +32,8 @@ export interface Settings {
   elevatorsByHand?: true;
   /** Spoken get-off alerts on trains (v0.5.3): on unless switched off, so settings stored before have them. */
   spokenAlerts?: false;
+  /** "Send anonymous usage counts" (v0.8.0, lib/usage-counts.ts): off unless switched on. */
+  usageCounts?: true;
   /** The day of the last backup saved (lib/backup.ts), as a Berlin calendar date. */
   lastBackupAt?: string;
   /** The day the History sheet's backup reminder was closed: hidden for 30 days from then. */
@@ -119,6 +121,7 @@ export function parseSettings(v: unknown): Settings {
       ? { elevators: s.elevators, elevatorsByHand: true as const }
       : { elevators: DEFAULT_ELEVATORS[bike] }),
     ...(s.spokenAlerts === false ? { spokenAlerts: false as const } : {}),
+    ...(s.usageCounts === true ? { usageCounts: true as const } : {}),
     ...(isCalendarDate(s.lastBackupAt) ? { lastBackupAt: s.lastBackupAt } : {}),
     ...(isCalendarDate(s.backupReminderClosedAt) ? { backupReminderClosedAt: s.backupReminderClosedAt } : {}),
     ...(isTime(s.settingsUpdatedAt) ? { settingsUpdatedAt: s.settingsUpdatedAt } : {}),
@@ -144,6 +147,15 @@ export const spokenAlertsOn = (settings: Settings) => settings.spokenAlerts !== 
 export function withSpokenAlerts(settings: Settings, on: boolean): Settings {
   const { spokenAlerts: _, ...rest } = settings;
   return on ? rest : { ...rest, spokenAlerts: false };
+}
+
+/** Whether the phone sends its anonymous usage counts at Start: only once switched on. */
+export const usageCountsOn = (settings: Settings) => settings.usageCounts === true;
+
+/** The usage counts switched on or off; off is stored as nothing, as settings before v0.8.0 have. */
+export function withUsageCounts(settings: Settings, on: boolean): Settings {
+  const { usageCounts: _, ...rest } = settings;
+  return on ? { ...rest, usageCounts: true } : rest;
 }
 
 export function loadSettings(): Settings {
