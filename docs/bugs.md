@@ -50,6 +50,8 @@ and ran the tests ("revert" below).
 
 | BUG-087 | Report attachment names and usage station names accepted rounded coordinates with fewer than three decimal places. Both now reject decimal coordinates with a shared predicate. | v0.9.2 | BUG-087-rounded-coordinate-names | — | — |
 
+| BUG-088 | An asynchronous BVG notice called speech directly even while a cancellation or get-off instruction had priority. Notice speech now follows the current trip state and waits while train alerts have the floor. | v0.9.2 | BUG-088-notice-speech-priority | BVG | trip |
+
 ## Before v0.6.2: what guards each one
 
 | Id | Bug (version fixed, commit) | Test | Revert | Live | Device |

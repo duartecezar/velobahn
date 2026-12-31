@@ -482,12 +482,7 @@ export function TripPanel({
     noticesShownRef.current.add(key);
     setNotice(next);
     setNoticeMore(false);
-    if (spokenAlertsOn(settings) && !pausedRef.current && document.visibilityState === "visible") speak(bannerSpoken(next));
   }
-  useEffect(() => {
-    // The tap on Start lets the phone speak (lib/speech.ts).
-    if (startNotice && spokenAlertsOn(settings) && document.visibilityState === "visible") speak(bannerSpoken(startNotice));
-  }, []);
   // Until OK, or until the rider has got off that train; gone with a new route without it.
   const noticeLeg = notice ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(notice.leg)) : -1;
   const noticeNow = notice && noticeLeg >= 0 && (!progress || progress.legIndex <= noticeLeg) ? notice : null;
@@ -1270,6 +1265,14 @@ export function TripPanel({
           text: noticeNow.replacementBus ? replacementText(noticeNow.leg) : `${noticeTitle(noticeNow.leg)}.`,
         }
       : null;
+  // Async board answers never speak directly: the current trip decides priority.
+  const spokenNoticesRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!noticeNow || !note || phrase || paused || endedRef.current || !spokenAlertsOn(settings) || document.visibilityState !== "visible") return;
+    if (spokenNoticesRef.current.has(note.key)) return;
+    spokenNoticesRef.current.add(note.key);
+    speak(bannerSpoken(noticeNow));
+  }, [note?.key, phrase?.text, paused, now, settings.spokenAlerts]);
   const announcerRef = useRef<TripAnnouncer | null>(null);
   announcerRef.current ??= new TripAnnouncer();
   // Numbered, so a sentence equal to the last one ("Turn right." twice) is a new node and said again.
