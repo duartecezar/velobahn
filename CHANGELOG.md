@@ -28,6 +28,12 @@ Polish, part two: readable, reachable and told once. From the same design audit 
   - Show turns into Hide. The key breaks at its hyphens.
   - Delete my account asks with Cancel first, and its last step is an outlined red button.
 - **Notices before opening.** A collapsed train leg with a warning shows "Notices" beside its arrow; opened, a "Notices" heading sits over the list.
+- **Fixed after the design review:**
+  - A cancelled train with no other train instead no longer says "Train in 4 min" or "Board at the front" under the red warning. A train offered instead no longer takes the cancelled one's boarding advice (BUG-084).
+  - A route card keeps its identity when the elevator check adjusts its time, so keyboard focus stays on its header.
+  - The arrow keys in Select route no longer scroll the focused choice out of sight.
+  - The sync key fits on one line at 430px in Safari too.
+  - A failed account deletion puts focus back on Cancel, and its error goes with Cancel.
 
 ## v0.9.0 (2026-12-31)
 
