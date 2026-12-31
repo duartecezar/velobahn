@@ -236,7 +236,8 @@ test("D2: the banner's room and its one scroll area; the notice's actions pinned
   assert.match(banner, /scroll-padding-bottom: 60px/);
   assert.match(rule(".trip-banner > *"), /flex-shrink: 0/);
   const actions = rule(".trip-notice-actions");
-  assert.match(actions, /position: sticky; bottom: 0;/);
+  assert.match(actions, /position: sticky;.* bottom: -14px;/, "flush with the banner's edge, under its 14px padding");
+  assert.match(banner, /padding: 14px 16px/);
   assert.match(actions, /background: #fef3c7/);
   assert.match(actions, /gap: 8px/);
   assert.match(rule(".trip-banner.short .trip-notice-actions"), /position: static/);

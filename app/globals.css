@@ -2041,7 +2041,8 @@ footer {
 
 .trip-notice-actions {
   position: sticky;
-  bottom: 0;
+  /* Flush with the banner's edge: its 14px bottom padding would show text scrolling under them. */
+  bottom: -14px;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
