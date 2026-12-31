@@ -378,8 +378,18 @@ export function SignedIn({ status, takeFocus }: { status: SyncStatus; takeFocus?
   };
   const cancelAsk = () => {
     setConfirm(null);
+    setNote(null);
     openerRef.current?.focus();
   };
+  // A failed delete: Cancel, enabled again, takes back the focus the disabled buttons dropped
+  // (review of v0.9.1). Focus the rider moved elsewhere meanwhile stays there.
+  const refocusRef = useRef(false);
+  useEffect(() => {
+    if (busy || !refocusRef.current) return;
+    refocusRef.current = false;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (active == null || active === document.body) focusId("sync-confirm-cancel");
+  }, [busy]);
 
   async function signOut() {
     setBusy(true);
@@ -388,11 +398,14 @@ export function SignedIn({ status, takeFocus }: { status: SyncStatus; takeFocus?
   }
 
   async function deleteAccount() {
+    setNote(null);
     setBusy(true);
     const done = await sync.deleteAccount();
+    if (!done.ok) {
+      refocusRef.current = true;
+      setNote({ text: AUTH_TEXT.offline });
+    } else setConfirm(null);
     setBusy(false);
-    if (!done.ok) setNote({ text: AUTH_TEXT.offline });
-    else setConfirm(null);
   }
 
   return (

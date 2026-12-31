@@ -475,3 +475,83 @@ test("D8: turning on tells the group before the client answers (it may switch to
   await settle();
   assert.deepEqual(told, [true, false]);
 });
+
+// Review of v0.9.1 (D8): a failed delete left focus on the page and its error behind after Cancel.
+
+function deletePage(t: TestContext, focusStays: "lost" | "elsewhere") {
+  const focused: string[] = [];
+  const body = {};
+  const doc = {
+    body,
+    activeElement: body as object | null,
+    getElementById: (id: string) => ({ focus: () => focused.push(id) }),
+  };
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+  t.after(() => (saved ? Object.defineProperty(globalThis, "document", saved) : Reflect.deleteProperty(globalThis, "document")));
+  let answer: ((r: { ok: boolean }) => void) | null = null;
+  const { client, calls } = stand({ deleteAccount: () => (calls.push(["deleteAccount"]), new Promise((resolve) => (answer = resolve))) });
+  const host = view("SignedIn", client);
+  const status = { kind: "synced", at: Date.now() };
+  let tree = host.render({ status });
+  host.button("Delete my account").onClick({ currentTarget: { focus: () => focused.push("opener") } });
+  tree = host.render({ status });
+  const final = () => all(tree, "button").filter((b) => b.children === "Delete my account").at(-1);
+  const alerts = () => all(tree, "p").filter((p) => p.className === "settings-note").map((p) => textOf(p.children));
+  return {
+    focused,
+    calls,
+    alerts,
+    render: () => (tree = host.render({ status })),
+    async send() {
+      const done = final().onClick();
+      tree = host.render({ status });
+      // The disabled button dropped focus to the page, or the rider moved it on.
+      doc.activeElement = focusStays === "lost" ? body : { id: "sync-now" };
+      return done;
+    },
+    fail: async () => {
+      answer!({ ok: false });
+      await settle();
+      tree = host.render({ status });
+    },
+  };
+}
+
+test("D8 review: a failed delete gives focus back to Cancel when the page had it, and says why", async (t) => {
+  const p = deletePage(t, "lost");
+  assert.deepEqual(p.focused, ["sync-confirm-cancel"], "asked: Cancel first");
+  const sending = p.send();
+  await p.fail();
+  await sending;
+  assert.deepEqual(p.focused, ["sync-confirm-cancel", "sync-confirm-cancel"], "back on Cancel, enabled again");
+  assert.deepEqual(p.alerts(), ["No connection. Try again when you're online."]);
+  assert.equal(all(p.render(), "button").find((b) => b.id === "sync-confirm-cancel").disabled, false);
+});
+
+test("D8 review: focus the rider moved elsewhere during the delete stays there", async (t) => {
+  const p = deletePage(t, "elsewhere");
+  const sending = p.send();
+  await p.fail();
+  await sending;
+  assert.deepEqual(p.focused, ["sync-confirm-cancel"], "only the first, when asked");
+});
+
+test("D8 review: the deletion error goes on Cancel and when a retry starts; signed in throughout, Cancel back to the opener", async (t) => {
+  const p = deletePage(t, "lost");
+  let sending = p.send();
+  await p.fail();
+  await sending;
+  assert.equal(p.alerts().length, 1);
+  sending = p.send();
+  assert.deepEqual(p.alerts(), [], "a retry starts clean");
+  await p.fail();
+  await sending;
+  assert.equal(p.alerts().length, 1, "and says it again if it fails again");
+  assert.deepEqual(p.calls.filter((c) => c[0] === "deleteAccount").length, 2);
+  all(p.render(), "button").find((b) => b.id === "sync-confirm-cancel").onClick();
+  p.render();
+  assert.deepEqual(p.alerts(), [], "Cancel takes the error away");
+  assert.equal(p.focused.at(-1), "opener", "and goes back to Delete my account");
+  assert.match(textOf(p.render()), /^Synced · /, "still signed in");
+});
