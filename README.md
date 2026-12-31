@@ -218,7 +218,7 @@ docs/                decisions.md, architecture.md, images/
 
 Next versions (from [docs/decisions.md §10](docs/decisions.md#10-roadmap)):
 
-- **v0.6 → v1.0:** polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0; BVG notices in v0.7.0 and the replacement bus in v0.7.1; "Report a problem" and the usage counts in v0.8.0; the first part of the polish (the replacement bus before boarding, a trip banner that stays within reach, clearer words on what is shared and kept) in v0.9.0.
+- **v0.6 → v1.0:** polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0; BVG notices in v0.7.0 and the replacement bus in v0.7.1; "Report a problem" and the usage counts in v0.8.0; the first part of the polish (the replacement bus before boarding, a trip banner that stays within reach, clearer words on what is shared and kept) in v0.9.0; the second (readable line badges, full tap areas and arrow keys, search results said once, the bike ticket and sign-in steps that keep focus) in v0.9.1.
 - **v1.0 acceptance test:** on three real commutes, predicted and actual times stay within ±5 minutes.
 - **After v1.0:**
   - live elevator status for the U-Bahn (data pending);

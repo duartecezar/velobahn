@@ -20,6 +20,8 @@ import { ticketNote, VBB_BIKE_TICKETS_URL } from "@/lib/bike-ticket";
 import { isAvoided, type BikeTicket, type ElevatorMode, type TrainType } from "@/lib/settings";
 import { elevatorLines } from "@/lib/elevator-mode";
 import { offeredTrains } from "@/lib/trip-trains";
+import { cardId } from "@/lib/card-identity";
+import { scrollToSelected } from "@/lib/select-route-scroll";
 
 interface Props {
   itineraries: Itinerary[];
@@ -98,6 +100,10 @@ const START_ICON = (
     <path d="M8 1 14 14 8 10.8 2 14Z" fill="currentColor" />
   </svg>
 );
+
+/** The phone's "Reduce motion" (or the browser's), where there is a window to ask. */
+export const reducedMotion = (): boolean =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
 
@@ -199,11 +205,15 @@ function TrainDetails({
     <div className="leg-details">
       {bikesUnknown && <p className="leg-note">Bikes may not be allowed: the timetable doesn&apos;t say this train takes them.</p>}
       {alerts.length > 0 && (
-        <ul className="leg-alerts" aria-label="Notices">
-          {alerts.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
+        <>
+          {/* Opened, the collapsed row's "Notices" hint becomes this heading (D12). */}
+          <h3 className="leg-alerts-title">Notices</h3>
+          <ul className="leg-alerts" aria-label="Notices">
+            {alerts.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </>
       )}
       <StopsOnTheWay leg={leg} replaced={replacementBus} />
       <h3>
@@ -281,6 +291,9 @@ function LegDetail({
   const transit = leg.mode === "TRANSIT";
   const boarding = replaced ? null : boardingPlatform(leg, bvg);
   const alighting = replaced ? null : legPlatform(leg, "to");
+  // Collapsed, a train with ordinary warnings says so beside the chevron (D12); a bus alone has
+  // D1's note instead. Only what is already known: nothing is asked for it.
+  const noticesHint = transit && !open && legNotices(leg.alerts, bvg?.notices).length > 0;
 
   return (
     <li className="leg">
@@ -311,6 +324,7 @@ function LegDetail({
                 {boardAtText(leg.boardAt)}
               </span>
             )}
+            {noticesHint && <span className="leg-notices-hint">Notices</span>}
             {transit && (
               <span className="leg-chevron" aria-hidden="true">
                 ›
@@ -504,10 +518,11 @@ export function ItineraryList({
     }
   }
 
-  // A route picked on the map, or a card opened: bring it (and its Start button) into view.
+  // A route picked on the map, or a card opened: bring it (and its Start button) into view; in one
+  // jump when the phone asks for less motion (D11); never past a focused Select route radio.
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    scrollToSelected(listRef.current, reducedMotion());
   }, [selected, open]);
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.
@@ -528,8 +543,14 @@ export function ItineraryList({
         // The opened card's trains a bus replaces, from the answers it already has (D1): none asked for this.
         const replaced = isOpen ? it.legs.flatMap((leg, j) => (leg.mode === "TRANSIT" && filled.get(fillKey(leg))?.replacementBus ? [{ leg, j }] : [])) : [];
         const card = (
-          <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
-            <button type="button" className="itinerary-head" aria-expanded={isOpen} onClick={() => onOpen(isOpen ? null : i)}>
+          <li key={cardId(it)} className={isSelected ? "itinerary selected" : "itinerary"}>
+            <button
+              type="button"
+              className="itinerary-head"
+              aria-expanded={isOpen}
+              aria-current={isSelected ? true : undefined}
+              onClick={() => onOpen(isOpen ? null : i)}
+            >
               {it.profiles && <span className="profile-label">{profileLabel(it.profiles)}</span>}
               <span className="total">{formatDuration(it.durationSec)}</span>
               <span className="times">

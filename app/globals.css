@@ -187,7 +187,7 @@ header p {
   width: 100%;
   min-height: 44px;
   padding: 10px 44px 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
 }
@@ -347,6 +347,8 @@ header p {
   background: var(--bg);
   color: var(--fg);
   overflow-y: auto;
+  /* What scrolls to the top stops under the 52px sticky header, with 8px to spare (D7). */
+  scroll-padding-block-start: 60px;
 }
 
 .sheet::backdrop {
@@ -676,7 +678,7 @@ button.link:disabled {
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -688,7 +690,7 @@ button.link:disabled {
   width: 100%;
   min-height: 132px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -709,7 +711,7 @@ button.link:disabled {
   width: 100%;
   min-height: 132px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -916,6 +918,27 @@ button.link {
   color: inherit;
 }
 
+/* "Report a problem", in Settings and under the routes: one finger-sized, left-aligned link (D10). */
+button.report-link {
+  display: block;
+  min-height: 44px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+/* The sync group's fields and its text buttons (Cancel, Send a new code): 44px each way (D10). */
+.sync-field,
+.sync-group input.move-code {
+  min-height: 44px;
+}
+
+.sync-group button.link {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .swap {
   /* A 44px tap area around the 32px circle; the circle's right edge stays in line with the fields. */
   position: relative;
@@ -964,7 +987,7 @@ button.link {
 .segmented button {
   flex: 1;
   min-width: 44px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 4px;
   border: none;
   background: var(--bg);
@@ -1053,6 +1076,18 @@ button.link {
 
 /* Results */
 .error {
+  color: var(--error);
+}
+
+/* What a search came to, 8px under Find route (D11): an error in red, no route in the text colour. */
+.search-outcome {
+  margin: 8px 0 0;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.search-outcome.error {
   color: var(--error);
 }
 
@@ -1183,6 +1218,12 @@ button.link {
   background: #ffffff;
   border: 4px solid #202124;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+/* The card clips its corners: the ring goes inside, clear of the selected stripe (D9). */
+.itinerary-head:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -6px;
 }
 
 .itinerary-head {
@@ -1317,7 +1358,7 @@ button.link {
 .leg-tap {
   display: block;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0;
   border: none;
   background: none;
@@ -1781,6 +1822,20 @@ footer {
 
 @media (prefers-reduced-motion: reduce) {
   .trip-banner.pulse {
+    animation: none;
+  }
+}
+
+/* Less motion (D11): chevrons snap, and the arrival and copy notes appear without fading; they
+   still go when their timers end. */
+@media (prefers-reduced-motion: reduce) {
+  .leg-chevron {
+    transition: none;
+  }
+
+  .arrived,
+  .arrived.paused,
+  .swipe-copied {
     animation: none;
   }
 }
@@ -2491,9 +2546,10 @@ footer {
   text-align: right;
 }
 
+/* Cancelled: struck through and "Cancelled" in red, never faded, so the line still reads (D9). */
 .station-departure.cancelled .station-departure-to,
 .station-departure.cancelled .chip-group {
-  opacity: 0.6;
+  opacity: 1;
 }
 
 .station-departure-when .late {
@@ -2598,7 +2654,7 @@ footer {
   flex: none;
   margin-top: 4px;
   min-width: 44px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2618,9 +2674,9 @@ footer {
 
 .settings-open {
   flex: none;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
   display: grid;
   place-items: center;
@@ -2724,6 +2780,11 @@ footer {
   cursor: pointer;
 }
 
+/* The ticket's notification switch: a full-width row under the dates (D7). */
+.ticket-push {
+  align-self: stretch;
+}
+
 .settings-toggle + .settings-toggle {
   border-top: 1px solid var(--border);
 }
@@ -2787,7 +2848,7 @@ footer {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -2841,6 +2902,15 @@ footer {
   cursor: pointer;
 }
 
+/* The ticket reminder's ×: a 44px square (D10). */
+.moved-note > button.note-close {
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px -8px 0;
+  display: grid;
+  place-items: center;
+}
+
 /* The bike ticket's reminder after its end: Yes, from today and Not now (components/TicketReminder.tsx). */
 .ticket-reminder-actions {
   display: flex;
@@ -2858,25 +2928,43 @@ footer {
   margin-top: 10px;
 }
 
+/* Valid from and Valid until (D7): a label over each field; two equal columns where the row is
+   344px or more, else one column. */
 .ticket-dates-range {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0;
-  font-size: 15px;
+  align-self: stretch;
+  container-type: inline-size;
 }
 
-.ticket-dates-range label {
-  display: inline-flex;
-  align-items: center;
+.ticket-dates-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
+@container (min-width: 344px) {
+  .ticket-dates-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.ticket-date {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ticket-date span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .ticket-dates-range input {
+  width: 100%;
+  box-sizing: border-box;
   min-height: 44px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -3152,7 +3240,7 @@ footer {
 
 /* Cancelled trains: Transitous in the route card, the BVG on Start and near the station. */
 .chip-group.cancelled .chip {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 .chip-cancelled,
@@ -3170,7 +3258,30 @@ footer {
   padding: 8px 10px 8px 26px;
   border-radius: 8px;
   background: rgb(234 179 8 / 0.15);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.leg-alerts li + li {
+  margin-top: 6px;
+}
+
+/* An opened train's warnings, named (D12). */
+.leg-details .leg-alerts-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* A collapsed train with warnings: "Notices" beside the chevron, on the notices' own tint (D12). */
+.leg-notices-hint {
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(234 179 8 / 0.15);
+  color: var(--fg);
   font-size: 13px;
+  font-weight: 600;
 }
 
 .start-blocked {
@@ -3311,6 +3422,7 @@ footer {
 
 .sync-form > label:not(.settings-toggle) {
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 /* 16px, or an iPhone zooms the page into the box. */
@@ -3318,7 +3430,7 @@ footer {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
@@ -3339,13 +3451,48 @@ footer {
 .sync-key-text {
   margin: 0;
   font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.04em;
-  word-break: break-all;
+  letter-spacing: 0.02em;
+  /* At the hyphens between groups first; inside a group only if one alone doesn't fit (D8). */
+  overflow-wrap: anywhere;
   user-select: all;
   -webkit-user-select: all;
 }
 
-/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). */
+/* A long email in the code's label wraps; nothing in the group pushes the sheet sideways (D8). */
+.sync-form > *,
+.sync-group > * {
+  min-width: 0;
+}
+
+.sync-group .move-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sync-copy-error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--error);
+}
+
+/* Delete my account, once asked: outlined in the error colour. */
+.pill.danger {
+  border-color: var(--error);
+  background: var(--bg);
+  color: var(--error);
+}
+
+/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). Information,
+   not a warning (D7). */
+.install-hint {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .install-hint p {
   margin: 0;
 }

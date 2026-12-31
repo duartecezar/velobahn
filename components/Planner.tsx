@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { placeAddress } from "@/lib/address";
 import { RIDE_MODE_KEY } from "@/lib/device-prefs";
 import { hereSide, movedNoticeShown, NEW_URL, setMovedNotice } from "@/lib/move-data";
-import { bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
+import { ApiRequestError, bikeRoute, compareWithoutBike, elevatorRoute, plan, reverseGeocode, trainStatus } from "@/lib/api-client";
 import { ticketOnRoute } from "@/lib/bike-ticket";
 import { keepDataIfWorth } from "@/lib/backup";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, OtherTrain, Place, PlanRequest } from "@/lib/contract";
 import { withTrainsTaken } from "@/lib/trip-trains";
+import { sameCard } from "@/lib/card-identity";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
@@ -65,6 +66,7 @@ import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { ReportSheet } from "./ReportSheet";
+import { onRadioKey, radioTabIndex } from "./radio";
 import { GPS_TEXT, SAVED_TEXT, withSyncCopy } from "@/lib/storage-text";
 import { TicketReminder } from "./TicketReminder";
 import { stationPlace, type StationTap } from "./station-card";
@@ -96,6 +98,18 @@ function withPlaceNames(itineraries: Itinerary[], from: Place, to: Place): Itine
     })),
   }));
 }
+
+/**
+ * What a search came to, said once by the one status under Find route (D11, v0.9.1): set by a
+ * search only, so a restored list, an opened card or a cobblestone option later says nothing.
+ * Errors and empty results are also shown there; progress and a count are only heard.
+ */
+export type Outcome = { kind: "searching" | "found" | "empty" | "error"; text: string };
+
+export const SEARCHING_TEXT = "Searching\u2026";
+export const OFFLINE_SEARCH_TEXT = "You\u2019re offline. Reconnect and tap Find route.";
+export const foundText = (n: number) => (n === 1 ? "1 route found." : `${n} routes found.`);
+export const emptyText = (bikeOnly: boolean) => (bikeOnly ? "No bike route found. Try Bike + train." : "No route found. Try another time.");
 
 type Status =
   | { kind: "idle" }
@@ -221,6 +235,12 @@ export function Planner() {
   const [firstProfile, setFirstProfile] = useState<Profile>("fastest");
   const [timeValue, setTimeValue] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const outcomeRef = useRef<HTMLParagraphElement>(null);
+  const fail = (text: string) => {
+    setStatus({ kind: "error", message: text });
+    setOutcome({ kind: "error", text });
+  };
   const [selected, setSelected] = useState(0);
   // The route card open with Start and its legs, if any: apart from the selected route, which
   // stays highlighted on the map when its card is closed. Cards start closed after a search.
@@ -290,7 +310,7 @@ export function Planner() {
   // The form can fill the screen on a phone; a message under it must not go unseen.
   useEffect(() => {
     if (status.kind === "error" || (status.kind === "done" && status.itineraries.length === 0)) {
-      resultsRef.current?.scrollIntoView({ block: "nearest" });
+      outcomeRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [status]);
 
@@ -383,7 +403,8 @@ export function Planner() {
     const shown = statusRef.current;
     const at = shown.kind === "done" ? shown.itineraries.indexOf(itinerary) : -1;
     if (moved === itinerary || shown.kind !== "done" || at === -1 || tripRef.current) return;
-    setStatus({ ...shown, itineraries: shown.itineraries.map((it, i) => (i === at ? moved : it)) });
+    // The same card (lib/card-identity.ts): its header, and the focus on it, stay.
+    setStatus({ ...shown, itineraries: shown.itineraries.map((it, i) => (i === at ? sameCard(it, moved) : it)) });
   }
 
   function changeRideMode(only: boolean) {
@@ -500,6 +521,7 @@ export function Planner() {
     cancelStart();
     abortRef.current?.abort();
     setStatus({ kind: "idle" });
+    setOutcome(null);
   }
 
   function changeTo(place: Place | null) {
@@ -532,7 +554,7 @@ export function Planner() {
     if (!from || !to) {
       // The button always answers: a silent grey button looks broken.
       const missing = to ? "start" : "destination";
-      setStatus({ kind: "error", message: `Choose a ${missing} first: tap a saved place, or pick an address from the list.` });
+      fail(`Choose a ${missing} first: tap a saved place, or pick an address from the list.`);
       return;
     }
     cancelStart();
@@ -540,6 +562,7 @@ export function Planner() {
     const controller = new AbortController();
     abortRef.current = controller;
     setStatus({ kind: "loading" });
+    setOutcome({ kind: "searching", text: SEARCHING_TEXT });
     let start = from;
     let end = to;
     try {
@@ -548,7 +571,7 @@ export function Planner() {
       if (isHere(end)) end = await locateHere();
     } catch (err) {
       if (controller.signal.aborted) return;
-      setStatus({ kind: "error", message: err instanceof LocationError ? err.message : "Couldn't find your location." });
+      fail(err instanceof LocationError ? err.message : "Couldn't find your location.");
       return;
     }
     if (controller.signal.aborted) return;
@@ -564,7 +587,7 @@ export function Planner() {
     if (timeMode !== "now") {
       const date = fromBerlinInput(timeValue);
       if (Number.isNaN(date.getTime())) {
-        setStatus({ kind: "error", message: "Please pick a valid date and time." });
+        fail("Please pick a valid date and time.");
         return;
       }
       req.time = date.toISOString();
@@ -580,9 +603,12 @@ export function Planner() {
       setSelected(bikeOnly ? 0 : cardOf(found, firstProfile));
       setOpenCard(null);
       setStatus({ kind: "done", itineraries: found, from: start, to: end });
+      setOutcome(found.length > 0 ? { kind: "found", text: foundText(found.length) } : { kind: "empty", text: emptyText(bikeOnly) });
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
-      setStatus({ kind: "error", message: (err as Error).message });
+      // No connection at all says so; the server's own and the input errors stay as they are.
+      const offline = err instanceof ApiRequestError && err.code === "network" && typeof navigator !== "undefined" && navigator.onLine === false;
+      fail(offline ? OFFLINE_SEARCH_TEXT : (err as Error).message);
       return;
     }
     // Then, for a bike leg with a lot of cobblestones or some rough ways, one more option round them; on any trouble, none.
@@ -899,12 +925,14 @@ export function Planner() {
               {[
                 { only: false, label: "Bike + train" },
                 { only: true, label: "Bike only" },
-              ].map((o) => (
+              ].map((o, i) => (
                 <button
                   key={o.label}
                   type="button"
                   role="radio"
                   aria-checked={bikeOnly === o.only}
+                  tabIndex={radioTabIndex(bikeOnly === o.only, i, true)}
+                  onKeyDown={onRadioKey}
                   className={bikeOnly === o.only ? "on" : undefined}
                   onClick={() => changeRideMode(o.only)}
                 >
@@ -918,11 +946,18 @@ export function Planner() {
             </button>
           </form>
 
-          <section ref={resultsRef} className="results" aria-live="polite">
-            {status.kind === "error" && <p className="error">{status.message}</p>}
-            {status.kind === "done" && itineraries.length === 0 && (
-              <p>{bikeOnly ? "No bike route found. Try Bike + train." : "No route found where every train or bus allows bikes. Try another time."}</p>
-            )}
+          {/* One status for what a search came to (D11): never the list itself. */}
+          <p
+            ref={outcomeRef}
+            role="status"
+            aria-atomic="true"
+            className={
+              outcome?.kind === "error" ? "search-outcome error" : outcome?.kind === "empty" ? "search-outcome" : "sr-only"
+            }
+          >
+            {outcome?.text ?? ""}
+          </p>
+          <section ref={resultsRef} className="results">
             {itineraries.length > 0 && (
               <>
                 <h2 className="sr-only">Routes</h2>
@@ -932,12 +967,14 @@ export function Planner() {
                       {SELECT_ROUTE_LABEL}
                     </span>
                     <div className="segmented" role="radiogroup" aria-labelledby="show-first-label">
-                      {PROFILES.map((p) => (
+                      {PROFILES.map((p, i) => (
                         <button
                           key={p.id}
                           type="button"
                           role="radio"
                           aria-checked={firstProfile === p.id}
+                          tabIndex={radioTabIndex(firstProfile === p.id, i, PROFILES.some((q) => q.id === firstProfile))}
+                          onKeyDown={onRadioKey}
                           className={firstProfile === p.id ? "on" : undefined}
                           onClick={() => changeFirstProfile(p.id)}
                         >
@@ -978,11 +1015,9 @@ export function Planner() {
                   bike ticket.
                 </p>
                 {syncOffered && (
-                  <p className="muted small">
-                    <button type="button" className="link" onClick={(e) => setReport({ from: "results", opener: e.currentTarget })}>
-                      Report a problem
-                    </button>
-                  </p>
+                  <button type="button" className="link report-link" onClick={(e) => setReport({ from: "results", opener: e.currentTarget })}>
+                    Report a problem
+                  </button>
                 )}
               </>
             )}

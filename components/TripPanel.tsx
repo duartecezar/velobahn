@@ -463,6 +463,7 @@ export function TripPanel({
     };
   }, [paused]);
   const instructionRef = useRef<HTMLDivElement>(null);
+  const cancelledRef = useRef<HTMLParagraphElement>(null);
   const firstMoreRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (noticeMore) firstMoreRef.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -472,7 +473,7 @@ export function TripPanel({
     const inside = active != null && noticeRef.current?.contains(active) === true;
     setNotice(null);
     setNoticeMore(false);
-    if (inside) instructionRef.current?.focus();
+    if (inside) (instructionRef.current ?? cancelledRef.current)?.focus();
   }
   const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices, startNotice.replacementBus)] : []));
   function showNotice(next: TrainNotices) {
@@ -876,7 +877,10 @@ export function TripPanel({
   // The train's platform, shown big while waiting and on the way to the station; nothing when unknown.
   let platform: Platform | null = null;
   // Waiting for a train: the part of it to board, to get off by the elevator (lib/boarding.ts).
+  // Only ever our own train's, in its own running instruction (review of v0.9.1, BUG-084).
   let boardAt: BoardAt | undefined;
+  // Ours cancelled with nothing instead: the red line and New route say it all; no instruction.
+  let instructionShown = true;
   // Another train than planned, under the waiting banner ("or S5 in 2 min · …").
   let orTrain = "";
   // Missed in the station: "You missed the S3 · next: S3 at 15:38".
@@ -965,7 +969,6 @@ export function TripPanel({
 
   if (moment.kind === "waiting") {
     const { leg: train } = moment;
-    boardAt = train.boardAt;
     const trains = offeredFor(train);
     const oursCancelled =
       (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) || trains.some((t) => t.cancelled && isOurTrain(train, t));
@@ -1006,12 +1009,23 @@ export function TripPanel({
       icon = <LineBadge line={train} />;
       big = `Check at ${shortStationName(train.from.name)}`;
       small = `Planned ${formatClock(train.scheduledStartTime ?? train.startTime)} · ${train.lineName ?? "train"}`;
-      boardAt = undefined;
       const earlier = gone ? null : earlierTrain(train, trains, now);
       if (earlier) orTrain = orTrainText(earlier, now);
       waitSay = { key: `wait:bus:${rideKey(trainKey(train), missedOn.get(trainKey(train)))}`, text: `Check at ${spokenStationName(train.from.name)}.` };
+    } else if (oursCancelled) {
+      // Ours cancelled and no train instead (BUG-084): never its countdown, platform, boarding
+      // advice or pulse. Warned in red (with New route), that is the whole banner; cancelled only
+      // on the departures board, waiting for the next one.
+      if (trainCancelled && trainKey(cancelledTrain!) === trainKey(train)) instructionShown = false;
+      else {
+        icon = <LineBadge line={train} />;
+        big = "Waiting for the next train";
+        small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
+        waitSay = { key: `cancelled:${trainKey(train)}`, text: `Your ${train.lineName ?? "train"} is cancelled. Waiting for the next train.` };
+      }
     } else {
       // Ours, late by the BVG: its live time and arrival.
+      boardAt = train.boardAt;
       const ours = trains.find((t) => isOurTrain(train, t));
       const startMs = ours && !gone ? Date.parse(ours.time) : moment.startMs;
       if (ours?.arrival && !gone) trainEndMs = Date.parse(ours.arrival);
@@ -1324,38 +1338,40 @@ export function TripPanel({
           className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}${short ? " short" : ""}`}
         >
           {warnCancelled && cancelledTrain && (
-            <p className="trip-cancelled">
+            <p className="trip-cancelled" ref={cancelledRef} tabIndex={-1}>
               {insteadOfCancelled
                 ? cancelledText(cancelledTrain, insteadOfCancelled)
                 : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
             </p>
           )}
-          <div className="trip-instruction" ref={instructionRef} tabIndex={-1}>
-            {typeof icon === "string" ? (
-              <span className="trip-arrow" aria-hidden="true">
-                {icon}
-              </span>
-            ) : (
-              icon
-            )}
-            <div>
-              <div className="trip-big">{big}</div>
-              {street && <div className="trip-street">{street}</div>}
-              {small && <div className="trip-small">{small}</div>}
-              {(platform || boardAt) && (
-                <div className="trip-platform">
-                  {platform && <PlatformBadge platform={platform} />}
-                  {boardAt && (
-                    <span className="board-at">
-                      {platform && " · "}
-                      {boardAtText(boardAt)}
-                    </span>
-                  )}
-                </div>
+          {instructionShown && (
+            <div className="trip-instruction" ref={instructionRef} tabIndex={-1}>
+              {typeof icon === "string" ? (
+                <span className="trip-arrow" aria-hidden="true">
+                  {icon}
+                </span>
+              ) : (
+                icon
               )}
-              {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
+              <div>
+                <div className="trip-big">{big}</div>
+                {street && <div className="trip-street">{street}</div>}
+                {small && <div className="trip-small">{small}</div>}
+                {(platform || boardAt) && (
+                  <div className="trip-platform">
+                    {platform && <PlatformBadge platform={platform} />}
+                    {boardAt && (
+                      <span className="board-at">
+                        {platform && " · "}
+                        {boardAtText(boardAt)}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {orTrain && <div className="trip-small trip-or">{orTrain}</div>}
+              </div>
             </div>
-          </div>
+          )}
           {thenStep && (
             <div className="trip-then" aria-label={thenStep.label}>
               <span aria-hidden="true">Then</span>
