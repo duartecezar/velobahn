@@ -3,6 +3,9 @@
 // different shades for some lines (S5 #eb7405 vs #F27822, S7 #816da6 vs
 // #7A6DAC), so S-Bahn and U-Bahn lines use this table, and every tram and bus
 // uses the one colour Google gives all of them.
+//
+// The lettering is ours, not Google's: black wherever white would read below 4.5:1 on the line's
+// colour (WCAG, design decision D9 of v0.9.1). The colours themselves, on badges and the map, stay.
 
 import type { Leg } from "./contract";
 
@@ -18,13 +21,13 @@ const WHITE = "#ffffff";
 
 const LINES: Record<string, LineStyle> = {
   S1: { bg: "#DA6DAB", fg: BLACK },
-  S15: { bg: "#DA6BA2", fg: WHITE },
-  S2: { bg: "#4C9046", fg: WHITE },
-  S25: { bg: "#4C9046", fg: WHITE },
-  S26: { bg: "#4C9046", fg: WHITE },
+  S15: { bg: "#DA6BA2", fg: BLACK },
+  S2: { bg: "#4C9046", fg: BLACK },
+  S25: { bg: "#4C9046", fg: BLACK },
+  S26: { bg: "#4C9046", fg: BLACK },
   S3: { bg: "#0066AD", fg: WHITE },
   S41: { bg: "#AF5A38", fg: WHITE },
-  S42: { bg: "#CC6319", fg: WHITE },
+  S42: { bg: "#CC6319", fg: BLACK },
   // ⚠️ S45 did not show up on Google Maps during the check; S46 and S47 share this colour.
   S45: { bg: "#C59555", fg: BLACK },
   S46: { bg: "#C59555", fg: BLACK },
@@ -36,12 +39,12 @@ const LINES: Record<string, LineStyle> = {
   S85: { bg: "#5AB344", fg: BLACK },
   S9: { bg: "#953050", fg: WHITE },
   U1: { bg: "#62AD2D", fg: BLACK },
-  U2: { bg: "#E94E0F", fg: WHITE },
-  U3: { bg: "#00A092", fg: WHITE },
+  U2: { bg: "#E94E0F", fg: BLACK },
+  U3: { bg: "#00A092", fg: BLACK },
   U4: { bg: "#F2CA00", fg: BLACK },
   U5: { bg: "#815238", fg: WHITE },
-  U6: { bg: "#846DAA", fg: WHITE },
-  U7: { bg: "#009BD9", fg: WHITE },
+  U6: { bg: "#846DAA", fg: BLACK },
+  U7: { bg: "#009BD9", fg: BLACK },
   U8: { bg: "#00599A", fg: WHITE },
   U9: { bg: "#F18700", fg: BLACK },
 };
@@ -53,11 +56,25 @@ const TRAM: LineStyle = { bg: "#E30613", fg: WHITE };
 const BUS: LineStyle = { bg: "#A5027D", fg: WHITE };
 const FALLBACK: LineStyle = { bg: "#5F6368", fg: WHITE };
 
-/** Black or white text, whichever reads better on the background. */
-function textOn(hex: string): string {
+/** A colour's relative luminance (WCAG 2, sRGB). */
+function luminance(hex: string): number {
   const n = Number.parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? BLACK : WHITE;
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast between two colours, from 1 to 21. */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Black or white text, whichever has the higher contrast on the background (D9). */
+function textOn(hex: string): string {
+  return contrast(hex, BLACK) >= contrast(hex, WHITE) ? BLACK : WHITE;
 }
 
 /** A leg's line, or a departure's ({ lineName, transitMode, color }). */
