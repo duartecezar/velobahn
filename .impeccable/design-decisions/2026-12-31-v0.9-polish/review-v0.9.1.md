@@ -36,3 +36,15 @@ Reviewed `edfdbea` locally with mocks in Chrome and WebKit at 430 × 932 and 375
 Push checks used browser and registration stand-ins. Chrome’s 200% check used page magnification. Physical iPhone, actual push delivery, the on-screen keyboard and VoiceOver remain unverified. Announcement checks used live-region changes.
 
 **approve after fixes · 4 blocking findings**
+
+## Recheck of v0.9.1 findings
+
+Rechecked `ea8c0e4` with local mocks in Chrome and WebKit at 430 × 932 and 375 × 667, in light and dark. All 17 targeted tests passed.
+
+1. **D1 · Fixed.** At S Westend I left OK untouched in both replacement cases. With no alternative, the only train instruction was “Your S42 at 10:02 is cancelled. Tap New route.” The New route button was available. With the simulated alternative, the banner showed the S41 badge, 10:07 and platform 3, with no inherited boarding advice. A cancellation reported only on the departures board showed “Waiting for the next train”.
+2. **D10 · Fixed.** On U Krumme Lanke → Humboldt University, I selected Most cycling and tabbed to Fastest. Enter opened the card and a second Enter closed it. The same header kept focus through the 08:13:00 → 08:13:24 elevator adjustment. Exactly one header had `aria-current="true"` throughout.
+3. **D10/D11 · Fixed.** The full 44px focused radio stayed inside the planner during arrow-key selection with normal and reduced motion. At 375px, scrolling stopped with Most cycling flush against the panel’s top edge.
+4. **D8 · Fixed.** At 430px all seven key groups fit on one line in the 372px column, measuring 369px in WebKit and 360px in Chrome. At 375px the key wrapped at a hyphen without horizontal scrolling.
+5. **D8 · Fixed.** After a delayed mock deletion failed, the enabled Cancel button regained lost focus. Focus deliberately moved to Show sync key stayed there. Retry and Cancel each cleared the old error. Cancel returned focus to Delete my account and the account stayed signed in.
+
+**approve**
