@@ -10,6 +10,7 @@
 // Whether the elevator mode changed the started route (P11) isn't counted: the ranking doesn't say.
 // This file is the part without network: the words, the names, and the server's check.
 
+import { containsCoordinate } from "./place-name";
 import type { Itinerary } from "./contract";
 import { PROFILES } from "./profiles";
 import { BIKE_TYPES, ELEVATOR_MODES, type Settings } from "./settings";
@@ -52,7 +53,7 @@ export interface StartCounts {
 export function isStationName(v: unknown): v is string {
   if (typeof v !== "string" || v.length === 0 || v.length > MAX_STATION_CHARS) return false;
   if (!/^[\p{L}\p{N} .,'’()/+&-]+$/u.test(v) || !/\p{L}/u.test(v)) return false;
-  if (/\d+[.,]\d{3,}/.test(v)) return false;
+  if (containsCoordinate(v)) return false;
   if (/\s\d{1,4}\s?[a-zA-Z]?$/.test(v)) return false;
   return true;
 }

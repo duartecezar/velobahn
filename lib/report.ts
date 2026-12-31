@@ -4,6 +4,7 @@
 // for 180 days and stores no IP. This file is the part without network: the words, the limits, the
 // search as it is attached, and the server's check of what arrives.
 
+import { containsCoordinate } from "./place-name";
 import type { Itinerary } from "./contract";
 
 export const REPORT_MAX_CHARS = 1000;
@@ -92,9 +93,8 @@ export function reportSearch(from: string, to: string, routes: Itinerary[]): Rep
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** Something like a coordinate ("52.5208", "13,28476"): never kept, even inside a name. */
-const COORDINATE = /\d+[.,]\d{3,}/;
 const name = (v: unknown, max = REPORT_MAX_NAME_CHARS): string | null =>
-  typeof v === "string" && v.length > 0 && v.length <= max && !COORDINATE.test(v) ? v : null;
+  typeof v === "string" && v.length > 0 && v.length <= max && !containsCoordinate(v) ? v : null;
 const isTime = (v: unknown): v is string => typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v));
 const MODE = /^[A-Z_]{2,24}$/;
 const PROFILE = /^[a-z]{1,12}$/;

@@ -48,6 +48,8 @@ and ran the tests ("revert" below).
 
 | BUG-086 | The report/count IP map grew without bound and equivalent IPv6 spellings received separate quotas. Canonical addresses now share a counter; at capacity new addresses are refused until the UTC day resets, without evicting existing counters. | v0.9.2 | BUG-086-bounded-ip-counters | — | — |
 
+| BUG-087 | Report attachment names and usage station names accepted rounded coordinates with fewer than three decimal places. Both now reject decimal coordinates with a shared predicate. | v0.9.2 | BUG-087-rounded-coordinate-names | — | — |
+
 ## Before v0.6.2: what guards each one
 
 | Id | Bug (version fixed, commit) | Test | Revert | Live | Device |
