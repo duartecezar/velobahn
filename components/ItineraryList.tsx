@@ -203,11 +203,15 @@ function TrainDetails({
     <div className="leg-details">
       {bikesUnknown && <p className="leg-note">Bikes may not be allowed: the timetable doesn&apos;t say this train takes them.</p>}
       {alerts.length > 0 && (
-        <ul className="leg-alerts" aria-label="Notices">
-          {alerts.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
+        <>
+          {/* Opened, the collapsed row's "Notices" hint becomes this heading (D12). */}
+          <h3 className="leg-alerts-title">Notices</h3>
+          <ul className="leg-alerts" aria-label="Notices">
+            {alerts.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </>
       )}
       <StopsOnTheWay leg={leg} replaced={replacementBus} />
       <h3>
@@ -285,6 +289,9 @@ function LegDetail({
   const transit = leg.mode === "TRANSIT";
   const boarding = replaced ? null : boardingPlatform(leg, bvg);
   const alighting = replaced ? null : legPlatform(leg, "to");
+  // Collapsed, a train with ordinary warnings says so beside the chevron (D12); a bus alone has
+  // D1's note instead. Only what is already known: nothing is asked for it.
+  const noticesHint = transit && !open && legNotices(leg.alerts, bvg?.notices).length > 0;
 
   return (
     <li className="leg">
@@ -315,6 +322,7 @@ function LegDetail({
                 {boardAtText(leg.boardAt)}
               </span>
             )}
+            {noticesHint && <span className="leg-notices-hint">Notices</span>}
             {transit && (
               <span className="leg-chevron" aria-hidden="true">
                 ›

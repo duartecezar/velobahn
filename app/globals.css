@@ -3258,7 +3258,30 @@ footer {
   padding: 8px 10px 8px 26px;
   border-radius: 8px;
   background: rgb(234 179 8 / 0.15);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.leg-alerts li + li {
+  margin-top: 6px;
+}
+
+/* An opened train's warnings, named (D12). */
+.leg-details .leg-alerts-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* A collapsed train with warnings: "Notices" beside the chevron, on the notices' own tint (D12). */
+.leg-notices-hint {
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(234 179 8 / 0.15);
+  color: var(--fg);
   font-size: 13px;
+  font-weight: 600;
 }
 
 .start-blocked {
