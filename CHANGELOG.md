@@ -7,7 +7,7 @@ What each version of Velobahn changed, newest first. Every version has a [releas
 Review of v0.6.2 through v0.9.1.
 
 - **Bounded report and count requests:** oversized streams are cancelled at the existing character limits (BUG-085).
-- **Bounded IP counters:** equivalent IP spellings share quotas; a full counter map refuses new addresses until the UTC reset without evicting used quotas (BUG-086).
+- **Bounded IP counters:** equivalent IP spellings share quotas; every IPv6 address in one /64 network shares one counter, so a changing private address gets no fresh quota; a full counter map refuses new addresses until the UTC reset without evicting used quotas (BUG-086).
 - **Names without rounded coordinates:** one shared check rejects decimal coordinates in report attachments and station counts (BUG-087).
 - **Trip speech priority:** asynchronous notices wait while cancellation or train alerts have the floor (BUG-088).
 - All four regressions fail with their fixes removed on a temporary copy. Existing regression tests remain unchanged.

@@ -43,13 +43,9 @@ and ran the tests ("revert" below).
 | BUG-082 | The trip found the rider on another S-Bahn line than planned; the map kept drawing the planned one (29/12). | v0.6.2 | BUG-082-map-train-taken | BVG | trip |
 | BUG-083 | Ticket date fields at 15px: an iPhone zooms the page into them (BUG-013 again, found by the audit). | v0.6.2 | BUG-083-field-font-size | — | iOS |
 | BUG-084 | Waiting for a cancelled train with no other train instead, the red banner still said "Train in 4 min" and "Board at the front"; with a train offered instead, that train got the planned one's boarding advice (found by the design review of v0.9.1, 31/12). Boarding advice now comes only from our own running train. | v0.9.1 | BUG-084-cancelled-train-instruction | BVG | trip |
-
 | BUG-085 | Report and count bodies were fully buffered before their size was checked, allowing oversized streams to consume memory. The reader now cancels as soon as the existing character limit is exceeded. | v0.9.2 | BUG-085-bounded-request-body | — | — |
-
-| BUG-086 | The report/count IP map grew without bound and equivalent IPv6 spellings received separate quotas. Canonical addresses now share a counter; at capacity new addresses are refused until the UTC day resets, without evicting existing counters. | v0.9.2 | BUG-086-bounded-ip-counters | — | — |
-
+| BUG-086 | The report/count IP map grew without bound and equivalent IPv6 spellings received separate quotas. Canonical addresses now share a counter, and every IPv6 address in one /64 network shares one, as a household behind one IPv4 router does; at capacity new addresses are refused until the UTC day resets, without evicting existing counters. | v0.9.2 | BUG-086-bounded-ip-counters | — | — |
 | BUG-087 | Report attachment names and usage station names accepted rounded coordinates with fewer than three decimal places. Both now reject decimal coordinates with a shared predicate. | v0.9.2 | BUG-087-rounded-coordinate-names | — | — |
-
 | BUG-088 | An asynchronous BVG notice called speech directly even while a cancellation or get-off instruction had priority. Notice speech now follows the current trip state and waits while train alerts have the floor. | v0.9.2 | BUG-088-notice-speech-priority | BVG | trip |
 
 ## Before v0.6.2: what guards each one

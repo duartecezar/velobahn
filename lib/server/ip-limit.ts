@@ -6,6 +6,14 @@ import { isIP } from "node:net";
 /** Memory ceiling, not an eviction policy: a full map cannot reset a used quota. */
 export const MAX_IP_COUNTERS = 10_000;
 
+/** The eight hextets of a canonical IPv6 address ("2001:db8::1"), "::" filled with zeros. */
+function expanded(host: string): string[] {
+  const [head, tail] = host.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail === undefined ? [] : tail ? tail.split(":") : [];
+  return [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
+}
+
 /** The phone's IP as Vercel passes it: the first in x-forwarded-for. */
 export function ipOf(request: Request): string {
   const raw = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "";
@@ -19,7 +27,10 @@ export function ipOf(request: Request): string {
       const a = parseInt(mapped[1], 16), b = parseInt(mapped[2], 16);
       return [a >> 8, a & 255, b >> 8, b & 255].join(".");
     }
-    return host;
+    // One counter per /64 network: a phone's private IPv6 address changes often, and one /64 holds
+    // more addresses than the map has room for. Its first four hextets, as a household behind one
+    // IPv4 router shares one.
+    return `${expanded(host).slice(0, 4).join(":")}::/64`;
   }
   return "unknown";
 }
