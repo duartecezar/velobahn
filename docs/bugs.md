@@ -42,6 +42,7 @@ and ran the tests ("revert" below).
 | BUG-081 | Card order: a card without a label first, Fastest third; "Fastest · Most cycling" while another route could carry Most cycling (29/12). Now Fastest, Least, Most, each on its own route. | v0.6.2 | BUG-081-card-order | Transitous (canary) | — |
 | BUG-082 | The trip found the rider on another S-Bahn line than planned; the map kept drawing the planned one (29/12). | v0.6.2 | BUG-082-map-train-taken | BVG | trip |
 | BUG-083 | Ticket date fields at 15px: an iPhone zooms the page into them (BUG-013 again, found by the audit). | v0.6.2 | BUG-083-field-font-size | — | iOS |
+| BUG-084 | Waiting for a cancelled train with no other train instead, the red banner still said "Train in 4 min" and "Board at the front"; with a train offered instead, that train got the planned one's boarding advice (found by the design review of v0.9.1, 31/12). Boarding advice now comes only from our own running train. | v0.9.1 | BUG-084-cancelled-train-instruction | BVG | trip |
 
 ## Before v0.6.2: what guards each one
 
