@@ -1717,6 +1717,24 @@ footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* D2: never below 10px above the map toggles (10 + 26 + 10 + 88 + 10 = 144px above the bar and
+     any question), nor taller than 60% of the screen; one scroll area for the rest. */
+  max-height: min(
+    60dvh,
+    calc(
+      100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--trip-bar-h, 106px) - var(--trip-question-space, 0px) -
+        144px
+    )
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  /* What the notice's pinned actions cover: text scrolled into view stops above them. */
+  scroll-padding-bottom: 60px;
+}
+
+.trip-banner > * {
+  flex-shrink: 0;
 }
 
 /* One colour per moment of the trip, so a change is noticed. White text on each
@@ -1984,10 +2002,14 @@ footer {
   color: #78350f;
 }
 
-/* The BVG's warning for a train (v0.7.0): its title, the summary, "More" and "OK". */
+/* The BVG's warning for a train (v0.7.0; v0.9.0, D2): its title, each summary, its detail after More,
+   when it was updated, then More or Less and OK, pinned to the notice's bottom on the same amber
+   (#78350f on #fef3c7, 8.15:1) in both themes. */
 .trip-notice {
   display: grid;
-  gap: 4px;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.35;
   font-weight: 500;
 }
 
@@ -1996,15 +2018,42 @@ footer {
   overflow-wrap: anywhere;
 }
 
+.trip-notice .trip-notice-title {
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.trip-notice-items {
+  display: grid;
+  gap: 8px;
+}
+
+.trip-notice-item {
+  display: grid;
+  gap: 4px;
+}
+
 .trip-notice .trip-notice-updated {
   font-size: 13px;
-  opacity: 0.8;
+  line-height: 1.35;
 }
 
 .trip-notice-actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin: 0 -10px -7px;
+  padding: 8px 10px 7px;
+  border-radius: 0 0 10px 10px;
+  background: #fef3c7;
+}
+
+/* Very little room (under 176px): the whole banner scrolls, its actions with it, never over the instruction. */
+.trip-banner.short .trip-notice-actions {
+  position: static;
 }
 
 .trip-notice-actions button {
@@ -2017,6 +2066,12 @@ footer {
   color: inherit;
   font: inherit;
   font-weight: 600;
+}
+
+/* The theme's focus colour is too faint on this fixed amber in the dark (2.28:1): the text's own. */
+.trip-notice-actions button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 
 /* Bottom bar: arrival / minutes / km, as in Apple Maps; End in red, as Google's Exit. */
