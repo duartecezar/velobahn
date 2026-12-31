@@ -35,7 +35,7 @@ const sbahn = (line: string, at: string, headsign: string): Leg => ({
   durationSec: 4 * 60,
   geometry: [WESTEND, HALENSEE],
   realTime: true,
-  boardAt: { part: "front" } as Leg["boardAt"],
+  boardAt: "front",
 });
 const S42 = sbahn("S42", "10:02", "Ringbahn S42");
 const S41 = sbahn("S41", "10:02", "Ringbahn S41");
