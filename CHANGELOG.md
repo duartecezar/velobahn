@@ -2,6 +2,15 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.8.0 (2026-12-31)
+
+"Report a problem", and usage counts that never say who you are. Both appear once the app's database is set up; until then nothing changes.
+
+- **Report a problem.** In Settings and under the routes. Say what went wrong; tick "Attach this search (from, to and the routes shown)" to send the search on the screen too, off each time. Under the box: "Stored in Frankfurt (EU) for 180 days, then deleted, with the app version. The search (from, to and the routes shown) is attached only if you tick the box. Not stored: your IP address or anything else about you. Please don't write your name or address." Never coordinates. At most 5 reports a day per phone's address and 100 a day in all.
+- **Usage counts, as daily totals only.** The server counts each route search, searches with no result and failed searches, after answering: Find route is as fast and asks the same as before. Nothing about the search itself is kept.
+- **"Send anonymous usage counts"**, a new switch in Settings, off unless you turn it on. With it on, each Start adds one to the route's profile, your bike type, your elevator setting and the stations where its trains are boarded and left. A station counted fewer than 5 times in a day is deleted the next night. No cookies, no identifiers, no addresses or coordinates, no IP address. Stored in Frankfurt (EU).
+- **To set up (owner):** in the Supabase project, run the migrations in `supabase/migrations/` in order: the three from v0.6 (`20261218090000_sync_blobs.sql`, `20261218150000_push_subscriptions.sql`, `20261218160000_push_daily_claim.sql`), then the new `20261231120000_reports_and_counts.sql`, which turns on pg_cron for the nightly clean-up. Reports are read in Supabase's table view.
+
 ## v0.7.1 (2026-12-31)
 
 The trip now tells you when a bus replaces your S-Bahn.
