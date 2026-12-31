@@ -4,7 +4,7 @@ import type { OtherTrain } from "@/lib/contract";
 import { dailyLimit } from "@/lib/daily-limit";
 import { OTHER_TRAIN_PRODUCTS, otherTrainsOf, type BvgJourney } from "@/lib/other-trains";
 import { USER_AGENT } from "@/lib/server/app";
-import { checkOf, findOurTrain, pickStop, type BvgDeparture, type BvgStop, type TrainCheck } from "@/lib/train-status";
+import { boardCheck, pickStop, type BvgDeparture, type BvgStop, type TrainCheck } from "@/lib/train-status";
 
 // The BVG's departure boards through v6.bvg.transport.rest, run by volunteers with no
 // guarantee (docs/decisions.md §10): any failure or delay means "unknown", and the app
@@ -100,8 +100,16 @@ async function stopId(q: Pick<TrainStatusQuery, "lat" | "lon" | "station" | "pro
 }
 
 const PRODUCTS = ["suburban", "subway", "tram", "bus", "ferry", "express", "regional"];
+/**
+ * The kinds of train whose board is asked with its buses too, for the buses that replace them
+ * during works (v0.7.1, lib/train-status.ts): the same request, a little more to download.
+ */
+const WITH_REPLACEMENT_BUS = new Set(["suburban"]);
 
-/** Whether our train runs, from which platform, and the BVG's warnings for it, by its station's departure board. */
+/**
+ * Whether our train runs, from which platform, the BVG's warnings for it, and whether a bus
+ * replaces it, by its station's departure board.
+ */
 export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "check"): Promise<TrainCheck> {
   const planned = Date.parse(q.time);
   const id = await stopId(q, purpose);
@@ -114,25 +122,28 @@ export async function trainStatus(q: TrainStatusQuery, purpose: BvgPurpose = "ch
   // Five minutes either side of the planned minute, only our kind of train.
   const when = new Date(planned - 5 * 60_000);
   when.setUTCSeconds(0, 0);
-  const key = `departures:${id}:${q.product}:${when.toISOString()}`;
+  const withBus = WITH_REPLACEMENT_BUS.has(q.product);
+  // "+bus": a board asked without the buses is never taken for one with them, nor the other way.
+  const key = `departures:${id}:${q.product}${withBus ? "+bus" : ""}:${when.toISOString()}`;
   let list = cached<BvgDeparture[]>(key);
   if (!list) {
     const params = new URLSearchParams({
       when: when.toISOString(),
       duration: "11",
       results: "100",
-      // The BVG's warnings for our train (lib/train-notices.ts): about 5% more to download, no
-      // call more. Both purposes ask the same, so they keep sharing the cache key.
+      // The BVG's warnings for our train (lib/train-notices.ts), and the hint that marks a
+      // replacement bus: about 5% more to download, no call more. Both purposes ask the same, so
+      // they keep sharing the cache key.
       remarks: "true",
       language: "en",
-      ...Object.fromEntries(PRODUCTS.map((p) => [p, String(p === q.product)])),
+      ...Object.fromEntries(PRODUCTS.map((p) => [p, String(p === q.product || (withBus && p === "bus"))])),
     });
     const body = (await bvg(`/stops/${encodeURIComponent(id)}/departures?${params}`, purpose)) as { departures?: unknown } | null;
     if (!Array.isArray(body?.departures)) return { status: "unknown" };
     list = body.departures as BvgDeparture[];
     keep(key, list, DEPARTURES_TTL_MS);
   }
-  const check = checkOf(findOurTrain(list, { line: q.line, plannedMs: planned, headsign: q.headsign }), { product: q.product, plannedMs: planned });
+  const check = boardCheck(list, { line: q.line, plannedMs: planned, headsign: q.headsign, product: q.product });
   if (purpose === "platform") keep(platformKey, check, PLATFORM_TTL_MS);
   return check;
 }

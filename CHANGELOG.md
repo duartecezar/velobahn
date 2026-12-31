@@ -2,6 +2,15 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.7.1 (2026-12-31)
+
+The trip now tells you when a bus replaces your S-Bahn.
+
+- **Replacement bus.** During works the BVG runs buses instead of the S-Bahn, under the line's name. The check the trip already makes, on Start and near each station where you board an S-Bahn, now also looks for those buses. When your train isn't on the board but its replacement bus is, around your minute, the trip screen says "Replacement bus instead of the S42. Bikes may not be allowed." in the same place as the BVG's notices; OK closes it. With spoken alerts on, the phone says "Replacement bus instead of the S42."
+- **Never taken for your train.** A replacement bus is never read as your train running, nor its stop as your platform.
+- **On the route card too.** When an opened card asks the BVG for a platform, a replacement bus is that leg's first notice.
+- **No extra requests.** The same request now asks for the S-Bahn and the buses together; Find route is unchanged.
+
 ## v0.7.0 (2026-12-30)
 
 The trip now tells you when the BVG posts a warning about your train.

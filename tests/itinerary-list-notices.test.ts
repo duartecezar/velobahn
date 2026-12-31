@@ -73,3 +73,36 @@ test("an opened card: the BVG's warnings for a train join that leg's Notices, on
     "S41: the train does not stop at S Westend towards Gesundbrunnen.",
   ]);
 });
+
+test("an opened card: a bus that replaces the train is the leg's first notice, from the same one question (v0.7.1)", async () => {
+  const asked: string[] = [];
+  const check: TrainCheck = { status: "unknown", replacementBus: true };
+  const host = componentHarness("ItineraryList", "ItineraryList", {
+    "./PlatformBadge": { PlatformBadge: "PlatformBadge" },
+    "@/lib/api-client": {
+      trainStatus: async (leg: Leg, purpose: string) => (asked.push(`${leg.lineName}:${purpose}`), check),
+      departures: async () => [],
+      askOtherTrains: async () => [],
+    },
+  });
+  const props = { itineraries: [card], selected: 0, open: 0, onOpen() {}, onStart() {}, onNewRoute() {}, onFocusLeg() {}, ticket: "none", avoid: [], elevators: "any", onOpenSettings() {} };
+  host.render(props);
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  const tree = host.render(props);
+  assert.deepEqual(asked, ["S41:platform"], "the card's one platform question, no other");
+  const find = (node: any, match: (n: any) => boolean): any => {
+    if (!node || typeof node !== "object") return null;
+    if (Array.isArray(node)) return node.map((n) => find(n, match)).find(Boolean);
+    if (match(node)) return node;
+    return find(node.props?.children, match);
+  };
+  const details = find(tree, (n) => n.props?.leg === s41 && n.props?.details)?.props.details;
+  assert.ok(details, "the train leg's details");
+  const textOf = (node: any): string =>
+    node == null || typeof node === "boolean" ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(textOf).join("|") : textOf(node.props?.children);
+  const notices = find(details.type(details.props), (n) => n.props?.["aria-label"] === "Notices");
+  assert.deepEqual(textOf(notices).split("|").filter(Boolean), [
+    "Replacement bus instead of the S41. Bikes may not be allowed.",
+    "Elevator to platform 2 out of service.",
+  ]);
+});

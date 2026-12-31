@@ -21,6 +21,12 @@ export interface TrainCheck {
   plannedPlatform?: string;
   /** The BVG's warnings for this train at this stop (lib/train-notices.ts), when there are any. */
   notices?: TrainNotice[];
+  /**
+   * Our train isn't on the board, but a replacement bus named like its line is, around its minute
+   * (v0.7.1): works close the track, and a bus runs instead. The status stays "unknown", with no
+   * platform: a bus is never taken for our train, whether it runs or from where.
+   */
+  replacementBus?: true;
 }
 
 /** The parts of a BVG departure (v6.bvg.transport.rest, /stops/:id/departures) read here. */
@@ -46,6 +52,13 @@ export interface BvgStop {
 
 /** Our planned departure and the BVG's must be this close to be the same train. */
 const SAME_TIME_MS = 90_000;
+/**
+ * A replacement bus this close to our planned minute stands in for our train: the buses keep
+ * their own timetable, every few minutes, and the board is asked five minutes either side.
+ */
+const REPLACEMENT_TIME_MS = 5 * 60_000;
+/** The BVG's hint code on a departure that is a "Train replacement bus". */
+const REPLACEMENT_HINT = "EV";
 /** Ask when the rider is this close to the boarding station, along the route. */
 export const CHECK_NEAR_M = 500;
 /** A train that left this long ago by the timetable isn't worth asking about any more. */
@@ -112,17 +125,19 @@ export function pickStop(stops: BvgStop[], station: string, product: string): st
 }
 
 /**
- * Our train among the BVG's departures: the same line, planned within 90 seconds of ours, and
- * going our way. With no direction to compare, a single match will do; when two trains of the
- * line leave at once (both directions), only the one going our way counts. None found is null:
- * then the BVG can't tell us anything.
+ * Our train among the BVG's departures: the same line, our kind of train, planned within 90
+ * seconds of ours, and going our way. With no direction to compare, a single match will do; when
+ * two trains of the line leave at once (both directions), only the one going our way counts. None
+ * found is null: then the BVG can't tell us anything. Given our product, a departure of another
+ * kind never counts: an S-Bahn's board also lists the buses that replace it, under its line's name.
  */
 export function findOurTrain(
   departures: BvgDeparture[],
-  ours: { line: string; plannedMs: number; headsign?: string },
+  ours: { line: string; plannedMs: number; headsign?: string; product?: string },
 ): BvgDeparture | null {
   const candidates = departures.filter((d) => {
     const planned = Date.parse(d.plannedWhen ?? "");
+    if (ours.product && d.line?.product && d.line.product !== ours.product) return false;
     return d.line?.name && lineKey(d.line.name) === lineKey(ours.line) && Math.abs(planned - ours.plannedMs) <= SAME_TIME_MS;
   });
   if (!ours.headsign) return candidates.length === 1 ? candidates[0] : null;
@@ -144,6 +159,36 @@ export function checkOf(ours: BvgDeparture | null, about?: { product: string; pl
     ...(platform?.was ? { plannedPlatform: platform.was } : {}),
     ...(notices.length > 0 ? { notices } : {}),
   };
+}
+
+/**
+ * Whether a replacement bus runs for our line around our minute: a bus named like the line,
+ * carrying the BVG's "Train replacement bus" hint (code EV), planned within five minutes of our
+ * train. Either way: the works close the track in both directions, and a ring line's buses name
+ * a station where its trains name the ring.
+ */
+export function replacementBusOf(departures: BvgDeparture[], ours: { line: string; plannedMs: number }): boolean {
+  return departures.some((d) => {
+    const planned = Date.parse(d.plannedWhen ?? "");
+    return (
+      d.line?.product === "bus" &&
+      !!d.line.name &&
+      lineKey(d.line.name) === lineKey(ours.line) &&
+      Math.abs(planned - ours.plannedMs) <= REPLACEMENT_TIME_MS &&
+      Array.isArray(d.remarks) &&
+      (d.remarks as { type?: unknown; code?: unknown }[]).some((r) => r?.type === "hint" && r.code === REPLACEMENT_HINT)
+    );
+  });
+}
+
+/**
+ * What the board says about our train: our train itself when it is there (checkOf); else, when
+ * a bus replaces it, that and nothing more; else "unknown", as when the BVG can't say.
+ */
+export function boardCheck(departures: BvgDeparture[], ours: { line: string; plannedMs: number; headsign?: string; product: string }): TrainCheck {
+  const train = findOurTrain(departures, ours);
+  if (train) return checkOf(train, { product: ours.product, plannedMs: ours.plannedMs });
+  return replacementBusOf(departures, ours) ? { status: "unknown", replacementBus: true } : { status: "unknown" };
 }
 
 /** One train of a trip, as asked about: its line and planned departure. */

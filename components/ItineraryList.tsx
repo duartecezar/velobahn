@@ -10,7 +10,7 @@ import { lineStyle } from "@/lib/line-colors";
 import { boardAtText, boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
 import { otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
-import { legNotices, type TrainNotice } from "@/lib/train-notices";
+import { legNotices, replacementText, type TrainNotice } from "@/lib/train-notices";
 import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
@@ -178,19 +178,22 @@ function TrainDetails({
   bikesUnknown,
   avoid,
   notices,
+  replacementBus,
 }: {
   leg: Leg;
   state: DeparturesState | undefined;
   others: OtherTrain[] | undefined;
   /** The BVG's warnings for this train, from the platform asked when the card was opened. */
   notices?: TrainNotice[];
+  /** From the same answer: a bus replaces this train (lib/train-status.ts). */
+  replacementBus?: boolean;
   /** From the search without the bike condition: the timetable doesn't say this train takes bikes. */
   bikesUnknown: boolean;
   avoid: readonly TrainType[];
 }) {
   const otherShown = otherTrainsShown(offeredTrains(leg, others ?? [], avoid), Date.now(), leg.lineName);
   const departures = state?.kind === "done" ? state.list.filter((d) => !isAvoided(avoid, d.mode)) : [];
-  const alerts = legNotices(leg.alerts, notices);
+  const alerts = legNotices(replacementBus ? [replacementText(leg), ...(leg.alerts ?? [])] : leg.alerts, notices);
   return (
     <div className="leg-details">
       {bikesUnknown && <p className="leg-note">Bikes may not be allowed: the timetable doesn&apos;t say this train takes them.</p>}
@@ -436,15 +439,15 @@ export function ItineraryList({
   useEffect(() => setOpenLegs(new Set()), [itinerary]);
 
   // An opened card: the platforms Transitous lacks, from the BVG, one call per such train at
-  // most every two minutes; the same answer brings the BVG's warnings for those trains, shown
-  // under the leg's Notices. No space is kept for them; each badge appears when it arrives.
+  // most every two minutes; the same answer brings the BVG's warnings for those trains, and
+  // whether a bus replaces one, shown under the leg's Notices. No space is kept for them; each badge appears when it arrives.
   const [filled, setFilled] = useState<ReadonlyMap<string, TrainCheck>>(new Map());
   useEffect(() => {
     if (!itinerary) return;
     let current = true;
     for (const leg of legsToFill(itinerary.legs)) {
       void fillPlatform(leg).then((check) => {
-        if (current && (check.platform || check.notices)) setFilled((map) => new Map(map).set(fillKey(leg), check));
+        if (current && (check.platform || check.notices || check.replacementBus)) setFilled((map) => new Map(map).set(fillKey(leg), check));
       });
     }
     return () => {
@@ -585,6 +588,7 @@ export function ItineraryList({
                           state={fetched.get(`${leg.from.stopId}:${leg.lineName}:${leg.startTime}`)}
                           others={others.get(otherTrainsKey(leg))}
                           notices={filled.get(fillKey(leg))?.notices}
+                          replacementBus={filled.get(fillKey(leg))?.replacementBus === true}
                         />
                       ) : undefined
                     }

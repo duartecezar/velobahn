@@ -124,3 +124,46 @@ test("a new route without that train: its notice goes with it", async (t) => {
   await screen.settle();
   assert.doesNotMatch(screen.text(), /Notice for the S41/);
 });
+
+// v0.7.1: the bus that replaces the train, in the same place, one at a time.
+const BUS_SAID = "Replacement bus instead of the S41.";
+
+test("near the boarding station, a replacement bus: the banner says so and that bikes may not be allowed; the phone says the short line", async (t) => {
+  const screen = setup(t, { check: { status: "unknown", replacementBus: true } });
+  await screen.fix(START);
+  assert.equal(screen.trainChecks.length, 1, "the trip's own check, no call more");
+  const text = screen.text();
+  assert.match(text, /Replacement bus instead of the S41\./);
+  assert.match(text, /Bikes may not be allowed\./);
+  assert.doesNotMatch(text, /Notice for/);
+  assert.doesNotMatch(text, /cancelled/i, "a replacement bus is not a cancellation");
+  assert.deepEqual(screen.spoken.map((s) => s.text).filter((s) => s.startsWith("Replacement")), [BUS_SAID]);
+  await assert.rejects(() => screen.click("More"), /No button: More/);
+  await screen.click("OK");
+  assert.doesNotMatch(screen.text(), /Replacement bus/);
+});
+
+test("a replacement bus from Start: shown at once, said once, not again by the trip's check", async (t) => {
+  const screen = tripScreen(t, {
+    itinerary: route(S41),
+    destination: { ...station("Mauerpark", MAUERPARK), id: "end", kind: "address" },
+    startMs: clock("08:00"),
+    settings: DEFAULT_SETTINGS,
+    trainStatus: () => Promise.resolve({ status: "unknown", replacementBus: true }),
+    startNotice: { leg: S41, notices: [], replacementBus: true },
+  });
+  await screen.settle();
+  assert.match(screen.text(), /Replacement bus instead of the S41\./);
+  assert.equal(screen.spoken.filter((s) => s.text === BUS_SAID).length, 1);
+  await screen.click("OK");
+  await screen.fix(START);
+  assert.doesNotMatch(screen.text(), /Replacement bus/);
+  assert.equal(screen.spoken.filter((s) => s.text === BUS_SAID).length, 1);
+});
+
+test("a replacement bus with spoken alerts off: the banner, and nothing said", async (t) => {
+  const quiet = setup(t, { check: { status: "unknown", replacementBus: true }, settings: { ...DEFAULT_SETTINGS, spokenAlerts: false } });
+  await quiet.fix(START);
+  assert.match(quiet.text(), /Replacement bus instead of the S41\./);
+  assert.ok(quiet.spoken.every((s) => !s.text.startsWith("Replacement")));
+});

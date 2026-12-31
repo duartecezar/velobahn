@@ -14,7 +14,7 @@ import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
 import { fromBerlinInput, shortStationName, toLocalInputValue } from "@/lib/format";
-import { type TrainNotices } from "@/lib/train-notices";
+import { noticesOfCheck, type TrainNotices } from "@/lib/train-notices";
 import { checkable } from "@/lib/train-status";
 import { plannedArrivalMs, type TripClock } from "@/lib/trip-pause";
 import { DEFAULT_SETTINGS, loadSettings, speedMps, speedText, spokenAlertsOn, stampSettings, storeSettings, type Settings } from "@/lib/settings";
@@ -647,7 +647,7 @@ export function Planner() {
           setStartCheck({ kind: "cancelled", leg: firstTrain });
           return;
         }
-        if (train.notices) notice = { leg: firstTrain, notices: train.notices };
+        notice = noticesOfCheck(firstTrain, train);
         // The same board gives the platform, which Transitous lacks at many S-Bahn stations.
         const boarded = withBoardingPlatform(firstTrain, train);
         if (boarded !== firstTrain) {

@@ -91,7 +91,16 @@ import {
   type Track,
   tripMoment,
 } from "@/lib/trip";
-import { noticeSpoken, noticesKey, noticeTitle, updatedText, type TrainNotices } from "@/lib/train-notices";
+import {
+  bannerSpoken,
+  noticesKey,
+  noticesOfCheck,
+  noticeTitle,
+  REPLACEMENT_BIKES,
+  replacementTitle,
+  updatedText,
+  type TrainNotices,
+} from "@/lib/train-notices";
 import { ModeSign, trainName } from "./ItineraryList";
 import { ManeuverGlyph } from "./ManeuverGlyph";
 import { PlatformBadge } from "./PlatformBadge";
@@ -409,26 +418,28 @@ export function TripPanel({
       if (endedRef.current) return;
       if (check.status === "cancelled") setCancelledTrain(due);
       if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
-      if (check.notices) showNotice({ leg: due, notices: check.notices });
+      const banner = noticesOfCheck(due, check);
+      if (banner) showNotice(banner);
     });
   }, [track, progress, now, paused]);
 
-  // The BVG's warnings for a train (lib/train-notices.ts), from the checks above and the one at
-  // Start: one train's at a time, the next train's replacing them, the same ones never twice.
+  // The BVG's warnings for a train (lib/train-notices.ts), or the bus that replaces it, from the
+  // checks above and the one at Start: one train's at a time, the next train's replacing them,
+  // the same ones never twice.
   const [notice, setNotice] = useState<TrainNotices | null>(startNotice ?? null);
   const [noticeMore, setNoticeMore] = useState(false);
-  const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices)] : []));
+  const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices, startNotice.replacementBus)] : []));
   function showNotice(next: TrainNotices) {
-    const key = noticesKey(trainKey(next.leg), next.notices);
+    const key = noticesKey(trainKey(next.leg), next.notices, next.replacementBus);
     if (noticesShownRef.current.has(key)) return;
     noticesShownRef.current.add(key);
     setNotice(next);
     setNoticeMore(false);
-    if (spokenAlertsOn(settings) && !pausedRef.current && document.visibilityState === "visible") speak(noticeSpoken(next.leg));
+    if (spokenAlertsOn(settings) && !pausedRef.current && document.visibilityState === "visible") speak(bannerSpoken(next));
   }
   useEffect(() => {
     // The tap on Start lets the phone speak (lib/speech.ts).
-    if (startNotice && spokenAlertsOn(settings) && document.visibilityState === "visible") speak(noticeSpoken(startNotice.leg));
+    if (startNotice && spokenAlertsOn(settings) && document.visibilityState === "visible") speak(bannerSpoken(startNotice));
   }, []);
   // Until OK, or until the rider has got off that train; gone with a new route without it.
   const noticeLeg = notice ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(notice.leg)) : -1;
@@ -1277,7 +1288,14 @@ export function TripPanel({
             ))}
           {noticeNow && (
             <div className="trip-note warn trip-notice" role="status">
-              <b>{noticeTitle(noticeNow.leg)}</b>
+              {noticeNow.replacementBus ? (
+                <>
+                  <b>{replacementTitle(noticeNow.leg)}</b>
+                  <p>{REPLACEMENT_BIKES}</p>
+                </>
+              ) : (
+                <b>{noticeTitle(noticeNow.leg)}</b>
+              )}
               {noticeNow.notices.map((n) => (
                 <div key={n.id ?? n.summary}>
                   <p>{n.summary}</p>

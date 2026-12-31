@@ -1,10 +1,12 @@
 // The BVG's notices about the rider's train (v0.7.0): the "warning" remarks its departure board
 // gives for our departure, asked by the checks the trip already makes (lib/train-status.ts), never
-// by a call of their own. Hints ("Bicycle conveyance" on nearly every train, "Train replacement
-// bus") and status remarks are left out: they come with nearly every departure and say little.
+// by a call of their own. Hints ("Bicycle conveyance" on nearly every train) and status remarks
+// are left out: they come with nearly every departure and say little. The "Train replacement bus"
+// hint is read apart (v0.7.1, lib/train-status.ts), as a banner of its own in the same place.
 // The operator's text is shown as written, never spoken: in English, it can still hold German.
 import type { Leg } from "./contract";
 import { shortStationName } from "./format";
+import type { TrainCheck } from "./train-status";
 
 /** One notice for our train at our stop. */
 export interface TrainNotice {
@@ -22,6 +24,14 @@ export interface TrainNotice {
 export interface TrainNotices {
   leg: Leg;
   notices: TrainNotice[];
+  /** A bus replaces the train (v0.7.1, lib/train-status.ts): the banner says that instead. */
+  replacementBus?: true;
+}
+
+/** What a check gives the trip banner: the train's notices, or the bus that replaces it; else null. */
+export function noticesOfCheck(leg: Leg, check: TrainCheck): TrainNotices | null {
+  if (check.replacementBus) return { leg, notices: [], replacementBus: true };
+  return check.notices && check.notices.length > 0 ? { leg, notices: check.notices } : null;
 }
 
 /** A remark on a BVG departure (v6.bvg.transport.rest, remarks=true), the parts read here. */
@@ -121,6 +131,24 @@ export function noticeSpoken(leg: Leg): string {
   return `Notice for the ${leg.lineName ?? "train"}. Details on the screen.`;
 }
 
+/** "Replacement bus instead of the S42.": the banner's title, and what the phone says. */
+export function replacementTitle(leg: Leg): string {
+  return `Replacement bus instead of the ${leg.lineName ?? "train"}.`;
+}
+
+/** Under the title: the replacement bus may not take bikes (on 9 Jan 2027, Transitous said it doesn't). */
+export const REPLACEMENT_BIKES = "Bikes may not be allowed.";
+
+/** "Replacement bus instead of the S42. Bikes may not be allowed.": the whole notice, as on a route card. */
+export function replacementText(leg: Leg): string {
+  return `${replacementTitle(leg)} ${REPLACEMENT_BIKES}`;
+}
+
+/** What the phone says for the banner: never the operator's words. */
+export function bannerSpoken(banner: TrainNotices): string {
+  return banner.replacementBus ? replacementTitle(banner.leg) : noticeSpoken(banner.leg);
+}
+
 const dayMonth = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", day: "numeric", month: "short" });
 
 /** "Updated 1 Dec", in Berlin; null without a date. */
@@ -129,9 +157,9 @@ export function updatedText(notice: TrainNotice): string | null {
   return Number.isFinite(ms) ? `Updated ${dayMonth.format(ms)}` : null;
 }
 
-/** A train's notices as one key: the same notices for the same train are shown once. */
-export function noticesKey(trainKeyOf: string, notices: TrainNotice[]): string {
-  return `${trainKeyOf}|${notices.map((n) => n.id ?? sameWords(n.summary)).join(",")}`;
+/** A train's notices as one key: the same notices (or bus) for the same train are shown once. */
+export function noticesKey(trainKeyOf: string, notices: TrainNotice[], replacementBus?: boolean): string {
+  return `${trainKeyOf}|${replacementBus ? "bus" : notices.map((n) => n.id ?? sameWords(n.summary)).join(",")}`;
 }
 
 /** The leg's notices, Transitous' alerts first, then the BVG's texts not already among them. */
