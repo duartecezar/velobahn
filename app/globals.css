@@ -690,18 +690,95 @@ button.link:disabled {
   resize: vertical;
 }
 
-/* "Report a problem" (v0.8.0): the box to attach the search. */
+/* "Report a problem" (v0.8.0; v0.9.0, D4 and D5): the text, its help and count, the box to attach the
+   search with what it adds, what is kept, then any error, then Send; 12px apart (.sheet-body). */
+.report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-field textarea {
+  width: 100%;
+  min-height: 132px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.report-help {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.report-help span:last-child {
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .report-attach {
   min-height: 44px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  padding-top: 11px;
+  cursor: pointer;
 }
 
 .report-attach input {
   width: 22px;
   height: 22px;
   flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.report-attach > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.report-attach-label {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.report-attach-what {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.report-privacy {
+  color: var(--muted);
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.report-error {
+  color: var(--error);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.report-sent {
+  font-size: 15px;
+  line-height: 1.4;
 }
 
 .icon-grid {
@@ -2585,6 +2662,19 @@ footer {
   width: 22px;
   height: 22px;
   accent-color: var(--accent);
+}
+
+/* Usage counts (D6): three paragraphs, 8px apart, under the switch. */
+.usage-text {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.usage-text p {
+  margin: 0;
 }
 
 /* Spoken alerts: Test beside what is said when. */

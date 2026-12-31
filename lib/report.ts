@@ -14,14 +14,29 @@ export const REPORT_MAX_NAME_CHARS = 80;
 /** A report's body, its search included, as the server takes it. */
 export const REPORT_MAX_BODY_CHARS = 24_000;
 
+// The words (v0.9.0, D4 and D5): what the report keeps, under the box in both cases; the help under
+// the text; what attaching adds, read from the attachment itself.
 export const REPORT_PRIVACY =
-  "Stored in Frankfurt (EU) for 180 days, then deleted, with the app version. The search (from, to and the routes shown) is attached only if you tick the box. Not stored: your IP address or anything else about you. Please don't write your name or address.";
-export const REPORT_ATTACH_LABEL = "Attach this search (from, to and the routes shown)";
+  "Stored in Frankfurt (EU) for 180 days, then deleted. We keep your report and the app version. We don’t store your IP address with the report.";
+export const REPORT_HELP = "Leave out your name and address.";
+export const REPORT_ATTACH_LABEL = "Attach this search";
+export const REPORT_SENDING = "Sending…";
 export const REPORT_SENT = "Thanks. Your report was sent.";
 export const REPORT_ERRORS = {
   limited: "Too many reports today. Try again tomorrow.",
   failed: "Couldn't send the report. Check your connection and try again.",
+  offline: "You’re offline. Reconnect and tap Send.",
 } as const;
+
+/** "1000 / 1000": the characters used, as the field counts them. */
+export const reportCount = (text: string) => `${text.length} / ${REPORT_MAX_CHARS}`;
+/** "S Westend → Mauerpark": the two names the attachment carries. */
+export const reportPlaces = (search: ReportSearch) => `${search.from} → ${search.to}`;
+/** What the attachment holds besides the names: its own number of routes (at most 8, not all shown). */
+export function reportIncludes(search: ReportSearch): string {
+  const n = search.routes.length;
+  return `Includes these place names and ${n === 1 ? "1 route" : `${n} routes`} with times and leg details.`;
+}
 
 /** One leg as the card shows it: how, which line, from and to which names, how long. */
 export interface ReportLeg {

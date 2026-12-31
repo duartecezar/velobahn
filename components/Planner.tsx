@@ -65,6 +65,7 @@ import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { ReportSheet } from "./ReportSheet";
+import { GPS_TEXT, SAVED_TEXT, withSyncCopy } from "@/lib/storage-text";
 import { TicketReminder } from "./TicketReminder";
 import { stationPlace, type StationTap } from "./station-card";
 import { StationSheet } from "./StationSheet";
@@ -242,8 +243,10 @@ export function Planner() {
   // The bike, its speed and the train types to leave out (lib/settings.ts); as before until changed.
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // "Report a problem" (v0.8.0): offered only where the app has its database, as sync.
-  const [reportOpen, setReportOpen] = useState(false);
+  // "Report a problem" (v0.8.0): offered only where the app has its database, as sync. Where it was
+  // opened from (D5): from Settings, Settings stays open behind it; focus goes back there on closing.
+  const [reportFrom, setReportFrom] = useState<"settings" | "results" | null>(null);
+  const settingsGearRef = useRef<HTMLButtonElement>(null);
   /** Where Settings opens: at My bike ticket from its notification. */
   const [settingsFocus, setSettingsFocus] = useState<OpenTarget | null>(null);
   /** On the old address, once its data is copied: where the app lives now, until closed (lib/move-data.ts). */
@@ -838,7 +841,7 @@ export function Planner() {
               <button type="button" className="history-open" onClick={() => setHistoryOpen(true)}>
                 History
               </button>
-              <button type="button" className="history-open settings-open" aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+              <button ref={settingsGearRef} type="button" className="history-open settings-open" aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
                 {GEAR_ICON}
               </button>
             </div>
@@ -967,12 +970,7 @@ export function Planner() {
                     </button>
                   </p>
                 )}
-                <p className="muted small">
-                  Start follows you on the map with GPS. Your location is sent only to find a route from where you
-                  are (when you search, or when you leave the route). When a ride has a lot of cobblestones, its start and end
-                  also go to BRouter, to find a way round them. The way each trip took is kept only on this device, in History,
-                  and never sent anywhere.
-                </p>
+                <p className="muted small">{withSyncCopy(GPS_TEXT, syncOffered)}</p>
                 <p className="muted small">
                   Times assume {speedText(settings.speedKmh)} on {settings.bike === "ebike" ? "an e-bike" : "a normal bike"} (see Settings): they
                   are estimates based on an average speed. Bikes are carried only if there is room; prams and wheelchairs go first. You need a
@@ -980,7 +978,7 @@ export function Planner() {
                 </p>
                 {syncOffered && (
                   <p className="muted small">
-                    <button type="button" className="link" onClick={() => setReportOpen(true)}>
+                    <button type="button" className="link" onClick={() => setReportFrom("results")}>
                       Report a problem
                     </button>
                   </p>
@@ -991,7 +989,7 @@ export function Planner() {
 
           {allSaved(saved).length > 0 && (
             <section className="saved muted small">
-              Saved places stay only in this browser.{" "}
+              {withSyncCopy(SAVED_TEXT, syncOffered)}{" "}
               <button type="button" className="link" onClick={() => setSheet({ kind: "all" })}>
                 Manage
               </button>
@@ -1042,10 +1040,11 @@ export function Planner() {
             .
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
-          {reportOpen && (
+          {reportFrom && (
             <ReportSheet
               search={status.kind === "done" && status.itineraries.length > 0 ? reportSearch(status.from.name, status.to.name, status.itineraries) : null}
-              onClose={() => setReportOpen(false)}
+              onClose={() => setReportFrom(null)}
+              returnFocus={() => (reportFrom === "settings" ? settingsGearRef.current : findRouteRef.current)}
             />
           )}
           {historyOpen && <HistorySheet settings={settings} onChange={changeSettings} onClose={() => setHistoryOpen(false)} />}
@@ -1059,11 +1058,7 @@ export function Planner() {
                 setSettingsFocus(null);
                 if (movedInRef.current) window.location.reload();
               }}
-              onReport={() => {
-                setSettingsOpen(false);
-                setSettingsFocus(null);
-                setReportOpen(true);
-              }}
+              onReport={() => setReportFrom("settings")}
               onCopied={() => {
                 setMovedNotice(localStorage, "copied");
                 setMovedNote(true);

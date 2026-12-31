@@ -164,3 +164,13 @@ test("History: the reminder saves the same backup, and × hides it for 30 days",
   w.host.button("Close").onClick();
   assert.deepEqual(w.changed, [{ ...DEFAULT_SETTINGS, backupReminderClosedAt: "2026-12-17" }]);
 });
+
+test("D3: with sync on (syncing or paused too), Backup says what sync keeps and what a backup adds, never 'only on this phone'", (t) => {
+  phone(t, {});
+  const text = view("BackupSettings", DEFAULT_SETTINGS, "shared", { syncOn: true }).text();
+  assert.match(text, /Sync sends a locked copy of your trips, saved places and settings to the server\. Save a backup for a separate copy you can restore\./);
+  assert.doesNotMatch(text, /only on this phone|only in this browser|never sent/);
+  assert.match(text, /Save a backup/);
+  assert.match(text, /Restore from a backup/);
+  assert.match(view("BackupSettings", DEFAULT_SETTINGS, "shared", { syncOn: false }).text(), /live only on this phone/, "sync off: the local warning stays");
+});

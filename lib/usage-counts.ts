@@ -15,8 +15,15 @@ import { PROFILES } from "./profiles";
 import { BIKE_TYPES, ELEVATOR_MODES, type Settings } from "./settings";
 
 export const USAGE_SWITCH_LABEL = "Send anonymous usage counts";
-export const USAGE_TEXT =
-  "Velobahn counts how it's used, never who uses it: each day, totals such as the number of searches, routes started, the profile, bike type and elevator setting chosen, and the stations of started routes (a station is kept only when counted at least 5 times that day). No cookies, no identifiers, no addresses or coordinates, no IP address. The totals are stored in Frankfurt (EU).";
+/**
+ * What the switch changes, in three paragraphs (v0.9.0, D6): what turning it on adds, what is counted
+ * even with it off, and how the totals are kept. The first two describe the switch.
+ */
+export const USAGE_TEXTS = [
+  "With this on, tapping Start sends the route profile, bike type, elevator setting and stations where the route says to get on and off.",
+  "Even with this off, Velobahn counts searches, including failed searches and those with no results.",
+  "We store daily totals in Frankfurt (EU) without identifiers, IP addresses, street addresses or coordinates. We use no cookies. We delete station totals below five the next night.",
+] as const;
 
 /** At most this many station names per Start, each this long at most. */
 export const MAX_STATIONS = 6;

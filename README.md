@@ -73,7 +73,7 @@ In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, 
 
 **Report a problem and usage counts (optional)**
 - "Report a problem" sends what went wrong, the app version and, only if you tick the box, the search on the screen (the names and routes shown, never coordinates). Kept in Frankfurt (EU) for 180 days, without your IP address.
-- "Send anonymous usage counts" (off unless you turn it on), in the app's words: Velobahn counts how it's used, never who uses it: each day, totals such as the number of searches, routes started, the profile, bike type and elevator setting chosen, and the stations of started routes (a station is kept only when counted at least 5 times that day). No cookies, no identifiers, no addresses or coordinates, no IP address. The totals are stored in Frankfurt (EU).
+- "Send anonymous usage counts" (off unless you turn it on), in the app's words: With this on, tapping Start sends the route profile, bike type, elevator setting and stations where the route says to get on and off. Even with this off, Velobahn counts searches, including failed searches and those with no results. We store daily totals in Frankfurt (EU) without identifiers, IP addresses, street addresses or coordinates. We use no cookies. We delete station totals below five the next night.
 - The server always counts searches, searches with no result and failed searches, as daily totals only. Both need the app's database: without it, neither is offered.
 
 **Installable**

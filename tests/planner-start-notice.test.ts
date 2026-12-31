@@ -132,3 +132,48 @@ test("'Report a problem' isn't under the routes without the app's database (v0.8
 test("'Report a problem' is under the routes with the app's database (v0.8.0)", (t) => {
   assert.match(shownText(setup(t, { status: "running" }, { offered: true })), /Report a problem/);
 });
+
+test("D5: Report from Settings opens over Settings, which stays; closing it leaves Settings; the focus fallback is the gear", (t) => {
+  const h = setup(t, { status: "running" }, { offered: true });
+  h.host.find("TripPanel").onEnd();
+  h.host.render({});
+  const gear = { focus() {} };
+  h.host.button("Settings").ref.current = gear;
+  h.host.button("Settings").onClick();
+  h.host.render({});
+  h.host.find("SettingsSheet").onReport();
+  h.host.render({});
+  assert.ok(h.host.find("SettingsSheet"), "Settings stays open, behind");
+  const report = h.host.find("ReportSheet");
+  assert.ok(report);
+  assert.equal(report.returnFocus(), gear);
+  report.onClose();
+  h.host.render({});
+  assert.ok(!h.host.find("ReportSheet"));
+  assert.ok(h.host.find("SettingsSheet"), "closing Report closes only Report");
+});
+
+test("D5: Report from under the routes: its focus fallback is Find route", (t) => {
+  const h = setup(t, { status: "running" }, { offered: true });
+  h.host.find("TripPanel").onEnd();
+  h.host.render({});
+  const findRoute = { focus() {} };
+  h.host.button("Find route").ref.current = findRoute;
+  h.host.button("Report a problem").onClick();
+  h.host.render({});
+  assert.ok(!h.host.find("SettingsSheet"));
+  assert.equal(h.host.find("ReportSheet").returnFocus(), findRoute);
+});
+
+test("D3: under the routes, the GPS note says where things are kept; the sync sentence only where sync is offered", (t) => {
+  const GPS =
+    "Start follows you on the map with GPS. We use your location to find a route from where you are or to reroute you. To avoid cobblestones, we send the start and end of that bike leg to BRouter. History saves the path you rode on this device.";
+  const local = shownText(setup(t, { status: "running" }, { offered: false }));
+  assert.ok(local.includes(GPS));
+  assert.doesNotMatch(local, /sync|never sent anywhere|only on this device/);
+});
+
+test("D3: where sync is offered, the GPS note adds the locked copy on the server", (t) => {
+  const text = shownText(setup(t, { status: "running" }, { offered: true }));
+  assert.match(text, /History saves the path you rode on this device\. With sync on, Velobahn also saves a locked copy on the server\./);
+});

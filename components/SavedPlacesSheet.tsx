@@ -30,6 +30,8 @@ import {
   type SavedSlot,
 } from "@/lib/saved-places";
 import { AddressInput } from "./AddressInput";
+import { syncOffered } from "@/lib/sync-auth";
+import { SAVED_TEXT, withSyncCopy } from "@/lib/storage-text";
 
 /** Emoji draw in the device's own style, so these look like iPhone icons on an iPhone. The smiley button opens the rest. */
 const SUGGESTED_ICONS = ["⭐", "❤️", "🏠", "💼", "☕", "🛒", "🍽️", "🏢", "🏫", "🏋️", "🌳", "🚲", "🧽", "🛠️", "🏥"];
@@ -310,7 +312,7 @@ function AllPlaces({
           Import list
         </button>
       </div>
-      <p className="muted small">Saved only in this browser.</p>
+      <p className="muted small">{withSyncCopy(SAVED_TEXT, syncOffered)}</p>
     </div>
   );
 }

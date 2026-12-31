@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import type { Itinerary, Leg } from "../lib/contract";
-import { readReport, REPORT_ATTACH_LABEL, REPORT_PRIVACY, reportSearch, type ReportBody } from "../lib/report";
+import { readReport, REPORT_ATTACH_LABEL, REPORT_ERRORS, REPORT_HELP, REPORT_PRIVACY, REPORT_SENT, reportCount, reportIncludes, reportPlaces, reportSearch, type ReportBody } from "../lib/report";
 
 const { reportRoutes, REPORTS_PER_DAY, REPORTS_PER_IP } = await import("../lib/server/report");
 
@@ -124,12 +124,31 @@ test("POST /api/report: the app's day full is 429; a bad body is 400 and nothing
   assert.equal(s.kept.length, 0);
 });
 
-test("the words: under the box and on the box, as decided", () => {
-  assert.equal(
-    REPORT_PRIVACY,
-    "Stored in Frankfurt (EU) for 180 days, then deleted, with the app version. The search (from, to and the routes shown) is attached only if you tick the box. Not stored: your IP address or anything else about you. Please don't write your name or address.",
-  );
-  assert.equal(REPORT_ATTACH_LABEL, "Attach this search (from, to and the routes shown)");
+test("the words: what is kept, the help, the box and what it adds, as decided (D4, D5)", () => {
+  assert.equal(REPORT_PRIVACY, "Stored in Frankfurt (EU) for 180 days, then deleted. We keep your report and the app version. We don’t store your IP address with the report.");
+  assert.equal(REPORT_HELP, "Leave out your name and address.");
+  assert.equal(REPORT_ATTACH_LABEL, "Attach this search");
+  assert.equal(REPORT_SENT, "Thanks. Your report was sent.");
+  assert.deepEqual(REPORT_ERRORS, {
+    limited: "Too many reports today. Try again tomorrow.",
+    failed: "Couldn't send the report. Check your connection and try again.",
+    offline: "You’re offline. Reconnect and tap Send.",
+  });
+  assert.doesNotMatch(REPORT_PRIVACY, /anything else about you/, "no promise about free text");
+  assert.equal(reportCount(""), "0 / 1000");
+  assert.equal(reportCount("x".repeat(1000)), "1000 / 1000");
+  const one = { from: "S Westend", to: "Mauerpark", routes: [{ profiles: [], startTime: "", endTime: "", legs: [] }] };
+  assert.equal(reportPlaces(one), "S Westend → Mauerpark");
+  assert.equal(reportIncludes(one), "Includes these place names and 1 route with times and leg details.");
+});
+
+test("D4: what attaching adds is read from the attachment: nine routes shown, eight attached, \"8 routes\"", () => {
+  const leg = { mode: "BIKE" as const, from: { name: "S Westend", lat: 52.51814, lon: 13.28476 }, to: { name: "Mauerpark", lat: 52.5433, lon: 13.4026 }, startTime: "2027-01-12T07:00:00Z", endTime: "2027-01-12T07:30:00Z", durationSec: 1800, realTime: false, geometry: [] as [number, number][] };
+  const nine = Array.from({ length: 9 }, () => ({ startTime: leg.startTime, endTime: leg.endTime, durationSec: 1800, transfers: 0, legs: [leg] }));
+  const search = reportSearch("S Westend", "Mauerpark", nine);
+  assert.equal(search.routes.length, 8);
+  assert.equal(reportIncludes(search), "Includes these place names and 8 routes with times and leg details.");
+  assert.equal(reportPlaces(search), "S Westend → Mauerpark");
 });
 
 test("the migration: reports deleted after 180 days and small station counts pruned every night; the earlier migrations untouched", () => {

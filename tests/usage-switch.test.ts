@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import type { Itinerary, Leg } from "../lib/contract";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import { sendsStartCounts, sendStartCounts } from "../lib/usage-client";
-import { USAGE_SWITCH_LABEL, USAGE_TEXT } from "../lib/usage-counts";
+import { USAGE_SWITCH_LABEL, USAGE_TEXTS } from "../lib/usage-counts";
 import { componentHarness } from "./component-harness";
 
 const westend = { name: "S Westend", lat: 52.51814, lon: 13.28476 };
@@ -43,6 +43,28 @@ test("switched on: one beacon at Start with names from the lists and the station
   assert.equal(sent[0].url, "/api/count");
   assert.deepEqual(JSON.parse(sent[0].body), { profile: "fastest", bike: "normal", elevators: "any", stations: ["S Westend", "S+U Gesundbrunnen"] });
   assert.doesNotMatch(sent[0].body, /52\.|13\.|lat|lon/);
+});
+
+test("D6: a failed send never stops the trip: the beacon throwing, the request refused, a route that can't be read", async (t) => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      sendBeacon: () => {
+        throw new Error("beacon refused");
+      },
+    },
+  });
+  t.after(() => (old ? Object.defineProperty(globalThis, "navigator", old) : Reflect.deleteProperty(globalThis, "navigator")));
+  const fetched = t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("offline");
+  });
+  assert.doesNotThrow(() => sendStartCounts(route, ON, true));
+  assert.doesNotThrow(() => sendStartCounts({ ...route, legs: null } as unknown as Itinerary, ON, true));
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { sendBeacon: () => false } });
+  assert.doesNotThrow(() => sendStartCounts(route, ON, true));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fetched.mock.callCount(), 1, "the fallback request was tried once, and its failure swallowed");
 });
 
 function settingsSheet(offered: boolean, settings: Settings = DEFAULT_SETTINGS) {
@@ -84,10 +106,15 @@ test("Settings: the switch and its words only where the app has its database; of
   assert.ok(!without.text.includes("Report a problem"));
   const s = settingsSheet(true);
   assert.ok(s.text.includes(USAGE_SWITCH_LABEL));
-  assert.ok(s.text.includes(USAGE_TEXT));
+  for (const text of USAGE_TEXTS) assert.ok(s.text.includes(text));
   const label = s.find((n) => n.props?.className === "settings-toggle" && JSON.stringify(n.props.children).includes(USAGE_SWITCH_LABEL));
   const input = (label.props.children as any[]).find((c: any) => c?.type === "input");
   assert.equal(input.props.checked, false);
+  // D6: the switch is described by what it adds and by what is counted anyway, in that order.
+  const ids = String(input.props["aria-describedby"]).split(" ");
+  assert.deepEqual(ids.map((id) => s.find((n) => n.props?.id === id)?.props.children), [USAGE_TEXTS[0], USAGE_TEXTS[1]]);
+  const third = s.find((n) => n.type === "p" && n.props?.children === USAGE_TEXTS[2]);
+  assert.ok(third && !third.props.id, "the storage paragraph doesn't describe the switch");
   input.props.onChange({ target: { checked: true } });
   assert.equal(s.changes.at(-1)?.usageCounts, true);
   s.host.button("Report a problem").onClick();
