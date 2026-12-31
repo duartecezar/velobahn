@@ -89,11 +89,11 @@ test("review 6: the Home Screen hint suggests sync only where the app offers it"
     walk(tree);
     return out.join(" ");
   };
+  // D7 (v0.9.1) rewords the hint; sync is still mentioned only where it is offered.
   const local = hint(false);
-  assert.match(local, /The Home Screen app keeps its own data, apart from Safari\. Save a backup and restore it there\./);
-  assert.doesNotMatch(local, /Turn on sync/);
-  assert.match(local, /Add Velobahn to your Home Screen: tap Share, then Add to Home Screen\./, "the rest unchanged");
-  assert.match(hint(true), /Turn on sync, or save a backup and restore it there\./);
+  assert.match(local, /Tap Share, then Add to Home Screen\. The Home Screen app keeps its data separate from Safari\. Save a backup here and restore it there\./);
+  assert.doesNotMatch(local, /sync/i);
+  assert.match(hint(true), /Save a backup here and restore it there\. You can also use sync\./);
 });
 
 test("review 8: the storage notes share one 13px/1.4 muted style", () => {

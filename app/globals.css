@@ -347,6 +347,8 @@ header p {
   background: var(--bg);
   color: var(--fg);
   overflow-y: auto;
+  /* What scrolls to the top stops under the 52px sticky header, with 8px to spare (D7). */
+  scroll-padding-block-start: 60px;
 }
 
 .sheet::backdrop {
@@ -2778,6 +2780,11 @@ footer {
   cursor: pointer;
 }
 
+/* The ticket's notification switch: a full-width row under the dates (D7). */
+.ticket-push {
+  align-self: stretch;
+}
+
 .settings-toggle + .settings-toggle {
   border-top: 1px solid var(--border);
 }
@@ -2921,22 +2928,40 @@ footer {
   margin-top: 10px;
 }
 
+/* Valid from and Valid until (D7): a label over each field; two equal columns where the row is
+   344px or more, else one column. */
 .ticket-dates-range {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0;
-  font-size: 15px;
+  align-self: stretch;
+  container-type: inline-size;
 }
 
-.ticket-dates-range label {
-  display: inline-flex;
-  align-items: center;
+.ticket-dates-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
+@container (min-width: 344px) {
+  .ticket-dates-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.ticket-date {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ticket-date span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .ticket-dates-range input {
+  width: 100%;
+  box-sizing: border-box;
   min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--muted);
@@ -3408,7 +3433,17 @@ footer {
   -webkit-user-select: all;
 }
 
-/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). */
+/* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). Information,
+   not a warning (D7). */
+.install-hint {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .install-hint p {
   margin: 0;
 }

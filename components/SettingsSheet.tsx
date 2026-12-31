@@ -84,8 +84,13 @@ export function SettingsSheet({
   const fallback = DEFAULT_SPEED_KMH[settings.bike];
   // An iPhone in the browser: how to add the app, and that it keeps its own data (v0.6).
   const [installHint] = useState(() => installHintShown(phoneNow()));
+  // Opened at My bike ticket (its notification): the heading takes focus, clear of the sticky header
+  // (the sheet's scroll padding), in one jump; the next Tab is the checked ticket (D7).
   useEffect(() => {
-    if (focus === "ticket") document.getElementById("settings-ticket")?.scrollIntoView({ block: "start" });
+    if (focus !== "ticket") return;
+    const heading = document.getElementById("settings-ticket");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [focus]);
   return (
     <Sheet label="Settings" onClose={onClose}>
@@ -196,7 +201,9 @@ export function SettingsSheet({
         </section>
 
         <section className="settings-group" aria-labelledby="settings-ticket">
-          <h3 id="settings-ticket">My bike ticket</h3>
+          <h3 id="settings-ticket" tabIndex={-1}>
+            My bike ticket
+          </h3>
           <div className="segmented" role="radiogroup" aria-labelledby="settings-ticket">
             {BIKE_TICKETS.map((t, i) => (
               <button
@@ -264,13 +271,9 @@ export function SettingsSheet({
         )}
 
         {installHint && (
-          <div className="settings-note install-hint" role="note">
-            <p>Add Velobahn to your Home Screen: tap Share, then Add to Home Screen.</p>
-            <p>
-              {offered
-                ? "The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there."
-                : "The Home Screen app keeps its own data, apart from Safari. Save a backup and restore it there."}
-            </p>
+          <div className="install-hint" role="note">
+            <p>{INSTALL_STEPS_TEXT}</p>
+            <p>{offered ? `${INSTALL_DATA_TEXT} ${INSTALL_SYNC_TEXT}` : INSTALL_DATA_TEXT}</p>
           </div>
         )}
         <SyncSettings />
@@ -287,6 +290,11 @@ export function SettingsSheet({
   );
 }
 
+/** The iPhone's install hint (v0.6; D7 of v0.9.1): information, not a warning. */
+export const INSTALL_STEPS_TEXT = "Tap Share, then Add to Home Screen.";
+export const INSTALL_DATA_TEXT = "The Home Screen app keeps its data separate from Safari. Save a backup here and restore it there.";
+export const INSTALL_SYNC_TEXT = "You can also use sync.";
+
 /**
  * The bike ticket's dates (owner, 2026-12-03), optional: the monthly one doesn't renew by itself.
  * From today to a month on unless changed, to match the printed ticket; Berlin dates (lib/bike-ticket.ts).
@@ -297,14 +305,19 @@ function TicketDates({ settings, onChange }: { settings: Settings; onChange: (ne
   const change = (dates: { from?: string; to?: string }) => onChange(withTicketDates(settings, dates, Date.now()));
   return (
     <div className="ticket-dates">
-      <p className="ticket-dates-range">
-        <label>
-          Valid from <input type="date" value={settings.ticketFrom ?? ""} onChange={(e) => change({ from: e.target.value })} />
-        </label>{" "}
-        <label>
-          to <input type="date" value={settings.ticketTo ?? ""} min={settings.ticketFrom} onChange={(e) => change({ to: e.target.value })} />
-        </label>
-      </p>
+      {/* Both optional; side by side where the row has room, else one over the other (D7). */}
+      <div className="ticket-dates-range">
+        <div className="ticket-dates-fields">
+          <label className="ticket-date">
+            <span>Valid from</span>
+            <input type="date" value={settings.ticketFrom ?? ""} onChange={(e) => change({ from: e.target.value })} />
+          </label>
+          <label className="ticket-date">
+            <span>Valid until</span>
+            <input type="date" value={settings.ticketTo ?? ""} min={settings.ticketFrom} onChange={(e) => change({ to: e.target.value })} />
+          </label>
+        </div>
+      </div>
       {(status.kind === "valid" || status.kind === "ending") && <p className="muted small">{validUntilText(status.to, now)}</p>}
       {settings.ticketTo && (
         <button type="button" className="pill" onClick={() => addReminderToCalendar(settings.ticketTo!)}>
