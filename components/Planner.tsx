@@ -10,6 +10,7 @@ import { keepDataIfWorth } from "@/lib/backup";
 import { elevatorLegs, viaElevators } from "@/lib/elevator-legs";
 import type { ElevatorOut, Itinerary, LatLon, OtherTrain, Place, PlanRequest } from "@/lib/contract";
 import { withTrainsTaken } from "@/lib/trip-trains";
+import { sameCard } from "@/lib/card-identity";
 import { insertAfter, legToAvoid, withFewerCobbles } from "@/lib/fewer-cobbles";
 import { elevatorsOut, rankInMode, stairsStations } from "@/lib/elevator-mode";
 import { cardOf, loadFirstProfile, PROFILES, SELECT_ROUTE_LABEL, storeFirstProfile, type Profile } from "@/lib/profiles";
@@ -402,7 +403,8 @@ export function Planner() {
     const shown = statusRef.current;
     const at = shown.kind === "done" ? shown.itineraries.indexOf(itinerary) : -1;
     if (moved === itinerary || shown.kind !== "done" || at === -1 || tripRef.current) return;
-    setStatus({ ...shown, itineraries: shown.itineraries.map((it, i) => (i === at ? moved : it)) });
+    // The same card (lib/card-identity.ts): its header, and the focus on it, stay.
+    setStatus({ ...shown, itineraries: shown.itineraries.map((it, i) => (i === at ? sameCard(it, moved) : it)) });
   }
 
   function changeRideMode(only: boolean) {

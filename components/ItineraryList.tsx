@@ -20,6 +20,7 @@ import { ticketNote, VBB_BIKE_TICKETS_URL } from "@/lib/bike-ticket";
 import { isAvoided, type BikeTicket, type ElevatorMode, type TrainType } from "@/lib/settings";
 import { elevatorLines } from "@/lib/elevator-mode";
 import { offeredTrains } from "@/lib/trip-trains";
+import { cardId } from "@/lib/card-identity";
 
 interface Props {
   itineraries: Itinerary[];
@@ -541,7 +542,7 @@ export function ItineraryList({
         // The opened card's trains a bus replaces, from the answers it already has (D1): none asked for this.
         const replaced = isOpen ? it.legs.flatMap((leg, j) => (leg.mode === "TRANSIT" && filled.get(fillKey(leg))?.replacementBus ? [{ leg, j }] : [])) : [];
         const card = (
-          <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
+          <li key={cardId(it)} className={isSelected ? "itinerary selected" : "itinerary"}>
             <button
               type="button"
               className="itinerary-head"
