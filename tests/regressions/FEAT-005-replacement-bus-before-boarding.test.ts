@@ -230,6 +230,19 @@ test("FEAT-005: a new route without the S42 forgets the bus", async (t) => {
   assert.match(banner(screen).text, /Train in/);
 });
 
+test("FEAT-005: a new route without the S42 clears it: a later route with the same S42 again isn't 'Check at' from that memory", async (t) => {
+  const check = await recorded(t, "S42", "S Halensee");
+  const screen = trip(t, check);
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  assert.match(banner(screen).text, /Check at S Westend/);
+  screen.route(route({ ...S41, startTime: iso("10:07"), endTime: iso("10:11") }));
+  await screen.fix(WESTEND, 10, 0);
+  screen.route(route(S42));
+  await screen.fix(WESTEND, 10, 0);
+  assert.doesNotMatch(banner(screen).text, /Check at/, "forgotten with the route that left it out");
+});
+
 test("FEAT-005: the trip's own check finding the S42 running after all supersedes the bus from Start", async (t) => {
   const check = await recorded(t, "S42", "S Halensee");
   const screen = tripScreen(t, {
