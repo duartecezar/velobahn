@@ -54,7 +54,8 @@ export function SyncSettings() {
 function SyncGroup() {
   const sync = appSync();
   const status = useSyncExternalStore(sync?.subscribe ?? noSync, sync?.status ?? (() => OFF), () => OFF);
-  // Turned on here: the status that replaces the form takes focus, once.
+  // Turned on here: the status that replaces the form takes focus, once. Set before the request,
+  // as the client may switch to "syncing" (and this group to the status) before it answers.
   const turnedOn = useRef(false);
   const takeFocus = () => {
     const was = turnedOn.current;
@@ -64,13 +65,13 @@ function SyncGroup() {
   return (
     <section className="settings-group sync-group" aria-labelledby="settings-sync">
       <h3 id="settings-sync">Account &amp; sync</h3>
-      {status.kind === "off" ? <TurnOn onTurnedOn={() => (turnedOn.current = true)} /> : <SignedIn status={status} takeFocus={takeFocus} />}
+      {status.kind === "off" ? <TurnOn onTurningOn={(trying) => (turnedOn.current = trying)} /> : <SignedIn status={status} takeFocus={takeFocus} />}
       <p className="muted small">{PRIVACY_TEXT}</p>
     </section>
   );
 }
 
-export function TurnOn({ onTurnedOn }: { onTurnedOn?: () => void } = {}) {
+export function TurnOn({ onTurningOn }: { onTurningOn?: (trying: boolean) => void } = {}) {
   const sync = appSync()!;
   const [step, setStep] = useState<Step>({ kind: "off" });
   const [email, setEmail] = useState("");
@@ -142,18 +143,23 @@ export function TurnOn({ onTurnedOn }: { onTurnedOn?: () => void } = {}) {
   async function turnOnNew(e: FormEvent, key: string) {
     e.preventDefault();
     if (!saved) return;
+    onTurningOn?.(true);
     const on = await work(WORKING_TEXT.on, () => sync.turnOnNew(key));
-    if (!on.ok) setNote({ text: PAUSED_TEXT[on.error] });
-    else onTurnedOn?.();
+    if (!on.ok) {
+      onTurningOn?.(false);
+      setNote({ text: PAUSED_TEXT[on.error] });
+    }
   }
 
   async function turnOnExisting(e: FormEvent) {
     e.preventDefault();
+    onTurningOn?.(true);
     const on = await work(WORKING_TEXT.on, () => sync.turnOnExisting(typedKey));
     if (!on.ok) {
+      onTurningOn?.(false);
       aim("sync-key-enter");
       setNote({ text: on.error === "wrong-key" ? WRONG_KEY_TEXT : PAUSED_TEXT[on.error], invalid: on.error === "wrong-key" });
-    } else onTurnedOn?.();
+    }
   }
 
   async function cancel() {

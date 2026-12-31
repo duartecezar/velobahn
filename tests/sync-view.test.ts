@@ -453,3 +453,25 @@ test("D8: the key breaks at its hyphens, nothing pushes the sheet sideways, acti
   assert.match(rule(".sync-copy-error"), /font-size: 14px; color: var\(--error\);/);
   assert.match(rule(".pill.danger"), /border-color: var\(--error\); background: var\(--bg\); color: var\(--error\);/);
 });
+
+test("D8: turning on tells the group before the client answers (it may switch to the status first), and takes it back on failure", async (t) => {
+  page(t);
+  const told: boolean[] = [];
+  let finish: (v: unknown) => void = () => {};
+  const { client } = stand({ verifyCode: async () => ({ ok: true, next: "enter-key" }), turnOnExisting: () => new Promise((r) => (finish = r)) });
+  const host = view("TurnOn", client);
+  host.render({ onTurningOn: (trying: boolean) => told.push(trying) });
+  host.button("Turn on sync").onClick();
+  let tree = host.render({ onTurningOn: (trying: boolean) => told.push(trying) });
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({ onTurningOn: (trying: boolean) => told.push(trying) });
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({ onTurningOn: (trying: boolean) => told.push(trying) });
+  all(tree, "input")[1].onChange({ target: { value: "WRONG" } });
+  tree = host.render({ onTurningOn: (trying: boolean) => told.push(trying) });
+  void all(tree, "form")[0].onSubmit(submit);
+  assert.deepEqual(told, [true], "before the answer");
+  finish({ ok: false, error: "wrong-key" });
+  await settle();
+  assert.deepEqual(told, [true, false]);
+});
