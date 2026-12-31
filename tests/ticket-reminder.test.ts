@@ -31,7 +31,7 @@ test("nothing without dates, nor while the ticket has more than 3 days left", ()
 test("3 days before the end: the date it ends, and a close button", () => {
   const r = reminder(ticket, berlin("2026-12-30T09:00:00"));
   assert.equal(r.text(), "Your bike ticket ends on Sat 2 Jan×");
-  r.host.button("Close").onClick();
+  r.host.button("Close ticket reminder").onClick();
   assert.equal(r.render(), null);
 });
 
@@ -43,7 +43,7 @@ test("after the end: bought a new one, from today; not now, no ticket", () => {
   r.host.button("Not now").onClick();
   assert.deepEqual(r.changed.pop(), { ...DEFAULT_SETTINGS, ticket: "none" });
   // Closed: nothing changes, and it goes away.
-  r.host.button("Close").onClick();
+  r.host.button("Close ticket reminder").onClick();
   assert.equal(r.changed.length, 0);
   assert.equal(r.render(), null);
 });

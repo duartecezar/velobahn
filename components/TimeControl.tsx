@@ -1,5 +1,7 @@
 "use client";
 
+import { onRadioKey, radioTabIndex } from "./radio";
+
 export type TimeMode = "now" | "depart" | "arrive";
 
 interface Props {
@@ -19,14 +21,18 @@ const OPTIONS: { mode: TimeMode; label: string }[] = [
 export function TimeControl({ mode, value, onModeChange, onValueChange }: Props) {
   return (
     <fieldset className="time">
-      <legend className="sr-only">When</legend>
-      <div className="segmented" role="radiogroup">
-        {OPTIONS.map((o) => (
+      <legend id="time-when" className="sr-only">
+        When
+      </legend>
+      <div className="segmented" role="radiogroup" aria-labelledby="time-when">
+        {OPTIONS.map((o, i) => (
           <button
             key={o.mode}
             type="button"
             role="radio"
             aria-checked={mode === o.mode}
+            tabIndex={radioTabIndex(mode === o.mode, i, true)}
+            onKeyDown={onRadioKey}
             className={mode === o.mode ? "on" : undefined}
             onClick={() => onModeChange(o.mode)}
           >

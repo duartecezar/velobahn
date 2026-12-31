@@ -89,3 +89,21 @@ test("Select route chooses the card with that profile and never reorders the car
   assert.deepEqual(list.itineraries.map(lineOf), ["S9", "S5", "ride"]);
   assert.equal(list.selected, 2);
 });
+
+test("D10: How and Select route: one Tab stop each, on the checked choice; arrows choose without reordering", async (t) => {
+  const { host, tree } = setup(t);
+  const { onRadioKey } = await import("../components/radio");
+  for (const name of ["How", "show-first-label"]) {
+    const group = findNode(tree, (n) => n.props?.role === "radiogroup" && (n.props["aria-label"] === name || n.props["aria-labelledby"] === name));
+    const radios: any[] = [];
+    findNode(group, (n) => (n.props?.role === "radio" && radios.push(n.props), false));
+    assert.ok(radios.length >= 2, name);
+    assert.deepEqual(radios.map((r) => r.tabIndex), radios.map((r) => (r["aria-checked"] ? 0 : -1)), `${name}: only the checked one is a Tab stop`);
+    assert.equal(radios.filter((r) => r.tabIndex === 0).length, 1, name);
+    for (const r of radios) assert.equal(r.onKeyDown, onRadioKey, name);
+  }
+  // An arrow key is a click on the neighbour: the same handler as tapping it.
+  host.button("Fastest").onClick();
+  host.render({});
+  assert.deepEqual(host.find("ItineraryList").itineraries.map(lineOf), ["S9", "S5", "ride"]);
+});

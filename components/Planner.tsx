@@ -65,6 +65,7 @@ import type { MapSavedPlace } from "./saved-places-layer";
 import { SavedPlacesSheet, type SheetRequest } from "./SavedPlacesSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { ReportSheet } from "./ReportSheet";
+import { onRadioKey, radioTabIndex } from "./radio";
 import { GPS_TEXT, SAVED_TEXT, withSyncCopy } from "@/lib/storage-text";
 import { TicketReminder } from "./TicketReminder";
 import { stationPlace, type StationTap } from "./station-card";
@@ -899,12 +900,14 @@ export function Planner() {
               {[
                 { only: false, label: "Bike + train" },
                 { only: true, label: "Bike only" },
-              ].map((o) => (
+              ].map((o, i) => (
                 <button
                   key={o.label}
                   type="button"
                   role="radio"
                   aria-checked={bikeOnly === o.only}
+                  tabIndex={radioTabIndex(bikeOnly === o.only, i, true)}
+                  onKeyDown={onRadioKey}
                   className={bikeOnly === o.only ? "on" : undefined}
                   onClick={() => changeRideMode(o.only)}
                 >
@@ -932,12 +935,14 @@ export function Planner() {
                       {SELECT_ROUTE_LABEL}
                     </span>
                     <div className="segmented" role="radiogroup" aria-labelledby="show-first-label">
-                      {PROFILES.map((p) => (
+                      {PROFILES.map((p, i) => (
                         <button
                           key={p.id}
                           type="button"
                           role="radio"
                           aria-checked={firstProfile === p.id}
+                          tabIndex={radioTabIndex(firstProfile === p.id, i, PROFILES.some((q) => q.id === firstProfile))}
+                          onKeyDown={onRadioKey}
                           className={firstProfile === p.id ? "on" : undefined}
                           onClick={() => changeFirstProfile(p.id)}
                         >
@@ -978,11 +983,9 @@ export function Planner() {
                   bike ticket.
                 </p>
                 {syncOffered && (
-                  <p className="muted small">
-                    <button type="button" className="link" onClick={(e) => setReport({ from: "results", opener: e.currentTarget })}>
-                      Report a problem
-                    </button>
-                  </p>
+                  <button type="button" className="link report-link" onClick={(e) => setReport({ from: "results", opener: e.currentTarget })}>
+                    Report a problem
+                  </button>
                 )}
               </>
             )}

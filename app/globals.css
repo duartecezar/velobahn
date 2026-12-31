@@ -916,6 +916,27 @@ button.link {
   color: inherit;
 }
 
+/* "Report a problem", in Settings and under the routes: one finger-sized, left-aligned link (D10). */
+button.report-link {
+  display: block;
+  min-height: 44px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+/* The sync group's fields and its text buttons (Cancel, Send a new code): 44px each way (D10). */
+.sync-field,
+.sync-group input.move-code {
+  min-height: 44px;
+}
+
+.sync-group button.link {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .swap {
   /* A 44px tap area around the 32px circle; the circle's right edge stays in line with the fields. */
   position: relative;
@@ -964,7 +985,7 @@ button.link {
 .segmented button {
   flex: 1;
   min-width: 44px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 4px;
   border: none;
   background: var(--bg);
@@ -1323,7 +1344,7 @@ button.link {
 .leg-tap {
   display: block;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0;
   border: none;
   background: none;
@@ -2605,7 +2626,7 @@ footer {
   flex: none;
   margin-top: 4px;
   min-width: 44px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2625,9 +2646,9 @@ footer {
 
 .settings-open {
   flex: none;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
   display: grid;
   place-items: center;
@@ -2846,6 +2867,15 @@ footer {
   line-height: 1;
   color: var(--muted);
   cursor: pointer;
+}
+
+/* The ticket reminder's ×: a 44px square (D10). */
+.moved-note > button.note-close {
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px -8px 0;
+  display: grid;
+  place-items: center;
 }
 
 /* The bike ticket's reminder after its end: Yes, from today and Not now (components/TicketReminder.tsx). */

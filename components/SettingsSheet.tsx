@@ -33,6 +33,7 @@ import { USAGE_SWITCH_LABEL, USAGE_TEXTS } from "@/lib/usage-counts";
 import { TicketPush } from "./TicketPush";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
+import { onRadioKey, radioTabIndex } from "./radio";
 
 /** What each elevator mode does, under its choice (docs/decisions.md P6). */
 const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
@@ -100,12 +101,14 @@ export function SettingsSheet({
         <section className="settings-group" aria-labelledby="settings-bike">
           <h3 id="settings-bike">Your bike</h3>
           <div className="settings-choices" role="radiogroup" aria-labelledby="settings-bike">
-            {BIKE_TYPES.map((b) => (
+            {BIKE_TYPES.map((b, i) => (
               <button
                 key={b.id}
                 type="button"
                 role="radio"
                 aria-checked={settings.bike === b.id}
+                tabIndex={radioTabIndex(settings.bike === b.id, i, BIKE_TYPES.some((x) => x.id === settings.bike))}
+                onKeyDown={onRadioKey}
                 className={settings.bike === b.id ? "on" : undefined}
                 onClick={() => onChange(withBike(settings, b.id))}
               >
@@ -146,12 +149,14 @@ export function SettingsSheet({
         <section className="settings-group" aria-labelledby="settings-elevators">
           <h3 id="settings-elevators">Elevators</h3>
           <div className="segmented" role="radiogroup" aria-labelledby="settings-elevators">
-            {ELEVATOR_MODES.map((m) => (
+            {ELEVATOR_MODES.map((m, i) => (
               <button
                 key={m.id}
                 type="button"
                 role="radio"
                 aria-checked={settings.elevators === m.id}
+                tabIndex={radioTabIndex(settings.elevators === m.id, i, ELEVATOR_MODES.some((x) => x.id === settings.elevators))}
+                onKeyDown={onRadioKey}
                 className={settings.elevators === m.id ? "on" : undefined}
                 onClick={() => onChange(withElevatorMode(settings, m.id))}
               >
@@ -193,12 +198,14 @@ export function SettingsSheet({
         <section className="settings-group" aria-labelledby="settings-ticket">
           <h3 id="settings-ticket">My bike ticket</h3>
           <div className="segmented" role="radiogroup" aria-labelledby="settings-ticket">
-            {BIKE_TICKETS.map((t) => (
+            {BIKE_TICKETS.map((t, i) => (
               <button
                 key={t.id}
                 type="button"
                 role="radio"
                 aria-checked={settings.ticket === t.id}
+                tabIndex={radioTabIndex(settings.ticket === t.id, i, BIKE_TICKETS.some((x) => x.id === settings.ticket))}
+                onKeyDown={onRadioKey}
                 className={settings.ticket === t.id ? "on" : undefined}
                 onClick={() => onChange(t.id === "none" ? withoutTicket(settings) : { ...settings, ticket: t.id })}
               >
@@ -271,12 +278,9 @@ export function SettingsSheet({
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
         {offered && onReport && (
-          <p className="muted small">
-            Something wrong?{" "}
-            <button type="button" className="link" onClick={(e) => onReport(e.currentTarget)}>
-              Report a problem
-            </button>
-          </p>
+          <button type="button" className="link report-link" onClick={(e) => onReport(e.currentTarget)}>
+            Report a problem
+          </button>
         )}
       </div>
     </Sheet>

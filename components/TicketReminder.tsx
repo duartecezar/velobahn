@@ -16,7 +16,7 @@ export function TicketReminder({ settings, nowMs, onChange }: { settings: Settin
   const key = `${status.kind}:${status.to}`;
   if (closed === key) return null;
   const close = (
-    <button type="button" aria-label="Close" onClick={() => setClosed(key)}>
+    <button type="button" className="note-close" aria-label="Close ticket reminder" onClick={() => setClosed(key)}>
       ×
     </button>
   );

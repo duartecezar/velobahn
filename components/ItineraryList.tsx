@@ -529,7 +529,13 @@ export function ItineraryList({
         const replaced = isOpen ? it.legs.flatMap((leg, j) => (leg.mode === "TRANSIT" && filled.get(fillKey(leg))?.replacementBus ? [{ leg, j }] : [])) : [];
         const card = (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
-            <button type="button" className="itinerary-head" aria-expanded={isOpen} onClick={() => onOpen(isOpen ? null : i)}>
+            <button
+              type="button"
+              className="itinerary-head"
+              aria-expanded={isOpen}
+              aria-current={isSelected ? true : undefined}
+              onClick={() => onOpen(isOpen ? null : i)}
+            >
               {it.profiles && <span className="profile-label">{profileLabel(it.profiles)}</span>}
               <span className="total">{formatDuration(it.durationSec)}</span>
               <span className="times">
