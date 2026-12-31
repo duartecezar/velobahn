@@ -21,6 +21,7 @@ import { isAvoided, type BikeTicket, type ElevatorMode, type TrainType } from "@
 import { elevatorLines } from "@/lib/elevator-mode";
 import { offeredTrains } from "@/lib/trip-trains";
 import { cardId } from "@/lib/card-identity";
+import { scrollToSelected } from "@/lib/select-route-scroll";
 
 interface Props {
   itineraries: Itinerary[];
@@ -518,10 +519,10 @@ export function ItineraryList({
   }
 
   // A route picked on the map, or a card opened: bring it (and its Start button) into view; in one
-  // jump when the phone asks for less motion (D11).
+  // jump when the phone asks for less motion (D11); never past a focused Select route radio.
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "instant" : "smooth" });
+    scrollToSelected(listRef.current, reducedMotion());
   }, [selected, open]);
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.

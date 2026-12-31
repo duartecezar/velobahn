@@ -209,7 +209,7 @@ test("D11: a missing place: its own words, shown and said", (t) => {
 
 test("D11: with less motion, the selected card jumps; chevrons snap; the arrival and copy notes don't fade", () => {
   const source = readFileSync(new URL("../components/ItineraryList.tsx", import.meta.url), "utf8");
-  assert.match(source, /scrollIntoView\(\{ block: "nearest", behavior: reducedMotion\(\) \? "instant" : "smooth" \}\)/);
+  assert.match(source, /scrollToSelected\(listRef\.current, reducedMotion\(\)\);/, "the selection scroll asks the phone (tests/select-route-scroll.test.ts)");
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8").replace(/\s+/g, " ");
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.leg-chevron \{ transition: none; \} \.arrived, \.arrived\.paused, \.swipe-copied \{ animation: none; \} \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.trip-banner\.pulse \{ animation: none; \} \}/, "the pulse stays off");
