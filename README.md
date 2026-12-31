@@ -71,6 +71,11 @@ In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, 
 - Encrypted end to end: the data is locked on the phone with a sync key only you have, so the server stores a copy it can't read (in Frankfurt, EU).
 - Deletions sync too, and a backup file still works without an account.
 
+**Report a problem and usage counts (optional)**
+- "Report a problem" sends what went wrong, the app version and, only if you tick the box, the search on the screen (the names and routes shown, never coordinates). Kept in Frankfurt (EU) for 180 days, without your IP address.
+- "Send anonymous usage counts" (off unless you turn it on), in the app's words: Velobahn counts how it's used, never who uses it: each day, totals such as the number of searches, routes started, the profile, bike type and elevator setting chosen, and the stations of started routes (a station is kept only when counted at least 5 times that day). No cookies, no identifiers, no addresses or coordinates, no IP address. The totals are stored in Frankfurt (EU).
+- The server always counts searches, searches with no result and failed searches, as daily totals only. Both need the app's database: without it, neither is offered.
+
 **Installable**
 - Add Velobahn to the Home Screen and it opens as an app, also offline after the first visit.
 - New versions arrive on the next opening, never in the middle of a trip.
@@ -188,9 +193,9 @@ Environment variables, all optional:
 |---|---|
 | `DB_CLIENT_ID`, `DB_API_KEY` | DB API Marketplace keys for FaSta's live elevator status. Without them, elevators come from OpenStreetMap alone. |
 | `NEXT_PUBLIC_MOCK_API=1` | Fake data for UI work, with no calls to Transitous. |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `…_PUBLISHABLE_KEY`), `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`) | The optional account and sync, and the rows for the ticket push. Run the migrations in `supabase/migrations/`. Without them, the sync group and the notification toggle stay hidden. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `…_PUBLISHABLE_KEY`), `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`) | The optional account and sync, the rows for the ticket push, "Report a problem" and the usage counts. Run the migrations in `supabase/migrations/` in order. Without them, the sync group, the notification toggle, the report link and the usage switch stay hidden. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `CRON_SECRET` | The bike ticket push and its daily job (`vercel.json` crons). |
-| `NEXT_PUBLIC_SYNC_MOCK=1`, `SYNC_MOCK=1` | In `next dev` only: stand-ins for sign-in, sync and push (the code is 123456), with no Supabase. |
+| `NEXT_PUBLIC_SYNC_MOCK=1`, `SYNC_MOCK=1` | In `next dev` only: stand-ins for sign-in, sync, push, reports and counts (the code is 123456), with no Supabase. |
 
 GPS (trip mode) needs HTTPS, so test it on a deployment rather than on `localhost` from a phone. `vercel.json` runs the API routes in Frankfurt (`fra1`), close to Transitous and to Berlin.
 
@@ -204,7 +209,7 @@ lib/server/          One module per outside service: cache, timeout, daily limit
 lib/server/data/     Prebuilt OpenStreetMap and VBB data
 scripts/             Data builds (run by hand)
 public/              The S-Bahn and U-Bahn network, emoji list, MapLibre worker, the service worker (sw.js)
-supabase/migrations/ The tables and SQL functions for sync and the ticket push
+supabase/migrations/ The tables and SQL functions for sync, the ticket push, reports and counts
 tests/               node:test suites, harnesses and trimmed real fixtures
 docs/                decisions.md, architecture.md, images/
 ```
@@ -213,7 +218,7 @@ docs/                decisions.md, architecture.md, images/
 
 Next versions (from [docs/decisions.md §10](docs/decisions.md#10-roadmap)):
 
-- **v0.6 → v1.0:** disruption notices, cookieless analytics, a "Report a problem" link, polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0.
+- **v0.6 → v1.0:** polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0; BVG notices in v0.7.0 and the replacement bus in v0.7.1; "Report a problem" and the usage counts in v0.8.0.
 - **v1.0 acceptance test:** on three real commutes, predicted and actual times stay within ±5 minutes.
 - **After v1.0:**
   - live elevator status for the U-Bahn (data pending);

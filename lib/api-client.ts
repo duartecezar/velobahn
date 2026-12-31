@@ -31,6 +31,7 @@ import {
 import { mockGeocode, mockPlan } from "./mock";
 import { stationsOf, type Station } from "./stayed-on";
 import { OTHER_TRAINS_FROM_MS, otherTrainsAsker, wantsOtherTrains } from "./other-trains";
+import type { ReportBody } from "./report";
 import { readNotices } from "./train-notices";
 import { bvgProduct, type TrainCheck } from "./train-status";
 
@@ -118,6 +119,9 @@ export async function departures(req: DeparturesRequest, signal?: AbortSignal): 
   if (USE_MOCK) return { departures: [] };
   return requestJson<DeparturesResponse>(`/api/departures?${departuresQuery(req)}`, { signal });
 }
+
+/** How long sending a report may take before it says it couldn't. */
+const REPORT_WAIT_MS = 10_000;
 
 /** How long the station card waits for its departures before saying they are unavailable. */
 const STATION_DEPARTURES_WAIT_MS = 8000;
@@ -304,5 +308,23 @@ export async function elevatorStatus(legs: StationLeg[], signal?: AbortSignal): 
     );
   } catch {
     return null;
+  }
+}
+
+/** Why a report wasn't sent: the day's reports are used up, or it couldn't reach us. */
+export type ReportError = "limited" | "failed";
+
+/** "Report a problem" (v0.8.0, lib/report.ts): null once kept, else why not. */
+export async function sendReport(body: ReportBody): Promise<ReportError | null> {
+  if (USE_MOCK) return null;
+  try {
+    const res = await timedJson<{ ok?: boolean }>("/api/report", REPORT_WAIT_MS, undefined, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return res?.ok === true ? null : "failed";
+  } catch (caught) {
+    return caught instanceof ApiRequestError && caught.code === "rate_limited" ? "limited" : "failed";
   }
 }

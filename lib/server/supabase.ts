@@ -1,6 +1,8 @@
 import "server-only";
 
 import { cronRoute, pushRoutes, type PushDeps } from "@/lib/server/push";
+import { reportRoutes, type ReportDeps } from "@/lib/server/report";
+import { countRoutes, type CountDeps } from "@/lib/server/usage";
 import { syncRoutes, type SyncDeps } from "@/lib/server/sync";
 
 // Supabase (Frankfurt, eu-central-1) behind our sync routes: the sign-in checks each token, and the
@@ -144,4 +146,67 @@ export function pushServer(): Promise<PushServer | null> {
     else push = c && vapid ? pushDeps(c.url, c.key, vapid).then(both) : Promise.resolve(null);
   }
   return push;
+}
+
+// "Report a problem" and the daily usage counts (v0.8.0): the tables reports and daily_counts
+// (supabase/migrations), reached as sync's, with the service role. Without the project, neither.
+
+async function reportDeps(url: string, key: string): Promise<ReportDeps> {
+  const { createClient } = await import("@supabase/supabase-js");
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return {
+    store: {
+      async claim(report, limit) {
+        // Counted and kept in one call: the day's reports can't pass the limit together.
+        const { data, error } = await db.rpc("report_claim", { p_version: report.version, p_text: report.text, p_search: report.search ?? null, p_limit: limit });
+        if (error) throw error;
+        return data === true;
+      },
+    },
+  };
+}
+
+async function countDeps(url: string, key: string): Promise<CountDeps> {
+  const { createClient } = await import("@supabase/supabase-js");
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return {
+    async add(names, limit) {
+      const { error } = await db.rpc("count_add", { p_names: names, p_limit: limit });
+      if (error) throw error;
+    },
+  };
+}
+
+const devMock = () => process.env.SYNC_MOCK === "1" && process.env.NODE_ENV === "development";
+
+let report: Promise<ReturnType<typeof reportRoutes> | null> | undefined;
+
+/** The report route, or null without the project. One per server instance, for the IPs' counts. */
+export function reportServer(): Promise<ReturnType<typeof reportRoutes> | null> {
+  if (report === undefined) {
+    const c = config();
+    if (devMock()) report = import("@/lib/server/report-mock").then((m) => reportRoutes(m.mockReportDeps()));
+    else report = c ? reportDeps(c.url, c.key).then(reportRoutes) : Promise.resolve(null);
+  }
+  return report;
+}
+
+let counts: Promise<CountDeps | null> | undefined;
+
+/** The daily counts' table, or null without the project. */
+export function countsStore(): Promise<CountDeps | null> {
+  if (counts === undefined) {
+    const c = config();
+    if (devMock()) counts = import("@/lib/server/report-mock").then((m) => m.mockCountDeps());
+    else counts = c ? countDeps(c.url, c.key) : Promise.resolve(null);
+  }
+  return counts;
+}
+
+let countServer: Promise<ReturnType<typeof countRoutes> | null> | undefined;
+
+/** The Start counts' route, or null without the project. One per server instance, for the IPs' counts. */
+export function countsServer(): Promise<ReturnType<typeof countRoutes> | null> {
+  if (countServer === undefined) countServer = countsStore().then((deps) => (deps ? countRoutes(deps) : null));
+  return countServer;
 }
