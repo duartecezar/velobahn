@@ -14,7 +14,7 @@ import {
   startCounts,
   startNames,
   USAGE_SWITCH_LABEL,
-  USAGE_TEXT,
+  USAGE_TEXTS,
 } from "../lib/usage-counts";
 
 const { countRoutes } = await import("../lib/server/usage");
@@ -116,10 +116,14 @@ test("the switch: off unless switched on, kept as true only, and it syncs with t
   assert.equal(syncedSettings(on).usageCounts, true);
 });
 
-test("the words: the switch and what it says, as decided", () => {
+test("the words: the switch and what it says, as decided (D6)", () => {
   assert.equal(USAGE_SWITCH_LABEL, "Send anonymous usage counts");
-  assert.equal(
-    USAGE_TEXT,
-    "Velobahn counts how it's used, never who uses it: each day, totals such as the number of searches, routes started, the profile, bike type and elevator setting chosen, and the stations of started routes (a station is kept only when counted at least 5 times that day). No cookies, no identifiers, no addresses or coordinates, no IP address. The totals are stored in Frankfurt (EU).",
+  assert.deepEqual(
+    [...USAGE_TEXTS],
+    [
+      "With this on, tapping Start sends the route profile, bike type, elevator setting and stations where the route says to get on and off.",
+      "Even with this off, Velobahn counts searches, including failed searches and those with no results.",
+      "We store daily totals in Frankfurt (EU) without identifiers, IP addresses, street addresses or coordinates. We use no cookies. We delete station totals below five the next night.",
+    ],
   );
 });

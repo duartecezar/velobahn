@@ -15,8 +15,8 @@ export function sendsStartCounts(settings: Settings, offered = syncOffered): boo
 /** One Start counted: the route's profile, the bike, the elevator mode and its stations' names. */
 export function sendStartCounts(it: Itinerary, settings: Settings, offered = syncOffered): void {
   if (!sendsStartCounts(settings, offered)) return;
-  const body = JSON.stringify(startCounts(it, settings));
   try {
+    const body = JSON.stringify(startCounts(it, settings));
     // Survives the page closing; falls back to a plain request where there is none.
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function" && navigator.sendBeacon("/api/count", new Blob([body], { type: "application/json" }))) return;
     void fetch("/api/count", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});

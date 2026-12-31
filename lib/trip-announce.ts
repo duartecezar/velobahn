@@ -25,8 +25,15 @@ export const PAUSED_TEXT = "Trip paused.";
 export class TripAnnouncer {
   private said = new Set<string>();
 
-  /** The sentence to announce now, or null. Paused, only "Trip paused." once; hidden, nothing. */
-  next(say: Say | null, o: { paused: boolean; visible: boolean }): string | null {
+  /** Notices already said (D2): kept apart, so a resume doesn't say them again. */
+  private notes = new Set<string>();
+
+  /**
+   * The sentence to announce now, or null. Paused, only "Trip paused." once; hidden, nothing.
+   * `note` (D2): a train's notice, said once per notice, after the instruction when both are new;
+   * the caller holds it back while a cancellation or a get-off has the floor.
+   */
+  next(say: Say | null, o: { paused: boolean; visible: boolean }, note?: { key: string; text: string } | null): string | null {
     if (o.paused) {
       if (this.said.has(PAUSED_KEY)) return null;
       // On resume the current instruction is said once again.
@@ -34,7 +41,15 @@ export class TripAnnouncer {
       return o.visible ? PAUSED_TEXT : null;
     }
     this.said.delete(PAUSED_KEY);
-    if (!say || !o.visible || this.said.has(say.key)) return null;
+    if (!o.visible) return null;
+    const main = this.instruction(say);
+    if (!note || this.notes.has(note.key)) return main;
+    this.notes.add(note.key);
+    return main ? `${main} ${note.text}` : note.text;
+  }
+
+  private instruction(say: Say | null): string | null {
+    if (!say || this.said.has(say.key)) return null;
     if (say.skipIf?.some((key) => this.said.has(key))) {
       this.said.add(say.key);
       return null;

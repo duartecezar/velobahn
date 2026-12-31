@@ -73,7 +73,7 @@ In Berlin you may take a bike on the S-Bahn, U-Bahn, trams and regional trains, 
 
 **Report a problem and usage counts (optional)**
 - "Report a problem" sends what went wrong, the app version and, only if you tick the box, the search on the screen (the names and routes shown, never coordinates). Kept in Frankfurt (EU) for 180 days, without your IP address.
-- "Send anonymous usage counts" (off unless you turn it on), in the app's words: Velobahn counts how it's used, never who uses it: each day, totals such as the number of searches, routes started, the profile, bike type and elevator setting chosen, and the stations of started routes (a station is kept only when counted at least 5 times that day). No cookies, no identifiers, no addresses or coordinates, no IP address. The totals are stored in Frankfurt (EU).
+- "Send anonymous usage counts" (off unless you turn it on), in the app's words: With this on, tapping Start sends the route profile, bike type, elevator setting and stations where the route says to get on and off. Even with this off, Velobahn counts searches, including failed searches and those with no results. We store daily totals in Frankfurt (EU) without identifiers, IP addresses, street addresses or coordinates. We use no cookies. We delete station totals below five the next night.
 - The server always counts searches, searches with no result and failed searches, as daily totals only. Both need the app's database: without it, neither is offered.
 
 **Installable**
@@ -218,7 +218,7 @@ docs/                decisions.md, architecture.md, images/
 
 Next versions (from [docs/decisions.md §10](docs/decisions.md#10-roadmap)):
 
-- **v0.6 → v1.0:** polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0; BVG notices in v0.7.0 and the replacement bus in v0.7.1; "Report a problem" and the usage counts in v0.8.0.
+- **v0.6 → v1.0:** polish. Installable on the phone (PWA), an optional encrypted account and the bike ticket push came in v0.6.0; BVG notices in v0.7.0 and the replacement bus in v0.7.1; "Report a problem" and the usage counts in v0.8.0; the first part of the polish (the replacement bus before boarding, a trip banner that stays within reach, clearer words on what is shared and kept) in v0.9.0.
 - **v1.0 acceptance test:** on three real commutes, predicted and actual times stay within ±5 minutes.
 - **After v1.0:**
   - live elevator status for the U-Bahn (data pending);

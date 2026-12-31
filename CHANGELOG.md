@@ -2,6 +2,22 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.9.0 (2026-12-31)
+
+Polish, part one: what you see before boarding, and what you agree to share. From the design audit of v0.8.0 (decisions D1–D6 in `.impeccable/design-decisions/2026-12-31-v0.9-polish/`).
+
+- **The replacement bus before you board.** On an opened route card, a known bus sits right above Start: "Replacement bus instead of the S42." and "Bikes may not be allowed." Start stays. That leg shows no platforms and no boarding advice. In trip mode, waiting for that train says "Check at {station}" and "Planned {time} · {line}", not "Train in" or "Take the …". OK dismisses the warning; the neutral banner stays while the bus is known. If a later check finds the train running after all, the warning goes at once. A bus is never guessed from a missing train.
+- **More and OK always within reach.** The trip banner stops above the map buttons and scrolls inside itself, and the line badge never splits ("S41" stays on one line). The notice's More and OK stay pinned to its bottom. More turns into Less in the same place, and OK gives focus back to the instruction. A screen reader hears each notice once, after the instruction, never the operator's words.
+- **Storage notes agree with sync.** Under the routes, in History and with saved places, the app says what this device keeps. Where sync is offered, it adds that sync also keeps a locked copy on the server. With sync on, Backup says what sync keeps and what a backup adds. "Only on this phone" is gone wherever sync can be on.
+- **A report shows what it includes.** A help line and a character count under the text. "Attach this search" names the two places and the number of routes it would send, 8 at most. What is kept is said the same way with or without a search.
+- **The report sheet keeps your place:**
+  - It opens on Cancel, and the keyboard waits until you choose the field.
+  - From Settings it opens over Settings. Closing returns you to the button you tapped, where you were.
+  - While it sends, nothing can change, Cancel says Close and keyboard focus moves there; a failure gives it back to Send.
+  - A failure keeps your text and your choice, and says when you're offline.
+  - A sent report says so, with focus on Done.
+- **The usage switch, explained.** Three short paragraphs: what turning it on adds, that searches are counted even with it off, and how the totals are kept.
+
 ## v0.8.0 (2026-12-31)
 
 "Report a problem", and usage counts that never say who you are. Both appear once the app's database is set up; until then nothing changes.

@@ -5,6 +5,7 @@ import { backupFile, backupReminderDue, lastBackupText, MAX_BACKUP_BYTES, restor
 import type { Settings } from "@/lib/settings";
 import { shareOrDownload } from "@/lib/share-csv";
 import { readSyncState } from "@/lib/sync-state";
+import { BACKUP_SYNC_TEXT } from "@/lib/storage-text";
 
 const ERROR_TEXT: Record<BackupError, string> = {
   "not-a-backup": "This isn't a Velobahn backup.",
@@ -33,8 +34,21 @@ async function saveBackup(settings: Settings, onChange: (next: Settings) => void
 
 type Note = { text: string; alert?: true } | null;
 
-/** Settings' Backup group (lib/backup.ts): save this phone's data to a file, or add one back. */
-export function BackupSettings({ settings, onChange, onAdded }: { settings: Settings; onChange: (next: Settings) => void; onAdded: () => void }) {
+/**
+ * Settings' Backup group (lib/backup.ts): save this phone's data to a file, or add one back. With
+ * sync on (syncing or paused too), it says what sync keeps and what a backup adds (D3).
+ */
+export function BackupSettings({
+  settings,
+  onChange,
+  onAdded,
+  syncOn = false,
+}: {
+  settings: Settings;
+  onChange: (next: Settings) => void;
+  onAdded: () => void;
+  syncOn?: boolean;
+}) {
   const [note, setNote] = useState<Note>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -63,10 +77,14 @@ export function BackupSettings({ settings, onChange, onAdded }: { settings: Sett
   return (
     <section className="settings-group settings-move" aria-labelledby="settings-backup">
       <h3 id="settings-backup">Backup</h3>
-      <p className="muted small">
-        Your trips, saved places and settings live only on this phone. Deleting the app&apos;s icon or clearing the browser&apos;s data deletes them. Save a
-        backup to keep a copy.
-      </p>
+      {syncOn ? (
+        <p className="storage-note">{BACKUP_SYNC_TEXT}</p>
+      ) : (
+        <p className="muted small">
+          Your trips, saved places and settings live only on this phone. Deleting the app&apos;s icon or clearing the browser&apos;s data deletes them. Save
+          a backup to keep a copy.
+        </p>
+      )}
       <div className="backup-actions">
         <button type="button" className="pill" onClick={save}>
           Save a backup

@@ -1,6 +1,8 @@
 "use client";
 
 import { appSync } from "@/lib/sync-app";
+import { syncOffered } from "@/lib/sync-auth";
+import { HISTORY_TEXT, withSyncCopy } from "@/lib/storage-text";
 import { removedTrips } from "@/lib/sync-merge";
 import { addTombstones } from "@/lib/sync-state";
 import { BackupReminder } from "./Backup";
@@ -304,7 +306,8 @@ function TripDetail({
 
 /**
  * The trips ridden on this device: the week's and the month's totals, then every trip,
- * newest first. Kept only in this browser (lib/history.ts): from 5 trips, a line to save a backup.
+ * newest first. Kept on this device (lib/history.ts), and with sync on, locked on the server too: from 5
+ * trips without sync, a line to save a backup.
  */
 export function HistorySheet({ settings, onChange, onClose }: { settings: Settings; onChange: (next: Settings) => void; onClose: () => void }) {
   const [records, setRecords] = useState<TripRecord[]>(() => loadHistory());
@@ -416,11 +419,7 @@ export function HistorySheet({ settings, onChange, onClose }: { settings: Settin
                 Delete all history
               </button>
             )}
-            <p className="muted small">
-              Kept only on this device, with the way each trip took, and never sent anywhere, except a trip&apos;s start and end, once, to find
-              their street addresses for the CSV. An exported file is made here, and goes only where you send it. Tap a trip for its map;
-              swipe it left to delete it.
-            </p>
+            <p className="storage-note">{withSyncCopy(HISTORY_TEXT, syncOffered)}</p>
           </>
         )}
       </div>

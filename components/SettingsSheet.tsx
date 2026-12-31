@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { installHintShown, phoneNow, type OpenTarget } from "@/lib/pwa";
 import {
   BIKE_TICKETS,
@@ -28,7 +28,8 @@ import { nextStationText } from "@/lib/spoken-alerts";
 import { BackupSettings } from "./Backup";
 import { SyncSettings } from "./SyncSettings";
 import { syncOffered } from "@/lib/sync-auth";
-import { USAGE_SWITCH_LABEL, USAGE_TEXT } from "@/lib/usage-counts";
+import { appSync } from "@/lib/sync-app";
+import { USAGE_SWITCH_LABEL, USAGE_TEXTS } from "@/lib/usage-counts";
 import { TicketPush } from "./TicketPush";
 import { MoveData } from "./MoveData";
 import { Sheet } from "./Sheet";
@@ -39,6 +40,9 @@ const ELEVATOR_TEXT: Record<ElevatorMode, string> = {
   preferred: "Routes through a station with stairs only go lower in the list, unless they are at least 10 min faster.",
   any: "Stations aren't checked for elevators.",
 };
+
+/** No sync client (no database, or the server's render): nothing to follow. */
+const noSync = () => () => {};
 
 /**
  * The bike and its speed, the elevators, the types of train to leave out, the bike ticket and the
@@ -63,13 +67,17 @@ export function SettingsSheet({
   onClose: () => void;
   onCopied: () => void;
   onAdded: () => void;
-  /** Opens "Report a problem" (v0.8.0). */
-  onReport?: () => void;
+  /** Opens "Report a problem" (v0.8.0), with the button that did, for focus to come back to. */
+  onReport?: (opener: HTMLElement) => void;
   /** Whether this build has its database: without it, no usage counts and no reports. */
   offered?: boolean;
 }) {
   // No voice in this browser: no switch either.
   const [speaks] = useState(canSpeak);
+  // Sync on (syncing or paused included): the Backup group says what sync keeps (D3). Followed as
+  // it changes, so turning sync on here changes it at once.
+  const sync = offered ? appSync() : null;
+  const syncOn = useSyncExternalStore(sync?.subscribe ?? noSync, () => (sync ? sync.status().kind !== "off" : false), () => false);
   // Switching off the last type of train: why it stays on.
   const [lastOn, setLastOn] = useState(false);
   const fallback = DEFAULT_SPEED_KMH[settings.bike];
@@ -231,26 +239,41 @@ export function SettingsSheet({
             <h3 id="settings-usage">Usage counts</h3>
             <label className="settings-toggle">
               <span>{USAGE_SWITCH_LABEL}</span>
-              <input type="checkbox" role="switch" checked={usageCountsOn(settings)} onChange={(e) => onChange(withUsageCounts(settings, e.target.checked))} />
+              <input
+                type="checkbox"
+                role="switch"
+                aria-describedby="usage-adds usage-always"
+                checked={usageCountsOn(settings)}
+                onChange={(e) => onChange(withUsageCounts(settings, e.target.checked))}
+              />
             </label>
-            <p className="muted small">{USAGE_TEXT}</p>
+            {/* What it adds, what is counted anyway (both describe the switch), then how totals are kept. */}
+            <div className="usage-text">
+              <p id="usage-adds">{USAGE_TEXTS[0]}</p>
+              <p id="usage-always">{USAGE_TEXTS[1]}</p>
+              <p>{USAGE_TEXTS[2]}</p>
+            </div>
           </section>
         )}
 
         {installHint && (
           <div className="settings-note install-hint" role="note">
             <p>Add Velobahn to your Home Screen: tap Share, then Add to Home Screen.</p>
-            <p>The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there.</p>
+            <p>
+              {offered
+                ? "The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there."
+                : "The Home Screen app keeps its own data, apart from Safari. Save a backup and restore it there."}
+            </p>
           </div>
         )}
         <SyncSettings />
-        <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} />
+        <BackupSettings settings={settings} onChange={onChange} onAdded={onAdded} syncOn={syncOn} />
 
         <MoveData onCopied={onCopied} onAdded={onAdded} />
         {offered && onReport && (
           <p className="muted small">
             Something wrong?{" "}
-            <button type="button" className="link" onClick={onReport}>
+            <button type="button" className="link" onClick={(e) => onReport(e.currentTarget)}>
               Report a problem
             </button>
           </p>

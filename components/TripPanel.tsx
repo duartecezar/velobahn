@@ -97,6 +97,7 @@ import {
   noticesOfCheck,
   noticeTitle,
   REPLACEMENT_BIKES,
+  replacementText,
   replacementTitle,
   updatedText,
   type TrainNotices,
@@ -108,6 +109,8 @@ import type { RiderFix } from "./RouteMap";
 import type { WakeState } from "./use-wake-lock";
 
 /** How long the note about a long way round a station stays, from the start of the leg. */
+/** Below this much room the banner's notice pins nothing: everything scrolls with it (D2). */
+const SHORT_BANNER_PX = 176;
 const DETOUR_NOTE_MS = 20_000;
 /** The bike ticket's line shows this long after Start (P7), then never nags again. */
 const TICKET_NOTE_MS = 20_000;
@@ -418,6 +421,16 @@ export function TripPanel({
       if (endedRef.current) return;
       if (check.status === "cancelled") setCancelledTrain(due);
       if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
+      // D1: a bus known to replace it; a known answer without one (running, cancelled) supersedes an
+      // earlier one. Unknown without the flag adds nothing: a missing train is never taken for a bus.
+      const key = trainKey(due);
+      if (check.replacementBus) setReplaced(key);
+      else if (check.status !== "unknown") {
+        // The train runs (or is cancelled) after all: its bus and the bus warning go in the same
+        // update, OK tapped or not. Another train's notice stays; one from this answer follows.
+        setReplaced((known) => (known === key ? null : known));
+        setNotice((shown) => (shown?.replacementBus && trainKey(shown.leg) === key ? null : shown));
+      }
       const banner = noticesOfCheck(due, check);
       if (banner) showNotice(banner);
     });
@@ -427,7 +440,40 @@ export function TripPanel({
   // checks above and the one at Start: one train's at a time, the next train's replacing them,
   // the same ones never twice.
   const [notice, setNotice] = useState<TrainNotices | null>(startNotice ?? null);
+  // The train a bus replaces (D1), apart from its notice, which OK dismisses: while the rider waits
+  // for it, the banner says "Check at …", never "Take the …". In memory only, as the notices.
+  const [replaced, setReplaced] = useState<string | null>(startNotice?.replacementBus ? trainKey(startNotice.leg) : null);
   const [noticeMore, setNoticeMore] = useState(false);
+  // D2: OK gives focus back to the instruction; More shows the first new paragraph's start.
+  const noticeRef = useRef<HTMLDivElement>(null);
+  // D2: the banner's room (its max-height, from the CSS) under SHORT_BANNER_PX: nothing pinned.
+  const bannerRef = useRef<HTMLElement>(null);
+  const [short, setShort] = useState(false);
+  useEffect(() => {
+    const banner = bannerRef.current;
+    if (!banner || typeof ResizeObserver === "undefined") return;
+    const measure = () => setShort(parseFloat(getComputedStyle(banner).maxHeight) < SHORT_BANNER_PX);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(banner);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [paused]);
+  const instructionRef = useRef<HTMLDivElement>(null);
+  const firstMoreRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (noticeMore) firstMoreRef.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [noticeMore]);
+  function dismissNotice() {
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const inside = active != null && noticeRef.current?.contains(active) === true;
+    setNotice(null);
+    setNoticeMore(false);
+    if (inside) instructionRef.current?.focus();
+  }
   const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices, startNotice.replacementBus)] : []));
   function showNotice(next: TrainNotices) {
     const key = noticesKey(trainKey(next.leg), next.notices, next.replacementBus);
@@ -444,6 +490,12 @@ export function TripPanel({
   // Until OK, or until the rider has got off that train; gone with a new route without it.
   const noticeLeg = notice ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(notice.leg)) : -1;
   const noticeNow = notice && noticeLeg >= 0 && (!progress || progress.legIndex <= noticeLeg) ? notice : null;
+  // The same for the replaced train: forgotten once the rider has left its leg, or with a new route without it.
+  const replacedLeg = replaced ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === replaced) : -1;
+  const replacedNow = replacedLeg >= 0 && (!progress || progress.legIndex <= replacedLeg) ? replaced : null;
+  useEffect(() => {
+    if (replaced && !replacedNow) setReplaced(null);
+  }, [replaced, replacedNow]);
 
   const detours = useMemo(() => stationDetours(itinerary), [itinerary]);
   useEffect(() => {
@@ -948,6 +1000,16 @@ export function TripPanel({
       small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
       missedNote = `You missed the ${train.lineName ?? "train"} at ${formatClock(train.startTime)}`;
       waitSay = { key: `missed:${trainKey(train)}`, text: `You missed the ${train.lineName ?? "train"}. Waiting for the next train.` };
+    } else if (replacedNow === trainKey(train)) {
+      // Ours, replaced by a bus (D1): where to look, and when it was planned. No countdown, platform,
+      // boarding advice or pulse, which were the train's; the warning itself is in the notice below.
+      icon = <LineBadge line={train} />;
+      big = `Check at ${shortStationName(train.from.name)}`;
+      small = `Planned ${formatClock(train.scheduledStartTime ?? train.startTime)} · ${train.lineName ?? "train"}`;
+      boardAt = undefined;
+      const earlier = gone ? null : earlierTrain(train, trains, now);
+      if (earlier) orTrain = orTrainText(earlier, now);
+      waitSay = { key: `wait:bus:${rideKey(trainKey(train), missedOn.get(trainKey(train)))}`, text: `Check at ${spokenStationName(train.from.name)}.` };
     } else {
       // Ours, late by the BVG: its live time and arrival.
       const ours = trains.find((t) => isOurTrain(train, t));
@@ -1013,7 +1075,8 @@ export function TripPanel({
       big = maneuverDistance(progress.remainingLegM);
       icon = <ManeuverGlyph glyph={{ kind: nextLeg ? "straight" : "arrive" }} label={`${text}, ${big}`} />;
       street = text;
-      if (nextLeg?.mode === "TRANSIT") platform = platformFor(nextLeg);
+      // Not a replaced train's platform (D1): the bus doesn't leave from it.
+      if (nextLeg?.mode === "TRANSIT" && trainKey(nextLeg) !== replacedNow) platform = platformFor(nextLeg);
     }
   }
 
@@ -1184,15 +1247,35 @@ export function TripPanel({
   }
   // A cancelled train goes first, and only to its own alert.
   if (warnCancelled) say = null;
+  // The notice on the banner (D2), told once through the same polite region, after the instruction;
+  // held while a cancellation or a get-off has the floor. Never the operator's words.
+  const note =
+    noticeNow && !warnCancelled && moment.kind !== "get-off"
+      ? {
+          key: noticesKey(trainKey(noticeNow.leg), noticeNow.notices, noticeNow.replacementBus),
+          text: noticeNow.replacementBus ? replacementText(noticeNow.leg) : `${noticeTitle(noticeNow.leg)}.`,
+        }
+      : null;
   const announcerRef = useRef<TripAnnouncer | null>(null);
   announcerRef.current ??= new TripAnnouncer();
   // Numbered, so a sentence equal to the last one ("Turn right." twice) is a new node and said again.
   const [live, setLive] = useState({ text: "", n: 0 });
+  // The notice sentence the region holds now, if any.
+  const liveNoteRef = useRef<string | null>(null);
   useEffect(() => {
     if (endedRef.current) return;
-    const text = announcerRef.current!.next(say, { paused, visible: document.visibilityState === "visible" });
-    if (text) setLive((last) => ({ text, n: last.n + 1 }));
-  }, [say?.key, paused, now]);
+    const text = announcerRef.current!.next(say, { paused, visible: document.visibilityState === "visible" }, note);
+    if (!text) return;
+    liveNoteRef.current = note && text.endsWith(note.text) ? note.text : null;
+    setLive((last) => ({ text, n: last.n + 1 }));
+  }, [say?.key, note?.key, paused, now]);
+  // The notice gone (OK, its train left behind, a new route): its sentence doesn't stay to be found
+  // in the region. Clearing it says nothing.
+  useEffect(() => {
+    if (noticeNow || !liveNoteRef.current) return;
+    liveNoteRef.current = null;
+    setLive((last) => ({ text: "", n: last.n + 1 }));
+  }, [noticeNow]);
   const cancelledSay =
     warnCancelled && cancelledTrain
       ? [
@@ -1236,7 +1319,10 @@ export function TripPanel({
           {gpsError && <p className="trip-note warn">{gpsError}</p>}
         </section>
       ) : (
-        <section className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}`}>
+        <section
+          ref={bannerRef}
+          className={`trip-banner moment-${warnCancelled ? "cancelled" : moment.kind}${pulse ? " pulse" : ""}${short ? " short" : ""}`}
+        >
           {warnCancelled && cancelledTrain && (
             <p className="trip-cancelled">
               {insteadOfCancelled
@@ -1244,7 +1330,7 @@ export function TripPanel({
                 : `Your ${trainName(cancelledTrain)} is cancelled. Tap New route.`}
             </p>
           )}
-          <div className="trip-instruction">
+          <div className="trip-instruction" ref={instructionRef} tabIndex={-1}>
             {typeof icon === "string" ? (
               <span className="trip-arrow" aria-hidden="true">
                 {icon}
@@ -1287,29 +1373,37 @@ export function TripPanel({
               </p>
             ))}
           {noticeNow && (
-            <div className="trip-note warn trip-notice" role="status">
+            // Not a live region (D2): it holds buttons; the announcer above says it once.
+            <div className="trip-note warn trip-notice" ref={noticeRef}>
               {noticeNow.replacementBus ? (
                 <>
-                  <b>{replacementTitle(noticeNow.leg)}</b>
+                  <p className="trip-notice-title">{replacementTitle(noticeNow.leg)}</p>
                   <p>{REPLACEMENT_BIKES}</p>
                 </>
               ) : (
-                <b>{noticeTitle(noticeNow.leg)}</b>
+                <p className="trip-notice-title">{noticeTitle(noticeNow.leg)}</p>
               )}
-              {noticeNow.notices.map((n) => (
-                <div key={n.id ?? n.summary}>
-                  <p>{n.summary}</p>
-                  {noticeMore && n.text !== n.summary && <p>{n.text}</p>}
-                  {updatedText(n) && <p className="trip-notice-updated">{updatedText(n)}</p>}
+              {noticeNow.notices.length > 0 && (
+                <div className="trip-notice-items" id="trip-notice-items">
+                  {noticeNow.notices.map((n, k) => (
+                    <div key={n.id ?? n.summary} className="trip-notice-item">
+                      <p>{n.summary}</p>
+                      {noticeMore && n.text !== n.summary && (
+                        <p ref={k === noticeNow.notices.findIndex((m) => m.text !== m.summary) ? firstMoreRef : undefined}>{n.text}</p>
+                      )}
+                      {updatedText(n) && <p className="trip-notice-updated">{updatedText(n)}</p>}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
               <div className="trip-notice-actions">
-                {!noticeMore && noticeNow.notices.some((n) => n.text !== n.summary) && (
-                  <button type="button" onClick={() => setNoticeMore(true)}>
-                    More
+                {/* Stays where it is, More then Less, so focus stays on it. */}
+                {noticeNow.notices.some((n) => n.text !== n.summary) && (
+                  <button type="button" aria-expanded={noticeMore} aria-controls="trip-notice-items" onClick={() => setNoticeMore((more) => !more)}>
+                    {noticeMore ? "Less" : "More"}
                   </button>
                 )}
-                <button type="button" onClick={() => setNotice(null)}>
+                <button type="button" onClick={dismissNotice}>
                   OK
                 </button>
               </div>
