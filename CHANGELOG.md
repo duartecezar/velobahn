@@ -2,6 +2,16 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.9.2 (2026-12-31)
+
+Review of v0.6.2 through v0.9.1.
+
+- **Bounded report and count requests:** oversized streams are cancelled at the existing character limits (BUG-085).
+- **Bounded IP counters:** equivalent IP spellings share quotas; every IPv6 address in one /64 network shares one counter, so a changing private address gets no fresh quota; a full counter map refuses new addresses until the UTC reset without evicting used quotas (BUG-086).
+- **Names without rounded coordinates:** one shared check rejects decimal coordinates in report attachments and station counts (BUG-087).
+- **Trip speech priority:** asynchronous notices wait while cancellation or train alerts have the floor (BUG-088).
+- All four regressions fail with their fixes removed on a temporary copy. Existing regression tests remain unchanged.
+
 ## v0.9.1 (2026-12-31)
 
 Polish, part two: readable, reachable and told once. From the same design audit (decisions D7–D12 in `.impeccable/design-decisions/2026-12-31-v0.9-polish/`).
