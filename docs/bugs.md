@@ -44,6 +44,8 @@ and ran the tests ("revert" below).
 | BUG-083 | Ticket date fields at 15px: an iPhone zooms the page into them (BUG-013 again, found by the audit). | v0.6.2 | BUG-083-field-font-size | — | iOS |
 | BUG-084 | Waiting for a cancelled train with no other train instead, the red banner still said "Train in 4 min" and "Board at the front"; with a train offered instead, that train got the planned one's boarding advice (found by the design review of v0.9.1, 31/12). Boarding advice now comes only from our own running train. | v0.9.1 | BUG-084-cancelled-train-instruction | BVG | trip |
 
+| BUG-085 | Report and count bodies were fully buffered before their size was checked, allowing oversized streams to consume memory. The reader now cancels as soon as the existing character limit is exceeded. | v0.9.2 | BUG-085-bounded-request-body | — | — |
+
 ## Before v0.6.2: what guards each one
 
 | Id | Bug (version fixed, commit) | Test | Revert | Live | Device |
