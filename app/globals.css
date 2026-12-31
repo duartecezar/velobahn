@@ -3399,6 +3399,7 @@ footer {
 
 .sync-form > label:not(.settings-toggle) {
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 /* 16px, or an iPhone zooms the page into the box. */
@@ -3428,9 +3429,34 @@ footer {
   margin: 0;
   font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.04em;
-  word-break: break-all;
+  /* At the hyphens between groups first; inside a group only if one alone doesn't fit (D8). */
+  overflow-wrap: anywhere;
   user-select: all;
   -webkit-user-select: all;
+}
+
+/* A long email in the code's label wraps; nothing in the group pushes the sheet sideways (D8). */
+.sync-form > *,
+.sync-group > * {
+  min-width: 0;
+}
+
+.sync-group .move-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sync-copy-error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--error);
+}
+
+/* Delete my account, once asked: outlined in the error colour. */
+.pill.danger {
+  border-color: var(--error);
+  background: var(--bg);
+  color: var(--error);
 }
 
 /* Settings, an iPhone in the browser: how to add the app to the Home Screen (v0.6). Information,

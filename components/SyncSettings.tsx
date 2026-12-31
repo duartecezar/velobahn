@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { syncOffered } from "@/lib/sync-auth";
 import { appSync } from "@/lib/sync-app";
 import type { SyncStatus } from "@/lib/sync-client";
@@ -10,6 +10,11 @@ import { AUTH_TEXT, PAUSED_TEXT, PRIVACY_TEXT, statusText, WRONG_KEY_TEXT } from
 // Settings' "Account & sync" group (v0.6): optional. Signed out, what it is and Turn on sync; then the
 // email, the 6-digit code, and the sync key: a new one on the first phone, to save in Passwords, or
 // the one that unlocks the data already synced. Signed in, how it stands and what can be done.
+//
+// D8 (v0.9.1): each step the rider takes moves focus to the next thing to do (the email, the code,
+// the new key's label or the key field, then the sync status), never on a refresh of its own. While
+// it works, one polite line says what; an error is tied to its field. The key's contents are never
+// in a live region.
 
 const OFF: SyncStatus = { kind: "off" };
 const noSync = () => () => {};
@@ -21,7 +26,16 @@ type Step =
   | { kind: "new-key"; key: string }
   | { kind: "enter-key" };
 
-type Note = { text: string } | null;
+/** A line under the form; `invalid` only when what was typed is wrong (a code, a key). */
+type Note = { text: string; invalid?: boolean } | null;
+
+export const WORKING_TEXT = { send: "Sending code\u2026", check: "Checking code\u2026", on: "Turning on sync\u2026" } as const;
+export const COPY_FAILED_TEXT = "Couldn't copy the key. Select it and copy it manually.";
+
+/** Focus an element by id, where there is a page. */
+function focusId(id: string) {
+  if (typeof document !== "undefined") document.getElementById(id)?.focus();
+}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -40,27 +54,46 @@ export function SyncSettings() {
 function SyncGroup() {
   const sync = appSync();
   const status = useSyncExternalStore(sync?.subscribe ?? noSync, sync?.status ?? (() => OFF), () => OFF);
+  // Turned on here: the status that replaces the form takes focus, once.
+  const turnedOn = useRef(false);
+  const takeFocus = () => {
+    const was = turnedOn.current;
+    turnedOn.current = false;
+    return was;
+  };
   return (
     <section className="settings-group sync-group" aria-labelledby="settings-sync">
       <h3 id="settings-sync">Account &amp; sync</h3>
-      {status.kind === "off" ? <TurnOn /> : <SignedIn status={status} />}
+      {status.kind === "off" ? <TurnOn onTurnedOn={() => (turnedOn.current = true)} /> : <SignedIn status={status} takeFocus={takeFocus} />}
       <p className="muted small">{PRIVACY_TEXT}</p>
     </section>
   );
 }
 
-export function TurnOn() {
+export function TurnOn({ onTurnedOn }: { onTurnedOn?: () => void } = {}) {
   const sync = appSync()!;
   const [step, setStep] = useState<Step>({ kind: "off" });
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [typedKey, setTypedKey] = useState("");
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
   const [note, setNote] = useState<Note>(null);
+  // Where focus goes once the next step is on the screen; set only by what the rider did.
+  const aimRef = useRef<string | null>(null);
+  const aim = (id: string) => {
+    aimRef.current = id;
+  };
+  useEffect(() => {
+    const id = aimRef.current;
+    if (!id) return;
+    aimRef.current = null;
+    focusId(id);
+  }, [step, note]);
 
-  // Signed in, but the page was reloaded before the key: on from where it was.
+  // Signed in, but the page was reloaded before the key: on from where it was (no focus moved).
   useEffect(() => {
     const pending = sync.pendingEmail();
     if (!pending) return;
@@ -70,55 +103,92 @@ export function TurnOn() {
     });
   }, [sync]);
 
-  async function work<T>(task: () => Promise<T>): Promise<T> {
+  async function work<T>(text: string, task: () => Promise<T>): Promise<T> {
     setBusy(true);
+    setWorking(text);
     setNote(null);
     try {
       return await task();
     } finally {
       setBusy(false);
+      setWorking(null);
     }
   }
 
   async function sendCode(e?: FormEvent) {
     e?.preventDefault();
-    const sent = await work(() => sync.sendCode(email));
-    if (!sent.ok) return setNote({ text: AUTH_TEXT[sent.error] });
+    const field = step.kind === "code" ? "sync-code" : "sync-email";
+    const sent = await work(WORKING_TEXT.send, () => sync.sendCode(email));
+    if (!sent.ok) {
+      aim(field);
+      return setNote({ text: AUTH_TEXT[sent.error] });
+    }
     setCode("");
+    aim("sync-code");
     setStep({ kind: "code", email: email.trim() });
   }
 
   async function verify(e: FormEvent) {
     e.preventDefault();
-    const verified = await work(() => sync.verifyCode(email, code));
-    if (!verified.ok) return setNote({ text: AUTH_TEXT[verified.error] });
+    const verified = await work(WORKING_TEXT.check, () => sync.verifyCode(email, code));
+    if (!verified.ok) {
+      aim("sync-code");
+      return setNote({ text: AUTH_TEXT[verified.error], invalid: verified.error === "wrong-code" });
+    }
+    aim(verified.next === "new-key" ? "sync-key-label" : "sync-key-enter");
     setStep(verified.next === "new-key" ? { kind: "new-key", key: sync.newKey() } : { kind: "enter-key" });
   }
 
   async function turnOnNew(e: FormEvent, key: string) {
     e.preventDefault();
     if (!saved) return;
-    const on = await work(() => sync.turnOnNew(key));
+    const on = await work(WORKING_TEXT.on, () => sync.turnOnNew(key));
     if (!on.ok) setNote({ text: PAUSED_TEXT[on.error] });
+    else onTurnedOn?.();
   }
 
   async function turnOnExisting(e: FormEvent) {
     e.preventDefault();
-    const on = await work(() => sync.turnOnExisting(typedKey));
-    if (!on.ok) setNote({ text: on.error === "wrong-key" ? WRONG_KEY_TEXT : PAUSED_TEXT[on.error] });
+    const on = await work(WORKING_TEXT.on, () => sync.turnOnExisting(typedKey));
+    if (!on.ok) {
+      aim("sync-key-enter");
+      setNote({ text: on.error === "wrong-key" ? WRONG_KEY_TEXT : PAUSED_TEXT[on.error], invalid: on.error === "wrong-key" });
+    } else onTurnedOn?.();
   }
 
   async function cancel() {
     // Signed in without a key: signed out again. Nothing was synced.
     if (step.kind === "new-key" || step.kind === "enter-key") await sync.signOut();
+    aim("sync-turn-on");
     setStep({ kind: "off" });
     setNote(null);
   }
 
   const noteLine = note && (
-    <p className="settings-note" role="alert">
+    <p id="sync-note" className="settings-note" role="alert">
       {note.text}
     </p>
+  );
+  // The line is tied to the step's field; marked invalid only for a wrong code or key.
+  const fieldNote = { "aria-describedby": note ? "sync-note" : undefined, "aria-invalid": note?.invalid ? true : undefined } as const;
+  const workingLine = (
+    <p className="sr-only" role="status">
+      {working ?? ""}
+    </p>
+  );
+  const copyKey = (key: string) => (
+    <>
+      <div className="backup-actions">
+        <button type="button" className="pill" aria-label={copied === "yes" ? "Copied" : "Copy sync key"} onClick={async () => setCopied((await copyText(groupedKey(key))) ? "yes" : "no")}>
+          {copied === "yes" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {copied === "no" && (
+        <p className="sync-copy-error" role="alert">
+          {COPY_FAILED_TEXT}
+        </p>
+      )}
+    </>
   );
   const cancelButton = (
     <button type="button" className="link" onClick={cancel} disabled={busy}>
@@ -129,6 +199,14 @@ export function TurnOn() {
   // offered to Passwords.
   const username = <input className="sr-only" type="email" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" value={email} readOnly />;
 
+  return (
+    <>
+      {body()}
+      {workingLine}
+    </>
+  );
+
+  function body() {
   switch (step.kind) {
     case "off":
       return (
@@ -137,7 +215,15 @@ export function TurnOn() {
             Keep your trips, saved places and settings safe, and on all your devices. Optional. Everything is locked on this phone before it&apos;s sent, so we
             can&apos;t read it.
           </p>
-          <button type="button" className="pill" onClick={() => setStep({ kind: "email" })}>
+          <button
+            id="sync-turn-on"
+            type="button"
+            className="pill"
+            onClick={() => {
+              aim("sync-email");
+              setStep({ kind: "email" });
+            }}
+          >
             Turn on sync
           </button>
         </>
@@ -146,7 +232,17 @@ export function TurnOn() {
       return (
         <form className="sync-form" onSubmit={sendCode}>
           <label htmlFor="sync-email">Your email</label>
-          <input id="sync-email" className="sync-field" type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            id="sync-email"
+            className="sync-field"
+            type="email"
+            name="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            {...fieldNote}
+          />
           {noteLine}
           <div className="move-actions">
             <button type="submit" className="pill primary" disabled={busy}>
@@ -171,6 +267,7 @@ export function TurnOn() {
             required
             value={code}
             onChange={(e) => setCode(e.target.value)}
+            {...fieldNote}
           />
           {noteLine}
           <div className="move-actions">
@@ -188,16 +285,14 @@ export function TurnOn() {
       return (
         <form className="sync-form" onSubmit={(e) => turnOnNew(e, step.key)}>
           {username}
-          <label htmlFor="sync-key-new">Your sync key</label>
+          <label id="sync-key-label" htmlFor="sync-key-new" tabIndex={-1}>
+            Your sync key
+          </label>
           <p className="sync-key-text">{groupedKey(step.key)}</p>
           {/* The key again, as a new password: submitting this form makes an iPhone offer to save it
               in Passwords. Not read-only, which Passwords may pass over; edits are ignored. */}
           <input id="sync-key-new" className="move-code sync-key" type="password" name="password" autoComplete="new-password" value={groupedKey(step.key)} onChange={() => {}} />
-          <div className="backup-actions">
-            <button type="button" className="pill" onClick={async () => setCopied(await copyText(groupedKey(step.key)))}>
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
+          {copyKey(step.key)}
           <p className="muted small">
             You need this key to see your data on a new phone or after this phone&apos;s data is cleared. Save it in Passwords or somewhere safe. Without it,
             nobody can unlock your data, not even us.
@@ -232,6 +327,7 @@ export function TurnOn() {
             required
             value={typedKey}
             onChange={(e) => setTypedKey(e.target.value)}
+            {...fieldNote}
           />
           {/* Typed by hand, what was typed, in groups, to check against the written-down key. */}
           {typedKey.trim() !== "" && <p className="sync-key-text">{groupedKey(typedKey.toUpperCase().replace(/[\s-]+/g, ""))}</p>}
@@ -245,18 +341,39 @@ export function TurnOn() {
         </form>
       );
   }
+  }
 }
 
 type Confirm = "sign-out" | "delete" | null;
 
-export function SignedIn({ status }: { status: SyncStatus }) {
+export function SignedIn({ status, takeFocus }: { status: SyncStatus; takeFocus?: () => boolean }) {
   const sync = appSync()!;
   const [shown, setShown] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const key = sync.key();
+  // The button that asked (Sign out, Delete my account): Cancel goes back to it.
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  // Just turned on here: the status says where sync stands, and has focus.
+  useEffect(() => {
+    if (takeFocus?.()) focusId("sync-status");
+  }, []); // on arriving only
+  // A question: Cancel first, the safe choice.
+  useEffect(() => {
+    if (confirm) focusId("sync-confirm-cancel");
+  }, [confirm]);
+
+  const ask = (which: Confirm, opener?: HTMLElement) => {
+    openerRef.current = opener ?? null;
+    setConfirm(which);
+  };
+  const cancelAsk = () => {
+    setConfirm(null);
+    openerRef.current?.focus();
+  };
 
   async function signOut() {
     setBusy(true);
@@ -274,7 +391,7 @@ export function SignedIn({ status }: { status: SyncStatus }) {
 
   return (
     <>
-      <p className="sync-status" role="status">
+      <p id="sync-status" className="sync-status" role="status" tabIndex={-1}>
         {statusText(status, Date.now())}
       </p>
       <div className="backup-actions">
@@ -282,24 +399,29 @@ export function SignedIn({ status }: { status: SyncStatus }) {
           Sync now
         </button>
         <button type="button" className="pill" aria-expanded={shown} onClick={() => setShown(!shown)}>
-          Show sync key
+          {shown ? "Hide sync key" : "Show sync key"}
         </button>
       </div>
       {shown && key && (
         <>
           <input className="move-code sync-key" type="text" readOnly aria-label="Your sync key" value={groupedKey(key)} onFocus={(e) => e.currentTarget.select()} />
           <div className="backup-actions">
-            <button type="button" className="pill" onClick={async () => setCopied(await copyText(groupedKey(key)))}>
-              {copied ? "Copied" : "Copy"}
+            <button type="button" className="pill" aria-label={copied === "yes" ? "Copied" : "Copy sync key"} onClick={async () => setCopied((await copyText(groupedKey(key))) ? "yes" : "no")}>
+              {copied === "yes" ? "Copied" : "Copy"}
             </button>
           </div>
+          {copied === "no" && (
+            <p className="sync-copy-error" role="alert">
+              {COPY_FAILED_TEXT}
+            </p>
+          )}
         </>
       )}
       <div className="backup-actions">
-        <button type="button" className="pill" onClick={() => setConfirm("sign-out")} disabled={busy}>
+        <button type="button" className="pill" onClick={(e) => ask("sign-out", e?.currentTarget)} disabled={busy}>
           Sign out
         </button>
-        <button type="button" className="pill" onClick={() => setConfirm("delete")} disabled={busy}>
+        <button type="button" className="pill" onClick={(e) => ask("delete", e?.currentTarget)} disabled={busy}>
           Delete my account
         </button>
       </div>
@@ -307,10 +429,11 @@ export function SignedIn({ status }: { status: SyncStatus }) {
         <div className="move-found" role="alert">
           <p>{confirm === "sign-out" ? "Sign out? Your data stays on this phone." : "Delete your account and the copy on our server? Your data stays on this phone."}</p>
           <div className="move-actions">
-            <button type="button" className="pill primary" disabled={busy} onClick={confirm === "sign-out" ? signOut : deleteAccount}>
+            {/* The last step of deleting: an outlined pill in the error colour, not a routine blue one. */}
+            <button type="button" className={confirm === "sign-out" ? "pill primary" : "pill danger"} disabled={busy} onClick={confirm === "sign-out" ? signOut : deleteAccount}>
               {confirm === "sign-out" ? "Sign out" : "Delete my account"}
             </button>
-            <button type="button" className="link" disabled={busy} onClick={() => setConfirm(null)}>
+            <button id="sync-confirm-cancel" type="button" className="link" disabled={busy} onClick={cancelAsk}>
               Cancel
             </button>
           </div>

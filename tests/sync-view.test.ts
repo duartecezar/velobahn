@@ -2,6 +2,7 @@
 // sync key for Passwords, and what can be done once on. The sync client is a stand-in. Strings as
 // the roadmap set them. Made-up email.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { HISTORY_KEY, type TripRecord } from "../lib/history";
 import { DEFAULT_SETTINGS } from "../lib/settings";
@@ -217,4 +218,238 @@ test("with sync on, the History sheet's backup reminder isn't shown", (t: TestCo
   assert.match(textOf(host.render(props)), /Your trips live only on this phone/);
   map.set(SYNC_KEY, JSON.stringify({ userId: "u1", email: EMAIL, key: KEY, lastVersion: 1, tombstones: [] }));
   assert.equal(host.render(props), null);
+});
+
+// D8 (v0.9.1): focus carried through each step the rider takes, never on a refresh; one polite
+// line while it works; errors tied to their field; the key never in a live region; Copy says
+// whether it worked; Delete my account asked with Cancel first.
+
+function page(t: TestContext) {
+  const focused: string[] = [];
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { getElementById: (id: string) => ({ focus: () => focused.push(id) }) },
+  });
+  t.after(() => (saved ? Object.defineProperty(globalThis, "document", saved) : Reflect.deleteProperty(globalThis, "document")));
+  return focused;
+}
+const statusLines = (tree: any): any[] => {
+  const out: any[] = [];
+  const walk = (n: any): void => {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (n.props?.role === "status" || n.props?.role === "alert") out.push(n.props);
+    walk(n.props?.children);
+  };
+  walk(tree);
+  return out;
+};
+
+test("D8: focus follows the rider: email, code, the new key's label; a wrong code back to the field, marked invalid; Cancel back to Turn on sync", async (t) => {
+  const focused = page(t);
+  const { client } = stand();
+  const host = view("TurnOn", client);
+  host.render({});
+  host.button("Turn on sync").onClick();
+  let tree = host.render({});
+  assert.deepEqual(focused, ["sync-email"]);
+  all(tree, "input")[0].onChange({ target: { value: EMAIL } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  assert.deepEqual(focused, ["sync-email", "sync-code"]);
+  all(tree, "input")[0].onChange({ target: { value: "000000" } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  assert.equal(focused.at(-1), "sync-code");
+  const code = all(tree, "input")[0];
+  assert.equal(code["aria-describedby"], "sync-note");
+  assert.equal(code["aria-invalid"], true);
+  assert.equal(all(tree, "p").find((p) => p.id === "sync-note").role, "alert");
+  all(tree, "input")[0].onChange({ target: { value: "123456" } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  assert.equal(focused.at(-1), "sync-key-label");
+  const label = all(tree, "label").find((l) => l.id === "sync-key-label");
+  assert.equal(label.tabIndex, -1);
+  assert.equal(all(tree, "input")[1]["aria-invalid"], undefined, "the new key's field isn't marked");
+  await host.button("Cancel").onClick();
+  await settle();
+  host.render({});
+  assert.equal(focused.at(-1), "sync-turn-on");
+});
+
+test("D8: a connection error is tied to the field without marking it invalid", async (t) => {
+  page(t);
+  const { client } = stand({ sendCode: async () => ({ ok: false, error: "offline" }) });
+  const host = view("TurnOn", client);
+  host.render({});
+  host.button("Turn on sync").onClick();
+  let tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  const email = all(tree, "input")[0];
+  assert.equal(email["aria-describedby"], "sync-note");
+  assert.equal(email["aria-invalid"], undefined);
+});
+
+test("D8: another device: the key field next; a wrong key back there, marked invalid", async (t) => {
+  const focused = page(t);
+  const { client } = stand({ verifyCode: async () => ({ ok: true, next: "enter-key" }) });
+  const host = view("TurnOn", client);
+  host.render({});
+  host.button("Turn on sync").onClick();
+  let tree = host.render({});
+  all(tree, "input")[0].onChange({ target: { value: EMAIL } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  all(tree, "input")[0].onChange({ target: { value: "123456" } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  assert.equal(focused.at(-1), "sync-key-enter");
+  all(tree, "input")[1].onChange({ target: { value: "WRONG" } });
+  tree = host.render({});
+  await all(tree, "form")[0].onSubmit(submit);
+  tree = host.render({});
+  assert.equal(focused.at(-1), "sync-key-enter");
+  assert.equal(all(tree, "input")[1]["aria-invalid"], true);
+});
+
+test("D8: while it works, one polite line says what, and it never holds the key", async (t) => {
+  page(t);
+  let finish: (v: unknown) => void = () => {};
+  const wait = () => new Promise((r) => (finish = r));
+  const { client } = stand({ sendCode: wait, verifyCode: wait, turnOnNew: wait });
+  const host = view("TurnOn", client);
+  host.render({});
+  host.button("Turn on sync").onClick();
+  let tree = host.render({});
+  all(tree, "input")[0].onChange({ target: { value: EMAIL } });
+  tree = host.render({});
+  const said: string[] = [];
+  const step = async (run: () => unknown, answer: unknown) => {
+    void run();
+    tree = host.render({});
+    said.push(statusLines(tree).filter((p) => p.role === "status").map((p) => textOf(p.children)).join("|"));
+    finish(answer);
+    await settle();
+    tree = host.render({});
+  };
+  await step(() => all(tree, "form")[0].onSubmit(submit), { ok: true });
+  all(tree, "input")[0].onChange({ target: { value: "123456" } });
+  tree = host.render({});
+  await step(() => all(tree, "form")[0].onSubmit(submit), { ok: true, next: "new-key" });
+  all(tree, "input")[2].onChange({ target: { checked: true } });
+  tree = host.render({});
+  await step(() => all(tree, "form")[0].onSubmit(submit), { ok: true });
+  assert.deepEqual(said, ["Sending code…", "Checking code…", "Turning on sync…"]);
+  assert.equal(statusLines(tree).filter((p) => p.role === "status").map((p) => textOf(p.children)).join(""), "", "quiet again");
+  for (const line of statusLines(tree)) assert.doesNotMatch(textOf(line.children), new RegExp(KEY.slice(0, 4)));
+});
+
+test("D8: a reload that resumes at the key moves no focus", async (t) => {
+  const focused = page(t);
+  const { client } = stand({ pendingEmail: () => EMAIL });
+  const host = view("TurnOn", client);
+  host.render({});
+  await settle();
+  const tree = host.render({});
+  assert.match(textOf(tree), /Your sync key/);
+  assert.deepEqual(focused, []);
+});
+
+test("D8: Copy sync key: 'Copied' when it worked; a refusal says how to copy it by hand", async (t) => {
+  page(t);
+  for (const works of [true, false]) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async () => { if (!works) throw new Error("denied"); } } } });
+    try {
+      const { client } = stand();
+      const host = view("SignedIn", client);
+      host.render({ status: { kind: "synced", at: Date.now() } });
+      host.button("Show sync key").onClick();
+      host.render({ status: { kind: "synced", at: Date.now() } });
+      assert.ok(host.button("Copy sync key"), "named for what it copies");
+      await host.button("Copy sync key").onClick();
+      await settle();
+      const tree = host.render({ status: { kind: "synced", at: Date.now() } });
+      if (works) assert.equal(host.button("Copied").children, "Copied");
+      else {
+        const alert = statusLines(tree).find((p) => p.role === "alert");
+        assert.equal(textOf(alert.children), "Couldn't copy the key. Select it and copy it manually.");
+        assert.equal(alert.className, "sync-copy-error");
+      }
+    } finally {
+      saved ? Object.defineProperty(globalThis, "navigator", saved) : Reflect.deleteProperty(globalThis, "navigator");
+    }
+  }
+});
+
+test("D8: signed in: Show and Hide sync key; just turned on, the status takes focus", (t) => {
+  const focused = page(t);
+  const { client } = stand();
+  const host = view("SignedIn", client);
+  host.render({ status: { kind: "synced", at: Date.now() }, takeFocus: () => true });
+  assert.deepEqual(focused, ["sync-status"]);
+  assert.equal(host.button("Show sync key")["aria-expanded"], false);
+  host.button("Show sync key").onClick();
+  host.render({ status: { kind: "synced", at: Date.now() } });
+  assert.equal(host.button("Hide sync key")["aria-expanded"], true);
+  const plain = view("SignedIn", client);
+  const before = focused.length;
+  plain.render({ status: { kind: "synced", at: Date.now() } });
+  assert.equal(focused.length, before, "a refresh, or opening Settings, moves nothing");
+});
+
+test("D8: Delete my account: Cancel focused first and back to the button that asked; the last step is an outlined error pill; no success before the server says so", async (t) => {
+  const focused = page(t);
+  const { client, calls } = stand({ deleteAccount: async () => (calls.push(["deleteAccount"]), { ok: false }) });
+  const host = view("SignedIn", client);
+  host.render({ status: { kind: "synced", at: Date.now() } });
+  const opener = { focus: () => focused.push("opener") };
+  host.button("Delete my account").onClick({ currentTarget: opener });
+  let tree = host.render({ status: { kind: "synced", at: Date.now() } });
+  assert.equal(focused.at(-1), "sync-confirm-cancel");
+  const last = all(tree, "button").filter((b) => b.children === "Delete my account").at(-1);
+  assert.equal(last.className, "pill danger");
+  host.button("Cancel").onClick();
+  tree = host.render({ status: { kind: "synced", at: Date.now() } });
+  assert.equal(focused.at(-1), "opener");
+  host.button("Delete my account").onClick({ currentTarget: opener });
+  tree = host.render({ status: { kind: "synced", at: Date.now() } });
+  await all(tree, "button").filter((b) => b.children === "Delete my account").at(-1).onClick();
+  await settle();
+  tree = host.render({ status: { kind: "synced", at: Date.now() } });
+  assert.match(textOf(tree), /Delete your account and the copy on our server\?/, "still asking: the server said no");
+  assert.match(textOf(tree), /No connection/);
+  // Sign out's question keeps its own button.
+  host.button("Cancel").onClick();
+  host.render({ status: { kind: "synced", at: Date.now() } });
+  host.button("Sign out").onClick();
+  tree = host.render({ status: { kind: "synced", at: Date.now() } });
+  assert.equal(all(tree, "button").filter((b) => b.children === "Sign out").at(-1).className, "pill primary");
+});
+
+test("D8: the key breaks at its hyphens, nothing pushes the sheet sideways, actions wrap 8px apart", () => {
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf("\n}", at)).replace(/\s+/g, " ");
+  };
+  const key = rule(".sync-key-text");
+  assert.match(key, /font: 17px ui-monospace/);
+  assert.doesNotMatch(key, /break-all/);
+  assert.match(key, /overflow-wrap: anywhere;/);
+  assert.match(key, /user-select: all;/);
+  assert.match(rule(".sync-form > label:not(.settings-toggle)"), /overflow-wrap: anywhere;/);
+  assert.match(rule(".sync-form > *,\n.sync-group > *"), /min-width: 0;/);
+  assert.match(rule(".sync-group .move-actions"), /flex-wrap: wrap; gap: 8px;/);
+  assert.match(rule(".sync-copy-error"), /font-size: 14px; color: var\(--error\);/);
+  assert.match(rule(".pill.danger"), /border-color: var\(--error\); background: var\(--bg\); color: var\(--error\);/);
 });
