@@ -2,6 +2,33 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.9.1 (2026-12-31)
+
+Polish, part two: readable, reachable and told once. From the same design audit (decisions D7–D12 in `.impeccable/design-decisions/2026-12-31-v0.9-polish/`).
+
+- **Line badges that read.** Nine lines had white lettering below 4.5:1 on their colour: S15, S2, S25, S26, S42, U2, U3, U6 and U7 now use black (U3 from 3.26:1 to 6.44:1). The line colours themselves, on badges and the map, stay. A regional train's own colour gets black or white by contrast. Cancelled trains are no longer faded: struck through, with "Cancelled" in red. Fields are outlined in the muted text colour, so an empty one doesn't look like a divider.
+- **A full tap area and arrow keys:**
+  - The gear and the ticket reminder's × are 44px squares, and History, the segments, a leg's row and the sync fields are at least 44px.
+  - "Report a problem" is one 44px link in both places, without "Something wrong?".
+  - How, When, Select route, Your bike, Elevators and My bike ticket stop Tab once, on the chosen option; the arrow keys move and choose.
+  - The highlighted route is marked as current.
+- **Search results said once:**
+  - One status under Find route: "Searching…", then "3 routes found.", the empty result, or "You’re offline. Reconnect and tap Find route.".
+  - The route list is no longer read out again when a card opens.
+  - With Reduce motion on, the selected card jumps into view, chevrons snap and the arrival and copy notes don't fade.
+- **The bike ticket in Settings:**
+  - Opened from its notification, "My bike ticket" lands under the header with focus.
+  - The dates read "Valid from" and "Valid until", side by side where there is room.
+  - The notification switch says "Updating notifications…" while it works, and a failure says so instead of switching back off in silence.
+  - The iPhone install hint is information, not a warning.
+- **Sign-in and the sync key:**
+  - Focus moves to each next step, and one line says what is happening.
+  - Errors are tied to their field.
+  - Copy is named "Copy sync key" and says when copying didn't work.
+  - Show turns into Hide. The key breaks at its hyphens.
+  - Delete my account asks with Cancel first, and its last step is an outlined red button.
+- **Notices before opening.** A collapsed train leg with a warning shows "Notices" beside its arrow; opened, a "Notices" heading sits over the list.
+
 ## v0.9.0 (2026-12-31)
 
 Polish, part one: what you see before boarding, and what you agree to share. From the design audit of v0.8.0 (decisions D1–D6 in `.impeccable/design-decisions/2026-12-31-v0.9-polish/`).
