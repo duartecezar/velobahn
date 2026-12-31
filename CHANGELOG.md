@@ -2,6 +2,15 @@
 
 What each version of Velobahn changed, newest first. Every version has a [release page](https://github.com/duartecezar/velobahn/releases) and a row with the reasoning in [docs/decisions.md §10](docs/decisions.md#10-roadmap).
 
+## v0.7.0 (2026-12-30)
+
+The trip now tells you when the BVG posts a warning about your train.
+
+- **A notice for your train.** On Start and near each station where you board, the app already asks the BVG whether your train runs. Now the same answer brings the BVG's warnings for that train at that stop, such as a stop not served. The trip screen shows "Notice for the S41 at S Westend" with the BVG's summary and when it was last updated; More shows the whole text, OK closes it. With spoken alerts on, the phone says "Notice for the S41. Details on the screen." It never reads the BVG's own words, which can mix English and German.
+- **Only what matters.** Only warnings for your kind of train, in force when it leaves, at most two; the hints that come with nearly every train ("Bicycle conveyance") are left out, and the same notice is never shown twice.
+- **On the route card too.** When an opened card asks the BVG for a platform, that train's warnings join the leg's notices.
+- **No extra requests.** Find route is unchanged, and the trip makes the same checks as before.
+
 ## v0.6.3 (2026-12-30)
 
 The live check of the fixed bugs now runs every morning on its own.

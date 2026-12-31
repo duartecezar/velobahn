@@ -6,6 +6,7 @@
 
 import type { Leg } from "./contract";
 import { platformOf } from "./platform";
+import { noticesOf, type TrainNotice } from "./train-notices";
 import { STATION_LENGTH_M, type Progress, type Track } from "./trip";
 
 /** Whether the train runs: "unknown" whenever the BVG can't say. */
@@ -18,6 +19,8 @@ export interface TrainCheck {
   platform?: string;
   /** The timetable's platform, when it differs: the train was moved. */
   plannedPlatform?: string;
+  /** The BVG's warnings for this train at this stop (lib/train-notices.ts), when there are any. */
+  notices?: TrainNotice[];
 }
 
 /** The parts of a BVG departure (v6.bvg.transport.rest, /stops/:id/departures) read here. */
@@ -28,6 +31,8 @@ export interface BvgDeparture {
   cancelled?: boolean;
   platform?: string | null;
   plannedPlatform?: string | null;
+  /** Asked with remarks=true: warnings, hints and status notes (lib/train-notices.ts). */
+  remarks?: unknown;
 }
 
 /** The parts of a BVG stop (/locations/nearby) read here. */
@@ -125,14 +130,19 @@ export function findOurTrain(
   return ourWay.length === 1 ? ourWay[0] : null;
 }
 
-/** What the BVG's board says about our train: whether it runs, and from which platform. */
-export function checkOf(ours: BvgDeparture | null): TrainCheck {
+/**
+ * What the BVG's board says about our train: whether it runs, from which platform, and, given
+ * our kind of train and planned departure, the BVG's warnings for it.
+ */
+export function checkOf(ours: BvgDeparture | null, about?: { product: string; plannedMs: number }): TrainCheck {
   if (!ours) return { status: "unknown" };
   const platform = platformOf(ours.platform, ours.plannedPlatform);
+  const notices = about ? noticesOf(ours.remarks, about.product, about.plannedMs) : [];
   return {
     status: ours.cancelled === true ? "cancelled" : "running",
     ...(platform ? { platform: platform.track } : {}),
     ...(platform?.was ? { plannedPlatform: platform.was } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
   };
 }
 

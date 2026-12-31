@@ -7,7 +7,7 @@ import type { TrainCheck } from "@/lib/train-status";
 
 const PRODUCTS = new Set(["suburban", "subway", "tram", "bus", "ferry", "regional"]);
 
-// Whether the rider's train runs, and from which platform, by the BVG. Any trouble there answers "unknown", never an error:
+// Whether the rider's train runs, from which platform, and the BVG's warnings for it. Any trouble there answers "unknown", never an error:
 // the app then carries on as it would without the check.
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;

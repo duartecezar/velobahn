@@ -101,6 +101,21 @@ Fixes outside the owner's reports whose revert no test caught (v0.6.1 audit): 6f
 ticket push claim), 32c2437 (sync key fits 430 px), e7cfd2f (design colours), 734a56c (elevator
 checks on the final train approach). Each needs a test when it is next touched.
 
+## Feature cases: recorded behaviour that must hold
+
+Not bugs: what a feature must keep doing on real answers, under the same rules as the bugs above.
+One test each in `tests/regressions/` (the name starts with the id), from a recording between
+public stations, checked by breaking the feature on a copy, never deleted, skipped or weakened.
+
+| Id | Case | Since | Test (`tests/regressions/`) | Recording |
+|---|---|---|---|---|
+| FEAT-001 | The BVG's warning for our train at our stop is one notice: summary "No Stop: S Westend", "Updated 1 Dec", the text as written, German in it included. The trip asks the board with `remarks=true`. | v0.7.0 | FEAT-001-bvg-warning-notice | BVG board, S Westend buses, for 9 Jan 2027 10:00 |
+| FEAT-002 | Hints are never notices: S-Bahn departures with only "Bicycle conveyance" (FK) give none. | v0.7.0 | FEAT-002-bvg-hints-no-notice | BVG board, S+U Gesundbrunnen S-Bahn, 30 Dec 2026 11:00 |
+| FEAT-003 | "Train replacement bus" (EV) is not a notice in v0.7.0: the S42 bus at S Westend gives none. | v0.7.0 | FEAT-003-replacement-bus-no-notice | BVG board, S Westend buses, for 9 Jan 2027 10:00 |
+
+No S-Bahn, U-Bahn or tram warning was on the BVG's boards on 30 Dec 2026. The first one that shows
+(the north–south tunnel closes 11–25 Jan 2027) is recorded and added as a case.
+
 ## The live canary
 
 `scripts/canary.mjs` asks Transitous and brouter.de for real, between public places, for the bugs

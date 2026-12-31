@@ -2,10 +2,12 @@
 // handlers and effects (tests/component-harness.ts), the BVG answering with a given list of trains.
 import type { TestContext } from "node:test";
 import { ApiRequestError } from "../lib/api-client";
-import type { ElevatorOut, Itinerary, OtherTrain, Place, PlanRequest, PlanResponse, StationCheck, StationLeg } from "../lib/contract";
+import type { ElevatorOut, Itinerary, Leg, OtherTrain, Place, PlanRequest, PlanResponse, StationCheck, StationLeg } from "../lib/contract";
 import type { LonLat } from "../lib/geo";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import type { Station } from "../lib/stayed-on";
+import type { TrainNotices } from "../lib/train-notices";
+import type { TrainCheck } from "../lib/train-status";
 import { componentHarness } from "./component-harness";
 
 export function tripScreen(
@@ -27,6 +29,10 @@ export function tripScreen(
     onPlan?: (req: PlanRequest) => void;
     /** The trains that already asked for a new route on this trip, as saved with it before a reload. */
     rerouted?: string[];
+    /** The BVG's check of a train; "running" with nothing more by default. */
+    trainStatus?: (leg: Leg) => Promise<TrainCheck>;
+    /** The BVG's warnings for the first train, from the check at Start. */
+    startNotice?: TrainNotices;
   },
 ) {
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: o.startMs });
@@ -65,7 +71,10 @@ export function tripScreen(
       },
       transitStations: () => o.transitStations ? o.transitStations() : Promise.resolve(o.stations ?? []),
       askOtherTrains: () => Promise.resolve(o.trains ?? []),
-      trainStatus: () => Promise.resolve({ status: "running" }),
+      trainStatus: (leg: Leg) => {
+        trainChecks.push(leg);
+        return o.trainStatus ? o.trainStatus(leg) : Promise.resolve({ status: "running" });
+      },
       elevatorStatus: (legs: StationLeg[], signal?: AbortSignal) => {
         liftChecks.push({ atMs: Date.now(), legs, signal });
         return o.elevatorStatus ? o.elevatorStatus(legs) : Promise.resolve(null);
@@ -89,6 +98,7 @@ export function tripScreen(
     },
   });
   const arrived: ({ atMs: number } | undefined)[] = [];
+  const trainChecks: Leg[] = [];
   const liftChecks: { atMs: number; legs: StationLeg[]; signal?: AbortSignal }[] = [];
   const outOnMap: ElevatorOut[][] = [];
   let ended = 0;
@@ -97,6 +107,7 @@ export function tripScreen(
   const trainsRerouted: string[] = [];
   const props = {
     itinerary: o.itinerary,
+    startNotice: o.startNotice,
     rerouted: o.rerouted,
     onTrainRerouted(key: string) {
       trainsRerouted.push(key);
@@ -164,6 +175,8 @@ export function tripScreen(
       props.settings = next;
     },
     liftChecks,
+    /** Each train the trip asked the BVG about. */
+    trainChecks,
     outOnMap,
     ended: () => ended,
     async fix([lon, lat]: LonLat, accuracy = 15, speed: number | null = 0, takenAt = Date.now()) {

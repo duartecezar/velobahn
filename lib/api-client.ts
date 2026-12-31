@@ -31,6 +31,7 @@ import {
 import { mockGeocode, mockPlan } from "./mock";
 import { stationsOf, type Station } from "./stayed-on";
 import { OTHER_TRAINS_FROM_MS, otherTrainsAsker, wantsOtherTrains } from "./other-trains";
+import { readNotices } from "./train-notices";
 import { bvgProduct, type TrainCheck } from "./train-status";
 
 const USE_MOCK = process.env.NEXT_PUBLIC_MOCK_API === "1";
@@ -182,10 +183,12 @@ export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "che
     const short = (value: unknown) => (typeof value === "string" && value.length > 0 && value.length <= 10 ? value : undefined);
     const platform = short(check?.platform);
     const plannedPlatform = platform ? short(check?.plannedPlatform) : undefined;
+    const notices = readNotices(check?.notices);
     return {
       status: check?.status === "cancelled" || check?.status === "running" ? check.status : "unknown",
       ...(platform ? { platform } : {}),
       ...(plannedPlatform ? { plannedPlatform } : {}),
+      ...(notices.length > 0 ? { notices } : {}),
     };
   } catch {
     return { status: "unknown" };

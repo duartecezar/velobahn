@@ -1873,6 +1873,41 @@ footer {
   color: #78350f;
 }
 
+/* The BVG's warning for a train (v0.7.0): its title, the summary, "More" and "OK". */
+.trip-notice {
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
+}
+
+.trip-notice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.trip-notice .trip-notice-updated {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.trip-notice-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.trip-notice-actions button {
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #78350f;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+
 /* Bottom bar: arrival / minutes / km, as in Apple Maps; End in red, as Google's Exit. */
 .trip-bar {
   position: absolute;
