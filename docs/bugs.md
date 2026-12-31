@@ -111,7 +111,8 @@ public stations, checked by breaking the feature on a copy, never deleted, skipp
 |---|---|---|---|---|
 | FEAT-001 | The BVG's warning for our train at our stop is one notice: summary "No Stop: S Westend", "Updated 1 Dec", the text as written, German in it included. The trip asks the board with `remarks=true`. | v0.7.0 | FEAT-001-bvg-warning-notice | BVG board, S Westend buses, for 9 Jan 2027 10:00 |
 | FEAT-002 | Hints are never notices: S-Bahn departures with only "Bicycle conveyance" (FK) give none. | v0.7.0 | FEAT-002-bvg-hints-no-notice | BVG board, S+U Gesundbrunnen S-Bahn, 30 Dec 2026 11:00 |
-| FEAT-003 | "Train replacement bus" (EV) is not a notice in v0.7.0: the S42 bus at S Westend gives none. | v0.7.0 | FEAT-003-replacement-bus-no-notice | BVG board, S Westend buses, for 9 Jan 2027 10:00 |
+| FEAT-003 | "Train replacement bus" (EV) is never a notice: the S42 bus at S Westend gives none. Since v0.7.1 it is read apart, as FEAT-004. | v0.7.0 | FEAT-003-replacement-bus-no-notice | BVG board, S Westend buses, for 9 Jan 2027 10:00 |
+| FEAT-004 | A bus replacing our S-Bahn is said so: the S42 at 10:02, with only S42 buses carrying the EV hint around its minute, gives "replacement bus", status unknown, no platform. The board is asked once, S-Bahn and buses together. A bus at our very minute and our way is never taken for our train. The S41 train on the same board still runs from platform 2; no train and no bus is "not found"; a U-Bahn's board is asked without buses. | v0.7.1 | FEAT-004-replacement-bus | BVG board, S Westend S-Bahn and buses, for 9 Jan 2027 10:00 |
 
 No S-Bahn, U-Bahn or tram warning was on the BVG's boards on 30 Dec 2026. The first one that shows
 (the north–south tunnel closes 11–25 Jan 2027) is recorded and added as a case.
