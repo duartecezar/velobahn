@@ -46,6 +46,8 @@ and ran the tests ("revert" below).
 
 | BUG-085 | Report and count bodies were fully buffered before their size was checked, allowing oversized streams to consume memory. The reader now cancels as soon as the existing character limit is exceeded. | v0.9.2 | BUG-085-bounded-request-body | — | — |
 
+| BUG-086 | The report/count IP map grew without bound and equivalent IPv6 spellings received separate quotas. Canonical addresses now share a counter; at capacity new addresses are refused until the UTC day resets, without evicting existing counters. | v0.9.2 | BUG-086-bounded-ip-counters | — | — |
+
 ## Before v0.6.2: what guards each one
 
 | Id | Bug (version fixed, commit) | Test | Revert | Live | Device |

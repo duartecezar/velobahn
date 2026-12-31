@@ -1,9 +1,27 @@
 // A limit per IP and UTC day, counted in this server's memory only: no IP is ever stored. One per
 // route; a new day starts every count again (as lib/server/push.ts).
 
+import { isIP } from "node:net";
+
+/** Memory ceiling, not an eviction policy: a full map cannot reset a used quota. */
+export const MAX_IP_COUNTERS = 10_000;
+
 /** The phone's IP as Vercel passes it: the first in x-forwarded-for. */
 export function ipOf(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "unknown";
+  const raw = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "";
+  const kind = isIP(raw);
+  if (kind === 4) return raw;
+  if (kind === 6 && !raw.includes("%")) {
+    const host = new URL(`http://[${raw}]/`).hostname.slice(1, -1);
+    // IPv4-mapped IPv6 and its plain IPv4 address belong to the same counter.
+    const mapped = /^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(host);
+    if (mapped) {
+      const a = parseInt(mapped[1], 16), b = parseInt(mapped[2], 16);
+      return [a >> 8, a & 255, b >> 8, b & 255].join(".");
+    }
+    return host;
+  }
+  return "unknown";
 }
 
 /** take(request): true and counted while the IP has some of the day's left; false after. */
@@ -18,6 +36,7 @@ export function ipLimit(perDay: number, now: () => number = Date.now) {
         counts.clear();
       }
       const ip = ipOf(request);
+      if (!counts.has(ip) && counts.size >= MAX_IP_COUNTERS) return false;
       const used = counts.get(ip) ?? 0;
       if (used >= perDay) return false;
       counts.set(ip, used + 1);
