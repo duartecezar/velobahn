@@ -3451,7 +3451,7 @@ footer {
 .sync-key-text {
   margin: 0;
   font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   /* At the hyphens between groups first; inside a group only if one alone doesn't fit (D8). */
   overflow-wrap: anywhere;
   user-select: all;

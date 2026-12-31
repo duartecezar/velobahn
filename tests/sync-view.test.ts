@@ -555,3 +555,13 @@ test("D8 review: the deletion error goes on Cancel and when a retry starts; sign
   assert.equal(p.focused.at(-1), "opener", "and goes back to Delete my account");
   assert.match(textOf(p.render()), /^Synced · /, "still signed in");
 });
+
+test("D8 review: the key's letters 0.02em apart, so all seven groups fit one line at 430px in WebKit; the rest as it was", () => {
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const rule = css.slice(css.indexOf(".sync-key-text {"), css.indexOf("}", css.indexOf(".sync-key-text {")));
+  assert.match(rule, /letter-spacing: 0\.02em;/);
+  assert.match(rule, /font: 17px ui-monospace, SFMono-Regular, Menlo, monospace;/);
+  assert.match(rule, /overflow-wrap: anywhere;/);
+  assert.match(rule, /user-select: all;/);
+  assert.doesNotMatch(rule, /white-space: nowrap|break-all/, "never forced onto one line");
+});
