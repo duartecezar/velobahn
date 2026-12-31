@@ -260,3 +260,103 @@ test("FEAT-005: the trip's own check finding the S42 running after all supersede
   assert.match(banner(screen).text, /Train in 4 min/);
   assert.doesNotMatch(banner(screen).text, /Check at/);
 });
+
+// Review of v0.9.0, finding 1: a confirmed train takes the bus warning down with it, OK tapped or not.
+function tripFromStart(t: TestContext, bus: TrainCheck, later: TrainCheck) {
+  return tripScreen(t, {
+    itinerary: route(S42),
+    destination: { ...station("Lietzensee", LIETZENSEE), id: "end", kind: "address" },
+    startMs: berlin("09:55"),
+    settings: { ...DEFAULT_SETTINGS, spokenAlerts: false },
+    trainStatus: () => Promise.resolve(later),
+    startNotice: noticesOfCheck(S42, bus)!,
+  });
+}
+
+test("FEAT-005: the S42 found running, OK never tapped: the bus warning and 'Check at' go together; the train's own banner is back", async (t) => {
+  const screen = tripFromStart(t, await recorded(t, "S42", "S Halensee"), { status: "running", platform: "1" });
+  assert.match(banner(screen).text, /Replacement bus instead of the S42/, "shown from Start");
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  assert.equal(screen.trainChecks.length, 1);
+  const b = banner(screen);
+  assert.doesNotMatch(b.text, /Replacement bus|Check at/);
+  assert.match(b.text, /Train in 4 min/);
+});
+
+test("FEAT-005: the S42 found cancelled, OK never tapped: the bus warning goes too", async (t) => {
+  const screen = tripFromStart(t, await recorded(t, "S42", "S Halensee"), { status: "cancelled" });
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  assert.doesNotMatch(banner(screen).text, /Replacement bus|Check at/);
+});
+
+test("FEAT-005: a running S42 with a notice of its own: the bus warning goes, that notice comes", async (t) => {
+  const notice = { id: "n1", summary: "Delays at S Westend", text: "Delays at S Westend" };
+  const screen = tripFromStart(t, await recorded(t, "S42", "S Halensee"), { status: "running", notices: [notice] });
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  const b = banner(screen);
+  assert.doesNotMatch(b.text, /Replacement bus/);
+  assert.match(b.text, /Notice for the S42 at S Westend/);
+  assert.match(b.text, /Delays at S Westend/);
+});
+
+test("FEAT-005: an unknown answer alone never clears a known bus", async (t) => {
+  const screen = tripFromStart(t, await recorded(t, "S42", "S Halensee"), { status: "unknown" });
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  assert.equal(screen.trainChecks.length, 1);
+  const b = banner(screen);
+  assert.match(b.text, /Replacement bus instead of the S42/);
+  assert.match(b.text, /Check at S Westend/);
+});
+
+test("FEAT-005: another train's notice stays when the S42 is found running", async (t) => {
+  const SAVIGNY: LonLat = [13.3191, 52.5051];
+  const s5: Leg = { ...S41, lineName: "S5", headsign: "Spandau", from: station("S Halensee", HALENSEE), to: station("S Savignyplatz", SAVIGNY), startTime: iso("10:10"), endTime: iso("10:16"), geometry: [HALENSEE, SAVIGNY] };
+  const two: Itinerary = { ...route(S42), endTime: iso("10:20"), legs: [route(S42).legs[0], S42, s5, bike(SAVIGNY, LIETZENSEE, "10:16", "10:20", "S Savignyplatz", "Lietzensee")] };
+  const screen = tripScreen(t, {
+    itinerary: two,
+    destination: { ...station("Lietzensee", LIETZENSEE), id: "end", kind: "address" },
+    startMs: berlin("09:55"),
+    settings: { ...DEFAULT_SETTINGS, spokenAlerts: false },
+    trainStatus: () => Promise.resolve({ status: "running" }),
+    startNotice: { leg: s5, notices: [{ id: "x", summary: "Lift out at S Halensee", text: "Lift out at S Halensee" }] },
+  });
+  assert.match(banner(screen).text, /Notice for the S5 at S Halensee/);
+  await screen.at(berlin("09:58"));
+  await screen.fix(WESTEND, 10, 0);
+  assert.equal(screen.trainChecks.length, 1, "the S42 asked about");
+  assert.match(banner(screen).text, /Notice for the S5 at S Halensee/, "the S42 running doesn't take another train's notice");
+});
+
+// Review of v0.9.0, finding 2: a replaced leg shows no arrival platform, on the leg or in its stops.
+test("FEAT-005: the replaced S42 shows no arrival platform, in the leg or the last stop row; the S41 keeps its own", async (t) => {
+  const check = await recorded(t, "S42", "S Halensee");
+  const stop = { name: "S Westkreuz (Berlin)", lat: 52.5011, lon: 13.2834, arrival: iso("10:04"), departure: iso("10:04") };
+  const withTrack = (leg: Leg): Leg => ({ ...leg, to: { ...leg.to, track: "1" }, stops: [stop] });
+  const opened = async (answer: TrainCheck, leg: Leg) => {
+    const card = await openedCard(answer, leg);
+    const details = card.legDetail;
+    let trainDetails: any = null;
+    walk([card.parts], (n) => {
+      if (n.props?.leg === leg && n.props?.details) trainDetails = n.props.details;
+    });
+    const rendered = trainDetails.type(trainDetails.props);
+    let stops: any = null;
+    walk(rendered, (n) => void (n.type?.name === "StopsOnTheWay" && (stops = n.type(n.props))));
+    let badges = 0;
+    walk(stops, (n) => void (n.type === "PlatformBadge" && badges++));
+    return { leg: textOf(details), stops: textOf(stops), stopBadges: badges };
+  };
+  const s42 = await opened(check, withTrack(S42));
+  assert.match(s42.leg, /get off at S Halensee/);
+  assert.doesNotMatch(s42.leg, /Platform 1|Pl\. 1/);
+  assert.match(s42.stops, /Westkreuz/);
+  assert.match(s42.stops, /Halensee · get off/);
+  assert.equal(s42.stopBadges, 0);
+  const s41 = await opened(await recorded(t, "S41", "Ringbahn S41"), withTrack(S41));
+  assert.match(s41.leg, /get off at S Halensee · Platform 1/);
+  assert.equal(s41.stopBadges, 1);
+});

@@ -178,3 +178,84 @@ test("D5: sent, the thanks stay in the one status that was there from the start;
   assert.equal(focused, 1, "not moved again");
   assert.equal(REPORT_ERRORS.limited, "Too many reports today. Try again tomorrow.");
 });
+
+// Review of v0.9.0, finding 5: sending never drops keyboard focus to the page.
+function focusable(t: TestContext) {
+  const doc = { activeElement: null as unknown, body: { name: "body" } };
+  doc.activeElement = doc.body;
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
+  t.after(() => (saved ? Object.defineProperty(globalThis, "document", saved) : Reflect.deleteProperty(globalThis, "document")));
+  const element = (name: string) => {
+    const el = { name, focus: () => void (doc.activeElement = el) };
+    return el;
+  };
+  return { doc, element };
+}
+
+function wire(s: ReturnType<typeof sheet>, f: ReturnType<typeof focusable>) {
+  const close = f.element("close");
+  const send = f.element("send");
+  s.head().ref.current = close;
+  s.host.button("Send").ref.current = send;
+  return { close, send };
+}
+
+for (const [answer, online] of [["failed", false], ["failed", true], ["limited", true]] as const) {
+  test(`review 5: Send focused: sending moves focus to Close, and the failure (${answer}${online ? "" : ", offline"}) gives it back to Send for Enter`, async (t) => {
+    const f = focusable(t);
+    const s = sheet(t, SEARCH, { online });
+    const { close, send } = wire(s, f);
+    s.type("Wrong times.");
+    send.focus();
+    const pending = s.send();
+    assert.equal(f.doc.activeElement, close, "not dropped to the page while Send is disabled");
+    await s.answer(answer, pending);
+    assert.equal(f.doc.activeElement, send);
+    assert.equal(s.alerts().length, 1);
+    assert.equal(s.host.find("textarea").value, "Wrong times.");
+  });
+}
+
+test("review 5: focus fallen to the page during the request comes back to Send on failure", async (t) => {
+  const f = focusable(t);
+  const s = sheet(t, SEARCH);
+  const { send } = wire(s, f);
+  s.type("x");
+  send.focus();
+  const pending = s.send();
+  f.doc.activeElement = f.doc.body;
+  await s.answer("failed", pending);
+  assert.equal(f.doc.activeElement, send);
+});
+
+test("review 5: focus put elsewhere in the form on purpose stays there after a failure", async (t) => {
+  const f = focusable(t);
+  const s = sheet(t, SEARCH);
+  const { send } = wire(s, f);
+  s.type("x");
+  send.focus();
+  const pending = s.send();
+  const box = f.element("checkbox");
+  box.focus();
+  await s.answer("failed", pending);
+  assert.equal(f.doc.activeElement, box);
+});
+
+test("review 5: success still moves focus to Done", async (t) => {
+  const f = focusable(t);
+  const s = sheet(t, null);
+  const { close, send } = wire(s, f);
+  s.type("x");
+  send.focus();
+  await s.answer(null, s.send());
+  assert.equal(f.doc.activeElement, close, "the same header button, now Done");
+  assert.equal(s.head().children, "Done");
+});
+
+test("review 7: the checkbox is named by 'Attach this search' alone, and described by the places and routes", (t) => {
+  const s = sheet(t, EIGHT);
+  const box = s.host.find("input");
+  assert.equal(s.byId(box["aria-labelledby"]), REPORT_ATTACH_LABEL);
+  assert.equal(box["aria-describedby"], "report-places report-includes");
+});

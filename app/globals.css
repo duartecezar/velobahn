@@ -99,6 +99,13 @@ textarea {
   font-size: 13px;
 }
 
+/* What this device keeps, and sync (D3): one size and leading wherever it is said. */
+.storage-note {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 /* Layout: side panel + map on wide screens, panel above map on phones. */
 .app {
   display: grid;
@@ -1839,9 +1846,17 @@ footer {
   text-align: center;
 }
 
-/* The line to take, as a big badge in its own colour. */
+/* With a line badge, its column grows to the badge: "S41" never splits (review of v0.9.0). */
+.trip-instruction:has(> .trip-line) {
+  grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
+}
+
+/* The line to take, as a big badge in its own colour, on one line whatever the banner wraps. */
 .trip-line {
   justify-self: center;
+  width: max-content;
+  white-space: nowrap;
+  overflow-wrap: normal;
   min-width: 52px;
   padding: 6px 8px;
   border-radius: 8px;

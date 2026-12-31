@@ -312,7 +312,7 @@ function AllPlaces({
           Import list
         </button>
       </div>
-      <p className="muted small">{withSyncCopy(SAVED_TEXT, syncOffered)}</p>
+      <p className="storage-note">{withSyncCopy(SAVED_TEXT, syncOffered)}</p>
     </div>
   );
 }

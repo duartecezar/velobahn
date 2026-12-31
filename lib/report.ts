@@ -24,7 +24,7 @@ export const REPORT_SENDING = "Sending…";
 export const REPORT_SENT = "Thanks. Your report was sent.";
 export const REPORT_ERRORS = {
   limited: "Too many reports today. Try again tomorrow.",
-  failed: "Couldn't send the report. Check your connection and try again.",
+  failed: "Couldn\u2019t send the report. Check your connection and try again.",
   offline: "You’re offline. Reconnect and tap Send.",
 } as const;
 

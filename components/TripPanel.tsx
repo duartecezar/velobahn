@@ -425,7 +425,12 @@ export function TripPanel({
       // earlier one. Unknown without the flag adds nothing: a missing train is never taken for a bus.
       const key = trainKey(due);
       if (check.replacementBus) setReplaced(key);
-      else if (check.status !== "unknown") setReplaced((known) => (known === key ? null : known));
+      else if (check.status !== "unknown") {
+        // The train runs (or is cancelled) after all: its bus and the bus warning go in the same
+        // update, OK tapped or not. Another train's notice stays; one from this answer follows.
+        setReplaced((known) => (known === key ? null : known));
+        setNotice((shown) => (shown?.replacementBus && trainKey(shown.leg) === key ? null : shown));
+      }
       const banner = noticesOfCheck(due, check);
       if (banner) showNotice(banner);
     });

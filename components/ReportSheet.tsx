@@ -16,9 +16,12 @@ import {
   type ReportSearch,
 } from "@/lib/report";
 import { APP_VERSION } from "@/lib/version";
-import { Sheet } from "./Sheet";
+import { Sheet, type ReturnFocus } from "./Sheet";
 
 type State = "idle" | "sending" | "sent" | keyof typeof REPORT_ERRORS;
+
+/** The focused element, or null where there is no page (the server, tests). */
+const activeElement = () => (typeof document !== "undefined" ? document.activeElement : null);
 
 /**
  * "Report a problem" (v0.8.0, docs/decisions.md P12; v0.9.0, D4 and D5): what went wrong, in the
@@ -37,8 +40,8 @@ export function ReportSheet({
 }: {
   search: ReportSearch | null;
   onClose: () => void;
-  /** Where focus goes on closing when the button that opened the sheet is gone (D5). */
-  returnFocus?: () => HTMLElement | null | undefined;
+  /** Where focus goes back on closing (D5): the button that opened the sheet, else a fallback. */
+  returnFocus?: ReturnFocus;
 }) {
   const [text, setText] = useState("");
   const [attach, setAttach] = useState(false);
@@ -46,21 +49,34 @@ export function ReportSheet({
   // A second tap before the first re-render sends nothing more.
   const busyRef = useRef(false);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  // After a failure, focus goes back to Send if sending had left it on Close or nowhere.
+  const refocusSendRef = useRef(false);
   const sending = state === "sending";
   const ready = text.trim().length > 0 && !sending;
 
   // The form gone, focus moves to Done, which closes; the status says the report was sent once.
+  // A failure gives Send its focus back, so Enter tries again (review of v0.9.0).
   useEffect(() => {
     if (state === "sent") doneRef.current?.focus();
+    else if (refocusSendRef.current && state !== "sending") {
+      refocusSendRef.current = false;
+      sendRef.current?.focus();
+    }
   }, [state]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready || busyRef.current) return;
     busyRef.current = true;
+    // Send is about to be disabled: focus on it would fall to the page, so it moves to Close.
+    if (sendRef.current && activeElement() === sendRef.current) doneRef.current?.focus();
     setState("sending");
     const failed = await sendReport({ text: text.trim(), version: APP_VERSION, ...(attach && search ? { search } : {}) });
     busyRef.current = false;
+    // Focus put elsewhere in the form on purpose stays there.
+    const active = activeElement();
+    refocusSendRef.current = failed !== null && (active === null || active === doneRef.current || active === document.body);
     const offline = failed === "failed" && typeof navigator !== "undefined" && navigator.onLine === false;
     setState(offline ? "offline" : (failed ?? "sent"));
   }
@@ -104,11 +120,14 @@ export function ReportSheet({
                   type="checkbox"
                   checked={attach}
                   disabled={sending}
+                  aria-labelledby="report-attach-label"
                   aria-describedby="report-places report-includes"
                   onChange={(e) => setAttach(e.target.checked)}
                 />
                 <span>
-                  <span className="report-attach-label">{REPORT_ATTACH_LABEL}</span>
+                  <span id="report-attach-label" className="report-attach-label">
+                    {REPORT_ATTACH_LABEL}
+                  </span>
                   <span id="report-places" className="report-attach-what">
                     {reportPlaces(search)}
                   </span>
@@ -124,7 +143,7 @@ export function ReportSheet({
                 {error}
               </p>
             )}
-            <button type="submit" className="primary" disabled={!ready}>
+            <button ref={sendRef} type="submit" className="primary" disabled={!ready}>
               {sending ? REPORT_SENDING : "Send"}
             </button>
           </>

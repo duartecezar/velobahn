@@ -78,7 +78,7 @@ export function BackupSettings({
     <section className="settings-group settings-move" aria-labelledby="settings-backup">
       <h3 id="settings-backup">Backup</h3>
       {syncOn ? (
-        <p className="muted small">{BACKUP_SYNC_TEXT}</p>
+        <p className="storage-note">{BACKUP_SYNC_TEXT}</p>
       ) : (
         <p className="muted small">
           Your trips, saved places and settings live only on this phone. Deleting the app&apos;s icon or clearing the browser&apos;s data deletes them. Save

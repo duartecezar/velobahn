@@ -252,3 +252,18 @@ test("D2: the banner's room and its one scroll area; the notice's actions pinned
   assert.match(updated, /font-size: 13px; line-height: 1.35;/);
   assert.doesNotMatch(updated, /opacity/, "the date at full opacity");
 });
+
+test("the line badge never splits its number (review of v0.9.0): one line, its column grows to it, the text beside it still wraps", () => {
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf("\n}", at)).replace(/\s+/g, " ");
+  };
+  const badge = rule(".trip-line");
+  assert.match(badge, /width: max-content;/);
+  assert.match(badge, /white-space: nowrap;/);
+  assert.match(badge, /overflow-wrap: normal;/);
+  assert.match(rule(".trip-instruction:has(> .trip-line)"), /grid-template-columns: minmax\(56px, max-content\) minmax\(0, 1fr\);/);
+  assert.match(rule(".trip-banner"), /overflow-wrap: anywhere/, "notices still wrap");
+});

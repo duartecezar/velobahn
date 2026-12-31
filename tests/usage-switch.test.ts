@@ -78,8 +78,8 @@ function settingsSheet(offered: boolean, settings: Settings = DEFAULT_SETTINGS) 
     "@/lib/speech": { canSpeak: () => false, speak() {} },
     "@/lib/pwa": { installHintShown: () => false, phoneNow: () => 0 },
   });
-  const reports: number[] = [];
-  const tree = host.render({ settings, offered, onChange: (s: Settings) => changes.push(s), onClose() {}, onCopied() {}, onAdded() {}, onReport: () => reports.push(1) });
+  const reports: unknown[] = [];
+  const tree = host.render({ settings, offered, onChange: (s: Settings) => changes.push(s), onClose() {}, onCopied() {}, onAdded() {}, onReport: (opener: unknown) => reports.push(opener) });
   const texts: string[] = [];
   const walk = (n: any): void => {
     if (n == null || typeof n === "boolean") return;
@@ -117,6 +117,8 @@ test("Settings: the switch and its words only where the app has its database; of
   assert.ok(third && !third.props.id, "the storage paragraph doesn't describe the switch");
   input.props.onChange({ target: { checked: true } });
   assert.equal(s.changes.at(-1)?.usageCounts, true);
-  s.host.button("Report a problem").onClick();
+  const tapped = { tapped: true };
+  s.host.button("Report a problem").onClick({ currentTarget: tapped });
   assert.equal(s.reports.length, 1);
+  assert.equal(s.reports[0], tapped, "Settings hands on the button as tapped (review of v0.9.0)");
 });

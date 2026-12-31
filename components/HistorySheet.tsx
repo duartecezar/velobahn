@@ -419,7 +419,7 @@ export function HistorySheet({ settings, onChange, onClose }: { settings: Settin
                 Delete all history
               </button>
             )}
-            <p className="muted small">{withSyncCopy(HISTORY_TEXT, syncOffered)}</p>
+            <p className="storage-note">{withSyncCopy(HISTORY_TEXT, syncOffered)}</p>
           </>
         )}
       </div>

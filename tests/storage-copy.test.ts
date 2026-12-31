@@ -41,7 +41,7 @@ test("no screen says the data never leaves the phone, except Backup's own notes 
   }
   // Backup.tsx: its group shows the local warning only when sync is off; its History line hides with sync on.
   const backup = readFileSync(new URL("../components/Backup.tsx", import.meta.url), "utf8");
-  assert.match(backup, /syncOn \? \(\s*<p className="muted small">\{BACKUP_SYNC_TEXT\}<\/p>\s*\) : \(\s*<p className="muted small">\s*Your trips, saved places and settings live only on this phone/);
+  assert.match(backup, /syncOn \? \(\s*<p className="storage-note">\{BACKUP_SYNC_TEXT\}<\/p>\s*\) : \(\s*<p className="muted small">\s*Your trips, saved places and settings live only on this phone/);
   assert.match(backup, /if \(readSyncState\(window\.localStorage\) \|\| !backupReminderDue/);
 });
 
@@ -64,4 +64,48 @@ test("Settings tells Backup whether sync is on: syncing, synced and paused count
   assert.equal(settings(null), false);
   assert.equal(settings({ kind: "off" }), false);
   for (const kind of ["syncing", "synced", "paused"]) assert.equal(settings({ kind }), true, kind);
+});
+
+test("review 6: the Home Screen hint suggests sync only where the app offers it", () => {
+  const hint = (offered: boolean) => {
+    const host = componentHarness("SettingsSheet", "SettingsSheet", {
+      "./Sheet": { Sheet: "Sheet" },
+      "./Backup": { BackupSettings: "BackupSettings" },
+      "./SyncSettings": { SyncSettings: "SyncSettings" },
+      "./TicketPush": { TicketPush: "TicketPush" },
+      "./MoveData": { MoveData: "MoveData" },
+      "@/lib/speech": { canSpeak: () => false, speak() {} },
+      "@/lib/pwa": { installHintShown: () => true, phoneNow: () => 0 },
+      "@/lib/sync-app": { appSync: () => null },
+    });
+    const tree = host.render({ settings: DEFAULT_SETTINGS, offered, onChange() {}, onClose() {}, onCopied() {}, onAdded() {} });
+    const out: string[] = [];
+    const walk = (n: any): void => {
+      if (n == null || typeof n === "boolean") return;
+      if (typeof n !== "object") return void out.push(String(n));
+      if (Array.isArray(n)) return n.forEach(walk);
+      walk(n.props?.children);
+    };
+    walk(tree);
+    return out.join(" ");
+  };
+  const local = hint(false);
+  assert.match(local, /The Home Screen app keeps its own data, apart from Safari\. Save a backup and restore it there\./);
+  assert.doesNotMatch(local, /Turn on sync/);
+  assert.match(local, /Add Velobahn to your Home Screen: tap Share, then Add to Home Screen\./, "the rest unchanged");
+  assert.match(hint(true), /Turn on sync, or save a backup and restore it there\./);
+});
+
+test("review 8: the storage notes share one 13px/1.4 muted style", () => {
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const at = css.indexOf("\n.storage-note {");
+  assert.ok(at >= 0);
+  const rule = css.slice(at, css.indexOf("\n}", at)).replace(/\s+/g, " ");
+  assert.match(rule, /color: var\(--muted\); font-size: 13px; line-height: 1\.4;/);
+  const source = (f: string) => readFileSync(new URL(`../components/${f}`, import.meta.url), "utf8");
+  assert.match(source("Planner.tsx"), /<p className="storage-note">\{withSyncCopy\(GPS_TEXT, syncOffered\)\}/);
+  assert.match(source("Planner.tsx"), /<section className="saved storage-note">/);
+  assert.match(source("HistorySheet.tsx"), /<p className="storage-note">\{withSyncCopy\(HISTORY_TEXT/);
+  assert.match(source("SavedPlacesSheet.tsx"), /<p className="storage-note">\{withSyncCopy\(SAVED_TEXT/);
+  assert.match(source("Backup.tsx"), /<p className="storage-note">\{BACKUP_SYNC_TEXT\}/);
 });

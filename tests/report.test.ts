@@ -131,7 +131,7 @@ test("the words: what is kept, the help, the box and what it adds, as decided (D
   assert.equal(REPORT_SENT, "Thanks. Your report was sent.");
   assert.deepEqual(REPORT_ERRORS, {
     limited: "Too many reports today. Try again tomorrow.",
-    failed: "Couldn't send the report. Check your connection and try again.",
+    failed: "Couldn\u2019t send the report. Check your connection and try again.",
     offline: "You’re offline. Reconnect and tap Send.",
   });
   assert.doesNotMatch(REPORT_PRIVACY, /anything else about you/, "no promise about free text");

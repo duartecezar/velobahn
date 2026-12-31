@@ -67,8 +67,8 @@ export function SettingsSheet({
   onClose: () => void;
   onCopied: () => void;
   onAdded: () => void;
-  /** Opens "Report a problem" (v0.8.0). */
-  onReport?: () => void;
+  /** Opens "Report a problem" (v0.8.0), with the button that did, for focus to come back to. */
+  onReport?: (opener: HTMLElement) => void;
   /** Whether this build has its database: without it, no usage counts and no reports. */
   offered?: boolean;
 }) {
@@ -259,7 +259,11 @@ export function SettingsSheet({
         {installHint && (
           <div className="settings-note install-hint" role="note">
             <p>Add Velobahn to your Home Screen: tap Share, then Add to Home Screen.</p>
-            <p>The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there.</p>
+            <p>
+              {offered
+                ? "The Home Screen app keeps its own data, apart from Safari. Turn on sync, or save a backup and restore it there."
+                : "The Home Screen app keeps its own data, apart from Safari. Save a backup and restore it there."}
+            </p>
           </div>
         )}
         <SyncSettings />
@@ -269,7 +273,7 @@ export function SettingsSheet({
         {offered && onReport && (
           <p className="muted small">
             Something wrong?{" "}
-            <button type="button" className="link" onClick={onReport}>
+            <button type="button" className="link" onClick={(e) => onReport(e.currentTarget)}>
               Report a problem
             </button>
           </p>

@@ -245,7 +245,8 @@ export function Planner() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // "Report a problem" (v0.8.0): offered only where the app has its database, as sync. Where it was
   // opened from (D5): from Settings, Settings stays open behind it; focus goes back there on closing.
-  const [reportFrom, setReportFrom] = useState<"settings" | "results" | null>(null);
+  // The button tapped is kept as it was tapped: WebKit doesn't focus a tapped button (review of v0.9.0).
+  const [report, setReport] = useState<{ from: "settings" | "results"; opener: HTMLElement | null } | null>(null);
   const settingsGearRef = useRef<HTMLButtonElement>(null);
   /** Where Settings opens: at My bike ticket from its notification. */
   const [settingsFocus, setSettingsFocus] = useState<OpenTarget | null>(null);
@@ -970,7 +971,7 @@ export function Planner() {
                     </button>
                   </p>
                 )}
-                <p className="muted small">{withSyncCopy(GPS_TEXT, syncOffered)}</p>
+                <p className="storage-note">{withSyncCopy(GPS_TEXT, syncOffered)}</p>
                 <p className="muted small">
                   Times assume {speedText(settings.speedKmh)} on {settings.bike === "ebike" ? "an e-bike" : "a normal bike"} (see Settings): they
                   are estimates based on an average speed. Bikes are carried only if there is room; prams and wheelchairs go first. You need a
@@ -978,7 +979,7 @@ export function Planner() {
                 </p>
                 {syncOffered && (
                   <p className="muted small">
-                    <button type="button" className="link" onClick={() => setReportFrom("results")}>
+                    <button type="button" className="link" onClick={(e) => setReport({ from: "results", opener: e.currentTarget })}>
                       Report a problem
                     </button>
                   </p>
@@ -988,7 +989,7 @@ export function Planner() {
           </section>
 
           {allSaved(saved).length > 0 && (
-            <section className="saved muted small">
+            <section className="saved storage-note">
               {withSyncCopy(SAVED_TEXT, syncOffered)}{" "}
               <button type="button" className="link" onClick={() => setSheet({ kind: "all" })}>
                 Manage
@@ -1040,11 +1041,14 @@ export function Planner() {
             .
           </footer>
           {sheet && <SavedPlacesSheet request={sheet} saved={saved} near={center} onChange={updateSaved} onClose={() => setSheet(null)} />}
-          {reportFrom && (
+          {report && (
             <ReportSheet
               search={status.kind === "done" && status.itineraries.length > 0 ? reportSearch(status.from.name, status.to.name, status.itineraries) : null}
-              onClose={() => setReportFrom(null)}
-              returnFocus={() => (reportFrom === "settings" ? settingsGearRef.current : findRouteRef.current)}
+              onClose={() => setReport(null)}
+              returnFocus={{
+                opener: report.opener,
+                fallback: () => (report.from === "settings" ? settingsGearRef.current : findRouteRef.current),
+              }}
             />
           )}
           {historyOpen && <HistorySheet settings={settings} onChange={changeSettings} onClose={() => setHistoryOpen(false)} />}
@@ -1058,7 +1062,7 @@ export function Planner() {
                 setSettingsFocus(null);
                 if (movedInRef.current) window.location.reload();
               }}
-              onReport={() => setReportFrom("settings")}
+              onReport={(opener) => setReport({ from: "settings", opener })}
               onCopied={() => {
                 setMovedNotice(localStorage, "copied");
                 setMovedNote(true);

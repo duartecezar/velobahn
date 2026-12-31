@@ -133,7 +133,7 @@ test("'Report a problem' is under the routes with the app's database (v0.8.0)", 
   assert.match(shownText(setup(t, { status: "running" }, { offered: true })), /Report a problem/);
 });
 
-test("D5: Report from Settings opens over Settings, which stays; closing it leaves Settings; the focus fallback is the gear", (t) => {
+test("D5: Report from Settings opens over Settings, which stays; closing it leaves Settings; focus goes back to the tapped button, else the gear", (t) => {
   const h = setup(t, { status: "running" }, { offered: true });
   h.host.find("TripPanel").onEnd();
   h.host.render({});
@@ -141,28 +141,32 @@ test("D5: Report from Settings opens over Settings, which stays; closing it leav
   h.host.button("Settings").ref.current = gear;
   h.host.button("Settings").onClick();
   h.host.render({});
-  h.host.find("SettingsSheet").onReport();
+  const tapped = { focus() {} };
+  h.host.find("SettingsSheet").onReport(tapped);
   h.host.render({});
   assert.ok(h.host.find("SettingsSheet"), "Settings stays open, behind");
   const report = h.host.find("ReportSheet");
   assert.ok(report);
-  assert.equal(report.returnFocus(), gear);
+  assert.equal(report.returnFocus.opener, tapped, "the button Settings handed on, as tapped");
+  assert.equal(report.returnFocus.fallback(), gear);
   report.onClose();
   h.host.render({});
   assert.ok(!h.host.find("ReportSheet"));
   assert.ok(h.host.find("SettingsSheet"), "closing Report closes only Report");
 });
 
-test("D5: Report from under the routes: its focus fallback is Find route", (t) => {
+test("D5: Report from under the routes: the tapped button is kept from its event; Find route only as the fallback", (t) => {
   const h = setup(t, { status: "running" }, { offered: true });
   h.host.find("TripPanel").onEnd();
   h.host.render({});
   const findRoute = { focus() {} };
   h.host.button("Find route").ref.current = findRoute;
-  h.host.button("Report a problem").onClick();
+  const tapped = { focus() {} };
+  h.host.button("Report a problem").onClick({ currentTarget: tapped });
   h.host.render({});
   assert.ok(!h.host.find("SettingsSheet"));
-  assert.equal(h.host.find("ReportSheet").returnFocus(), findRoute);
+  assert.equal(h.host.find("ReportSheet").returnFocus.opener, tapped);
+  assert.equal(h.host.find("ReportSheet").returnFocus.fallback(), findRoute);
 });
 
 test("D3: under the routes, the GPS note says where things are kept; the sync sentence only where sync is offered", (t) => {

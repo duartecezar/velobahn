@@ -102,10 +102,11 @@ const START_ICON = (
 const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
 
 /** "3 stops before you get off": the stops on the way, then the one to get off at, in bold. */
-function StopsOnTheWay({ leg }: { leg: Leg }) {
+function StopsOnTheWay({ leg, replaced = false }: { leg: Leg; replaced?: boolean }) {
   const stops = leg.stops ?? [];
   if (stops.length === 0) return null;
-  const alighting = legPlatform(leg, "to");
+  // A bus replaces the train (D1): the time and the station, not the train's platform.
+  const alighting = replaced ? null : legPlatform(leg, "to");
   return (
     <>
       <h3>
@@ -204,7 +205,7 @@ function TrainDetails({
           ))}
         </ul>
       )}
-      <StopsOnTheWay leg={leg} />
+      <StopsOnTheWay leg={leg} replaced={replacementBus} />
       <h3>
         Next {leg.lineName ?? "trains"} from {leg.from.name}
       </h3>
@@ -279,7 +280,7 @@ function LegDetail({
   else what = `${leg.lineName ?? leg.transitMode ?? "Transit"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
   const transit = leg.mode === "TRANSIT";
   const boarding = replaced ? null : boardingPlatform(leg, bvg);
-  const alighting = legPlatform(leg, "to");
+  const alighting = replaced ? null : legPlatform(leg, "to");
 
   return (
     <li className="leg">
