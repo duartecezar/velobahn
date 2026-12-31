@@ -189,6 +189,7 @@ export async function trainStatus(leg: Leg, purpose: "check" | "platform" = "che
       ...(platform ? { platform } : {}),
       ...(plannedPlatform ? { plannedPlatform } : {}),
       ...(notices.length > 0 ? { notices } : {}),
+      ...(check?.replacementBus === true ? { replacementBus: true as const } : {}),
     };
   } catch {
     return { status: "unknown" };

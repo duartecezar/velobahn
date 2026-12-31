@@ -118,3 +118,13 @@ test("the client's check: the platform kept when sensible, and unknown on any tr
   });
   assert.deepEqual(await trainStatus(s46), { status: "unknown" });
 });
+
+test("the phone keeps the server's replacement bus only as true, and nothing else from it (v0.7.1)", async (t) => {
+  const answers = [{ status: "unknown", replacementBus: true }, { status: "unknown", replacementBus: "yes" }, { status: "running", platform: "2", replacementBus: 1 }];
+  let next = 0;
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(answers[next++]), { status: 200 }));
+  const s42 = { ...train("SUBURBAN"), lineName: "S42" };
+  assert.deepEqual(await trainStatus(s42), { status: "unknown", replacementBus: true });
+  assert.deepEqual(await trainStatus(s42), { status: "unknown" });
+  assert.deepEqual(await trainStatus(s42), { status: "running", platform: "2" });
+});
