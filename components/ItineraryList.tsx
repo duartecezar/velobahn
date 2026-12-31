@@ -99,6 +99,10 @@ const START_ICON = (
   </svg>
 );
 
+/** The phone's "Reduce motion" (or the browser's), where there is a window to ask. */
+export const reducedMotion = (): boolean =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const minutesFromNow = (iso: string) => Math.round((Date.parse(iso) - Date.now()) / 60_000);
 
 /** "3 stops before you get off": the stops on the way, then the one to get off at, in bold. */
@@ -504,10 +508,11 @@ export function ItineraryList({
     }
   }
 
-  // A route picked on the map, or a card opened: bring it (and its Start button) into view.
+  // A route picked on the map, or a card opened: bring it (and its Start button) into view; in one
+  // jump when the phone asks for less motion (D11).
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    listRef.current?.querySelector(".itinerary.selected")?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "instant" : "smooth" });
   }, [selected, open]);
 
   // Marked, not moved up: the earliest arrival stays first. A way round them, when there is one, is the one marked.

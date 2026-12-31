@@ -1077,6 +1077,18 @@ button.report-link {
   color: var(--error);
 }
 
+/* What a search came to, 8px under Find route (D11): an error in red, no route in the text colour. */
+.search-outcome {
+  margin: 8px 0 0;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.search-outcome.error {
+  color: var(--error);
+}
+
 .itineraries,
 .legs {
   list-style: none;
@@ -1808,6 +1820,20 @@ footer {
 
 @media (prefers-reduced-motion: reduce) {
   .trip-banner.pulse {
+    animation: none;
+  }
+}
+
+/* Less motion (D11): chevrons snap, and the arrival and copy notes appear without fading; they
+   still go when their timers end. */
+@media (prefers-reduced-motion: reduce) {
+  .leg-chevron {
+    transition: none;
+  }
+
+  .arrived,
+  .arrived.paused,
+  .swipe-copied {
     animation: none;
   }
 }
