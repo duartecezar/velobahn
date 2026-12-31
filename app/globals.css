@@ -3196,6 +3196,18 @@ footer {
   font-size: 13px;
 }
 
+/* D1: a bus replaces a train of the opened route: above Start, before the legs are opened. */
+.replacement-note {
+  display: grid;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(234 179 8 / 0.15);
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
 /* The way in with a bike, not a warning. */
 .leg-note.leg-elevator {
   background: rgb(26 115 232 / 0.12);

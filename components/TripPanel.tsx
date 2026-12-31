@@ -418,6 +418,11 @@ export function TripPanel({
       if (endedRef.current) return;
       if (check.status === "cancelled") setCancelledTrain(due);
       if (check.platform) setChecks((map) => new Map(map).set(trainKey(due), check));
+      // D1: a bus known to replace it; a known answer without one (running, cancelled) supersedes an
+      // earlier one. Unknown without the flag adds nothing: a missing train is never taken for a bus.
+      const key = trainKey(due);
+      if (check.replacementBus) setReplaced(key);
+      else if (check.status !== "unknown") setReplaced((known) => (known === key ? null : known));
       const banner = noticesOfCheck(due, check);
       if (banner) showNotice(banner);
     });
@@ -427,6 +432,9 @@ export function TripPanel({
   // checks above and the one at Start: one train's at a time, the next train's replacing them,
   // the same ones never twice.
   const [notice, setNotice] = useState<TrainNotices | null>(startNotice ?? null);
+  // The train a bus replaces (D1), apart from its notice, which OK dismisses: while the rider waits
+  // for it, the banner says "Check at …", never "Take the …". In memory only, as the notices.
+  const [replaced, setReplaced] = useState<string | null>(startNotice?.replacementBus ? trainKey(startNotice.leg) : null);
   const [noticeMore, setNoticeMore] = useState(false);
   const noticesShownRef = useRef(new Set<string>(startNotice ? [noticesKey(trainKey(startNotice.leg), startNotice.notices, startNotice.replacementBus)] : []));
   function showNotice(next: TrainNotices) {
@@ -444,6 +452,12 @@ export function TripPanel({
   // Until OK, or until the rider has got off that train; gone with a new route without it.
   const noticeLeg = notice ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === trainKey(notice.leg)) : -1;
   const noticeNow = notice && noticeLeg >= 0 && (!progress || progress.legIndex <= noticeLeg) ? notice : null;
+  // The same for the replaced train: forgotten once the rider has left its leg, or with a new route without it.
+  const replacedLeg = replaced ? itinerary.legs.findIndex((l) => l.mode === "TRANSIT" && trainKey(l) === replaced) : -1;
+  const replacedNow = replacedLeg >= 0 && (!progress || progress.legIndex <= replacedLeg) ? replaced : null;
+  useEffect(() => {
+    if (replaced && !replacedNow) setReplaced(null);
+  }, [replaced, replacedNow]);
 
   const detours = useMemo(() => stationDetours(itinerary), [itinerary]);
   useEffect(() => {
@@ -948,6 +962,16 @@ export function TripPanel({
       small = [towards(train), `from ${train.from.name}`].filter(Boolean).join(" · ");
       missedNote = `You missed the ${train.lineName ?? "train"} at ${formatClock(train.startTime)}`;
       waitSay = { key: `missed:${trainKey(train)}`, text: `You missed the ${train.lineName ?? "train"}. Waiting for the next train.` };
+    } else if (replacedNow === trainKey(train)) {
+      // Ours, replaced by a bus (D1): where to look, and when it was planned. No countdown, platform,
+      // boarding advice or pulse, which were the train's; the warning itself is in the notice below.
+      icon = <LineBadge line={train} />;
+      big = `Check at ${shortStationName(train.from.name)}`;
+      small = `Planned ${formatClock(train.scheduledStartTime ?? train.startTime)} · ${train.lineName ?? "train"}`;
+      boardAt = undefined;
+      const earlier = gone ? null : earlierTrain(train, trains, now);
+      if (earlier) orTrain = orTrainText(earlier, now);
+      waitSay = { key: `wait:bus:${rideKey(trainKey(train), missedOn.get(trainKey(train)))}`, text: `Check at ${spokenStationName(train.from.name)}.` };
     } else {
       // Ours, late by the BVG: its live time and arrival.
       const ours = trains.find((t) => isOurTrain(train, t));
@@ -1013,7 +1037,8 @@ export function TripPanel({
       big = maneuverDistance(progress.remainingLegM);
       icon = <ManeuverGlyph glyph={{ kind: nextLeg ? "straight" : "arrive" }} label={`${text}, ${big}`} />;
       street = text;
-      if (nextLeg?.mode === "TRANSIT") platform = platformFor(nextLeg);
+      // Not a replaced train's platform (D1): the bus doesn't leave from it.
+      if (nextLeg?.mode === "TRANSIT" && trainKey(nextLeg) !== replacedNow) platform = platformFor(nextLeg);
     }
   }
 

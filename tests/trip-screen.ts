@@ -203,6 +203,8 @@ export function tripScreen(
         node == null || typeof node === "boolean" ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join("") : text(node.props?.children);
       return text(find(render())?.props.children);
     },
+    /** The trip screen as drawn now. */
+    tree: () => render(),
     /** All the text on the trip screen, in order. */
     text() {
       const out: string[] = [];

@@ -10,7 +10,7 @@ import { lineStyle } from "@/lib/line-colors";
 import { boardAtText, boardingPlatform, legPlatform, platformOf, platformText } from "@/lib/platform";
 import { fillKey, legsToFill, platformFiller } from "@/lib/platform-fill";
 import { otherTrainsKey, otherTrainsShown, wantsOtherTrains } from "@/lib/other-trains";
-import { legNotices, replacementText, type TrainNotice } from "@/lib/train-notices";
+import { legNotices, REPLACEMENT_BIKES, replacementText, replacementTitle, type TrainNotice } from "@/lib/train-notices";
 import type { TrainCheck } from "@/lib/train-status";
 import { cyclingSec, profileLabel, vsFastestText } from "@/lib/profiles";
 import { PlatformBadge } from "./PlatformBadge";
@@ -271,12 +271,14 @@ function LegDetail({
   /** The BVG's answer for this train, when Transitous had no platform. */
   bvg?: TrainCheck;
 }) {
+  // A bus replaces this train (D1): no platform and no boarding advice, which were the train's.
+  const replaced = bvg?.replacementBus === true;
   let what: string;
   if (leg.mode === "BIKE") what = `Ride to ${leg.to.name}`;
   else if (leg.mode === "WALK") what = `Push your bike to ${leg.to.name}`;
   else what = `${leg.lineName ?? leg.transitMode ?? "Transit"}${leg.headsign ? ` towards ${leg.headsign}` : ""}`;
   const transit = leg.mode === "TRANSIT";
-  const boarding = boardingPlatform(leg, bvg);
+  const boarding = replaced ? null : boardingPlatform(leg, bvg);
   const alighting = legPlatform(leg, "to");
 
   return (
@@ -302,7 +304,7 @@ function LegDetail({
                 <PlatformBadge platform={boarding} />
               </>
             )}
-            {leg.boardAt && (
+            {leg.boardAt && !replaced && (
               <span className="board-at">
                 {boarding ? " · " : " "}
                 {boardAtText(leg.boardAt)}
@@ -391,11 +393,14 @@ function StartButton({
   check,
   onStart,
   onNewRoute,
+  describedBy,
 }: {
   itinerary: Itinerary;
   check?: StartCheck;
   onStart: () => void;
   onNewRoute: () => void;
+  /** The replacement bus warnings just above it (D1). */
+  describedBy?: string;
 }) {
   const cancelled = itinerary.legs.find((l) => l.mode === "TRANSIT" && l.cancelled) ?? (check?.kind === "cancelled" ? check.leg : undefined);
   if (cancelled) {
@@ -409,7 +414,7 @@ function StartButton({
     );
   }
   return (
-    <button type="button" className="primary start" onClick={onStart} disabled={check?.kind === "checking"}>
+    <button type="button" className="primary start" onClick={onStart} disabled={check?.kind === "checking"} aria-describedby={describedBy}>
       {START_ICON} {check?.kind === "checking" ? "Checking your train…" : "Start"}
     </button>
   );
@@ -519,6 +524,8 @@ export function ItineraryList({
         const detours = stationDetours(it);
         const stationLines = elevatorLines(it, elevators);
         const stairs = stationLines.some((l) => l.level !== "note");
+        // The opened card's trains a bus replaces, from the answers it already has (D1): none asked for this.
+        const replaced = isOpen ? it.legs.flatMap((leg, j) => (leg.mode === "TRANSIT" && filled.get(fillKey(leg))?.replacementBus ? [{ leg, j }] : [])) : [];
         const card = (
           <li key={`${it.startTime}-${i}`} className={isSelected ? "itinerary selected" : "itinerary"}>
             <button type="button" className="itinerary-head" aria-expanded={isOpen} onClick={() => onOpen(isOpen ? null : i)}>
@@ -557,7 +564,22 @@ export function ItineraryList({
                 </span>
               )}
             </button>
-            {isOpen && <StartButton itinerary={it} check={startCheck} onStart={onStart} onNewRoute={onNewRoute} />}
+            {/* D1: each bus known to replace a train of this route, in leg order, right above Start, which stays. */}
+            {replaced.map(({ leg, j }) => (
+              <div key={j} id={`replacement-${i}-${j}`} className="replacement-note">
+                <b>{replacementTitle(leg)}</b>
+                <span>{REPLACEMENT_BIKES}</span>
+              </div>
+            ))}
+            {isOpen && (
+              <StartButton
+                itinerary={it}
+                check={startCheck}
+                onStart={onStart}
+                onNewRoute={onNewRoute}
+                describedBy={replaced.length > 0 ? replaced.map(({ j }) => `replacement-${i}-${j}`).join(" ") : undefined}
+              />
+            )}
             {isOpen && <TicketLine itinerary={it} ticket={ticket} ticketTo={ticketTo} onOpenSettings={onOpenSettings} />}
             {isOpen && stationLines.length > 0 && (
               <ul className="elevator-notes">
